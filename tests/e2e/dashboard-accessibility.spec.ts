@@ -48,6 +48,24 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
   expect(youtubeRequests).toEqual([])
 })
 
+test('channel rules recalculate the pending estimate and cached likes survive reload', async ({ page }) => {
+  await page.goto('./')
+  const channel = page.locator('#channel-dev-pragmatico')
+  const disclosure = channel.locator('summary')
+  await expect(disclosure).toContainText('38 min (total parcial)')
+  await disclosure.click()
+  await expect(channel.getByRole('link', { name: 'Tests que detectan regresiones de verdad' })).toBeVisible()
+  await expect(channel.getByText('Sin referencia', { exact: true })).toHaveCount(2)
+  await channel.getByRole('checkbox', { name: /Excluir vídeos cortos/ }).check()
+  await channel.getByRole('checkbox', { name: /Excluir emisiones en directo/ }).check()
+  await expect(disclosure).not.toContainText('parcial')
+  await page.reload()
+  await expect(disclosure).toContainText('38 min')
+  await expect(disclosure).not.toContainText('parcial')
+  await channel.getByRole('checkbox', { name: /Excluir vídeos largos/ }).check()
+  await expect(disclosure).toHaveCount(0)
+})
+
 test('period and incremental list work fully from keyboard with useful focus and announcements', async ({ page }) => {
   await page.setViewportSize({ height: 800, width: 1280 })
   await page.goto('./', { waitUntil: 'domcontentloaded' })

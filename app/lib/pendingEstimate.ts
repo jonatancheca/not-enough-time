@@ -1,0 +1,69 @@
+import {
+  classifyVideoContent,
+  CONTENT_CATEGORIES,
+  getChannelContentRule,
+  type AccountContentPreferences,
+  type VideoContentCategory
+} from './contentRules'
+import { isWithinWindow, WATCHLOAD_WINDOWS } from './watchload'
+import type { PublishedVideo, SubscribedChannel } from './youtubeTypes'
+
+interface CategoryEstimate {
+  category: VideoContentCategory
+  label: string
+  reference?: PublishedVideo
+  seconds: number | null
+  ratingsUnavailable: boolean
+}
+
+export interface ChannelPendingEstimate {
+  categories: CategoryEstimate[]
+  seconds: number | null
+  partial: boolean
+}
+
+export function buildPendingEstimates(
+  channels: SubscribedChannel[],
+  eligibleVideos: PublishedVideo[],
+  preferences: AccountContentPreferences,
+  now: Date
+): Map<string, ChannelPendingEstimate> {
+  const videosByChannel = new Map<string, PublishedVideo[]>()
+  for (const video of eligibleVideos) {
+    if (isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS.month)) {
+      const group = videosByChannel.get(video.channelId)
+      if (group) group.push(video)
+      else videosByChannel.set(video.channelId, [video])
+    }
+  }
+
+  const estimates = new Map<string, ChannelPendingEstimate>()
+  for (const channel of channels) {
+    const rule = getChannelContentRule(preferences, channel.id)
+    const enabled = CONTENT_CATEGORIES.filter(({ key }) => !rule.excludedCategories[key])
+    if (rule.excluded || !enabled.length) continue
+
+    const videos = (videosByChannel.get(channel.id) ?? []).toSorted(
+      (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.id.localeCompare(b.id)
+    )
+    const categories = enabled.map(({ key, label }) => {
+      const matching = videos.filter((video) => classifyVideoContent(video) === key)
+      const reference = matching.find((video) => video.likedByMe === true)
+      const referenceTime = reference ? Date.parse(reference.publishedAt) : -Infinity
+      const later = matching.filter((video) => Date.parse(video.publishedAt) > referenceTime)
+      const ratingsUnavailable = later.some((video) => video.likedByMe === undefined)
+      const seconds = reference && !ratingsUnavailable
+        ? later.reduce((sum, video) => sum + video.durationSeconds, 0)
+        : null
+      return { category: key, label, reference: ratingsUnavailable ? undefined : reference, seconds, ratingsUnavailable }
+    })
+
+    const known = categories.flatMap(({ seconds }) => seconds === null ? [] : [seconds])
+    estimates.set(channel.id, {
+      categories,
+      seconds: known.length ? known.reduce((sum, seconds) => sum + seconds, 0) : null,
+      partial: known.length > 0 && known.length < categories.length
+    })
+  }
+  return estimates
+}

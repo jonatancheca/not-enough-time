@@ -196,6 +196,26 @@ describe('YouTube Data API client', () => {
     expect(videos[2].liveStatus).toBe('upcoming')
   })
 
+  it('reads account likes in deduplicated batches and keeps missing ratings unknown', async () => {
+    const ids = Array.from({ length: 51 }, (_, index) => `video-${index}`)
+    const batches: string[][] = []
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input))
+      expect(url.pathname).toBe('/youtube/v3/videos/getRating')
+      batches.push(url.searchParams.get('id')!.split(','))
+      return jsonResponse({ items: [
+        { videoId: 'video-0', rating: 'like' },
+        { videoId: 'video-1', rating: 'dislike' },
+        { videoId: 'video-2', rating: 'none' },
+        { videoId: 'video-3', rating: 'unspecified' }
+      ] })
+    })
+    const likes = await createClient(fetcher).getVideoLikes([...ids, ids[0]!])
+
+    expect(batches).toEqual([ids.slice(0, 50), ids.slice(50)])
+    expect([...likes]).toEqual([['video-0', true], ['video-1', false], ['video-2', false]])
+  })
+
   it('rejects an aborted request even when the fetcher resolves late', async () => {
     let resolveResponse: ((response: Response) => void) | undefined
     const fetcher = vi.fn(() => new Promise<Response>((resolve) => {

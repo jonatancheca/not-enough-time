@@ -44,6 +44,7 @@ OAuth aplicable y usar un dominio público verificable.
 | Lista de suscripciones | `subscriptions.list(mine=true)` con OAuth | Es Authorized Data. Solo debe mostrarse al usuario autorizante o a sus representantes aprobados. | Permitido con consentimiento, privacidad, seguridad y borrado. |
 | Identificador de la cuenta | ID del canal obtenido mediante una petición autorizada | Se usa para aislar caché y preferencias. Debe eliminarse al retirar el consentimiento. | Permitido mientras exista consentimiento activo. |
 | Canal, título, miniatura, fecha, duración y URL | `channels.list`, `playlistItems.list` y `videos.list` | Son API Data. Deben permanecer actualizados, atribuidos y sin alterar. Los metadatos deben refrescarse o borrarse antes de 30 días. | Permitido con retención, atribución y enlaces correctos. |
+| «Me gusta» y tiempo pendiente estimado | Voto de la cuenta mediante `videos.getRating` y duración de publicaciones posteriores a la referencia por canal y categoría en 30 días | Dato de la cuenta y estimación propia. | Incluir en la consulta sobre métricas derivadas. |
 | Estado de directo | `liveStreamingDetails` | Es un campo proporcionado por YouTube. | Permitido como dato de origen YouTube. |
 | Categorías “corto” y “largo” | Clasificación propia: menos de 5 minutos o 5 minutos y más | La política base restringe inferir tipos de contenido. La política adicional contempla categorización propia para casos aprobados. | Requiere confirmación y permiso; debe etiquetarse como clasificación propia. |
 | Carga de 24 horas, 7 días y 30 días | Suma de duraciones de vídeos publicados por canales de distintos propietarios | III.E.2.a prohíbe agregar API Data de distintos content owners. El formulario Analytics & Reporting puede enmendar III.E.2.a para casos aceptados. | Requiere Compliance Audit y aceptación expresa antes de uso público. |
@@ -71,7 +72,7 @@ simple suficiente para autorizar su lanzamiento público.
 | Clase de dato | Implementación y límite | Dictamen |
 | --- | --- | --- |
 | Access token | Solo en memoria; desaparece al recargar o cerrar. Se revoca al desconectar. | Cumple el diseño de mínima persistencia. |
-| Caché de suscripciones y vídeos | IndexedDB; TTL de 1 hora; purga física al alcanzar 30 días sin refrescar. | Cumple el máximo general de 30 días. |
+| Caché de suscripciones, vídeos e indicador de «Me gusta» | IndexedDB; TTL de 1 hora; purga física al alcanzar 30 días sin refrescar. | Cumple el máximo general de 30 días. |
 | Datos mostrados | La sincronización actualiza caché y fecha de generación. | Deben seguir mostrando la versión más reciente disponible. |
 | Reglas y capacidad asociadas a cuenta/canal | localStorage mientras exista consentimiento. | Se borran al completar la revocación para no retener IDs de cuenta o canal obtenidos mediante la API. |
 | Desconexión | Revocación programática; después se eliminan caché, reglas, capacidad y datos de sesión de la cuenta. | Cumple de forma conservadora el borrado de Authorized Data. |
@@ -146,7 +147,7 @@ marca.
 ## Cuota
 
 El cliente evita `search.list`. Los métodos previstos `subscriptions.list`,
-`channels.list`, `playlistItems.list` y `videos.list` cuestan 1 unidad por
+`channels.list`, `playlistItems.list`, `videos.list` y `videos.getRating` cuestan 1 unidad por
 petición o página según el calculador vigente. El proyecto dispone por defecto
 de 10.000 unidades diarias para esos endpoints.
 
@@ -177,6 +178,8 @@ de cualquier lanzamiento público.
 8. “For a single-page dashboard entirely dependent on YouTube API Data, is one clickable ‘Developed with YouTube’ logo adjacent to the dashboard sufficient attribution when every displayed video and channel also links directly to YouTube?”
 
 9. “Does a one-hour local cache with a hard 30-day refresh-or-delete limit comply when the cache is also deleted immediately on in-app disconnection?”
+
+10. “May the app use the subscriber’s current likes as an estimated viewing reference for each channel and content category and sum the duration of more recent publications within the last 30 days?”
 
 ## Decisión de lanzamiento
 

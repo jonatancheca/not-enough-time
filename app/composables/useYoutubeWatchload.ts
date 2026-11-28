@@ -26,6 +26,7 @@ import {
   type YouTubeSyncManager,
   type YouTubeSyncState
 } from '~/lib/youtubeSync'
+import { buildPendingEstimates } from '~/lib/pendingEstimate'
 import { buildEligibleWatchload } from '~/lib/watchload'
 import { clearDailyCapacityMinutes } from '~/lib/viewingCapacity'
 
@@ -36,6 +37,7 @@ export interface YouTubeWatchloadData {
   generatedAt: string
   subscriptions: NonNullable<YouTubeSyncState['snapshot']>['subscriptions']
   videos: NonNullable<YouTubeSyncState['snapshot']>['videos']
+  pendingByChannel: ReturnType<typeof buildPendingEstimates>
   rawVideoCount: number
   summary: ReturnType<typeof buildEligibleWatchload>['summary']
 }
@@ -67,11 +69,12 @@ export function useYoutubeWatchload() {
       return null
     }
 
+    const now = new Date()
     const eligible = buildEligibleWatchload(
       snapshot.subscriptions,
       snapshot.videos,
       currentPreferences,
-      new Date()
+      now
     )
 
     return {
@@ -81,6 +84,7 @@ export function useYoutubeWatchload() {
       videos: eligible.videos.toSorted(
         (left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
       ),
+      pendingByChannel: buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now),
       rawVideoCount: snapshot.videos.length,
       summary: eligible.summary
     }

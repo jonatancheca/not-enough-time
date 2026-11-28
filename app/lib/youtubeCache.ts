@@ -265,6 +265,7 @@ function parseVideo(value: unknown): PublishedVideo | null {
     publishedAt,
     durationIso,
     durationSeconds: Number(value.durationSeconds),
+    ...(typeof value.likedByMe === 'boolean' ? { likedByMe: value.likedByMe } : {}),
     thumbnailUrl,
     url,
     liveStatus: liveStatus as PublishedVideo['liveStatus'],

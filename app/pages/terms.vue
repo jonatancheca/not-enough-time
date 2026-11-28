@@ -69,8 +69,8 @@ useSeoMeta({
               Carga de publicación, ranking, porcentajes, categorías por duración, ritmo diario y
               comparación con capacidad son métricas calculadas por Not Enough Time. No son datos,
               recomendaciones ni certificaciones proporcionados o aprobados por YouTube. La
-              aplicación mide publicaciones; no conoce historial de reproducción ni vídeos
-              pendientes de ver.
+              aplicación estima el tiempo pendiente a partir de tus «Me gusta» y de la fecha de
+              publicación de los vídeos de los últimos 30 días. El historial de reproducción queda fuera del cálculo.
             </p>
           </section>
 

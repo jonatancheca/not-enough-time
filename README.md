@@ -5,14 +5,19 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días.
 
-La aplicación **no** consulta el historial de reproducción y no conoce qué
-vídeos ha visto o tiene pendientes una persona. No es un gestor de backlog.
+La aplicación estima el **tiempo pendiente** por canal sin consultar el historial de
+reproducción. Para cada tipo incluido (cortos, largos y directos), toma el vídeo
+publicado más recientemente con tu «Me gusta» en los últimos 30 días y suma la
+duración de las publicaciones posteriores del mismo tipo. En **Suscripciones y
+reglas**, abre el total de un canal para ver sus referencias. Si un tipo carece
+de referencia, el panel indica «Sin referencia». Si solo algunos tipos tienen
+referencia, muestra el total parcial.
 
 El proyecto se encuentra en una fase personal, limitada al responsable y a
 usuarios de prueba autorizados en Google Cloud. No se presenta como un producto
 público ni como una integración aprobada o auditada por Google o YouTube.
 
-La carga de publicación, el ranking, los porcentajes por canal, las categorías
+La carga de publicación, el ranking, el tiempo pendiente estimado, los porcentajes por canal, las categorías
 por duración, el ritmo diario y la comparación con capacidad son métricas
 propias de Not Enough Time. YouTube no las proporciona, aprueba ni certifica.
 
@@ -24,6 +29,7 @@ las peticiones REST se envían directamente a YouTube Data API. No existe un
 backend de la aplicación.
 
 - [Glosario del dominio](./CONTEXT.md)
+- [ADR sobre el tiempo pendiente estimado](./docs/adr/0002-estimar-pendiente-con-me-gusta.md)
 - [ADR: integración de YouTube solo en el navegador](./docs/adr/0001-use-browser-only-youtube-integration.md)
 - [Aviso de privacidad de la aplicación](https://jonatancheca.github.io/not-enough-time/privacy/)
 - [Términos de uso](https://jonatancheca.github.io/not-enough-time/terms/)
@@ -202,7 +208,7 @@ Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-p
 | Access token OAuth | Solo memoria | Hasta recarga, cierre, caducidad o desconexión | Recargar, cerrar, desconectar o borrar todos los datos |
 | Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
 | Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
-| Suscripciones y metadatos de publicaciones | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar, borrar todos los datos o borrar datos del sitio desde el navegador |
+| Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar, borrar todos los datos o borrar datos del sitio desde el navegador |
 
 La acción **Desconectar** revoca el permiso actual y borra la caché de YouTube
 de la cuenta conectada. También borra las reglas por canal y la capacidad diaria

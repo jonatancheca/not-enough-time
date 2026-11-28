@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { buildPendingEstimates } from '../app/lib/pendingEstimate'
 import {
   buildEligibleWatchload,
   buildWatchloadSummary,
@@ -107,6 +108,60 @@ describe('watchload calculations', () => {
     expect(result.summary.monthSeconds).toBe(599)
     expect(result.summary.videoCount).toBe(2)
     expect(result.summary.channelBreakdown.map(({ channel }) => channel.id)).toEqual(['alpha'])
+  })
+
+  it('uses publication time independently by channel and category within 30 days', () => {
+    const preferences = setContentCategoryExcluded(createContentPreferences('owner'), 'beta', 'long', true)
+    const uploads = [
+      { ...video('older-like', 'alpha', isoDaysAgo(20), 60), likedByMe: true },
+      { ...video('long-new', 'alpha', isoDaysAgo(2), 600), likedByMe: false },
+      { ...video('short-ref', 'alpha', isoDaysAgo(3), 90), likedByMe: true },
+      { ...video('same-time', 'alpha', isoDaysAgo(3), 10), likedByMe: false },
+      { ...video('short-new', 'alpha', isoDaysAgo(1), 20), likedByMe: false },
+      { ...video('boundary', 'alpha', isoDaysAgo(30), 300), likedByMe: true },
+      { ...video('live-old', 'alpha', isoDaysAgo(31), 1800, 'completed'), likedByMe: true },
+      { ...video('live-without-like', 'alpha', isoDaysAgo(5), 500, 'completed'), likedByMe: false },
+      { ...video('beta-ref', 'beta', isoDaysAgo(1), 100), likedByMe: true },
+      { ...video('beta-live', 'beta', isoDaysAgo(2), 60, 'completed'), likedByMe: true },
+      { ...video('excluded', 'beta', isoDaysAgo(3), 450), likedByMe: true }
+    ]
+    const estimates = buildPendingEstimates(channels, uploads, preferences, now)
+    expect(estimates.get('alpha')).toMatchObject({
+      seconds: 620,
+      partial: true,
+      categories: [
+        { category: 'short', seconds: 20, reference: { id: 'short-ref' } },
+        { category: 'long', seconds: 600, reference: { id: 'boundary' } },
+        { category: 'live', seconds: null, ratingsUnavailable: false }
+      ]
+    })
+    expect(estimates.get('beta')).toMatchObject({
+      seconds: 0,
+      partial: false,
+      categories: [
+        { category: 'short', seconds: 0, reference: { id: 'beta-ref' } },
+        { category: 'live', seconds: 0, reference: { id: 'beta-live' } }
+      ]
+    })
+  })
+
+  it('keeps missing references and unread votes distinct from a known zero', () => {
+    const preferences = setChannelExcluded(createContentPreferences('owner'), 'beta', true)
+    const uploads = [
+      { ...video('ref', 'alpha', isoDaysAgo(2), 30), likedByMe: true },
+      video('unknown-vote', 'alpha', isoDaysAgo(1), 60)
+    ]
+    const estimates = buildPendingEstimates(channels, uploads, preferences, now)
+    expect(estimates.has('beta')).toBe(false)
+    expect(estimates.get('alpha')).toMatchObject({
+      seconds: null,
+      partial: false,
+      categories: [
+        { seconds: null, ratingsUnavailable: true },
+        { seconds: null, ratingsUnavailable: false },
+        { seconds: null, ratingsUnavailable: false }
+      ]
+    })
   })
 
   it('keeps partial numeric data finite', () => {

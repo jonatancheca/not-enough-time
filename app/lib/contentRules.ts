@@ -2,7 +2,13 @@ import type { PublishedVideo } from './youtubeTypes'
 
 export const SHORT_VIDEO_LIMIT_SECONDS = 5 * 60
 
-export type VideoContentCategory = 'short' | 'long' | 'live'
+export const CONTENT_CATEGORIES = [
+  { key: 'short', label: 'Vídeos cortos' },
+  { key: 'long', label: 'Vídeos largos' },
+  { key: 'live', label: 'Emisiones en directo' }
+] as const
+
+export type VideoContentCategory = typeof CONTENT_CATEGORIES[number]['key']
 
 export interface ExcludedContentCategories {
   short: boolean

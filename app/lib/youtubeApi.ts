@@ -260,6 +260,28 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     return playlists
   }
 
+  async function getVideoLikes(
+    videoIds: string[],
+    requestOptions?: YouTubeRequestOptions
+  ): Promise<Map<string, boolean>> {
+    const likes = new Map<string, boolean>()
+
+    for (const batch of batches(uniqueNonEmpty(videoIds), MAX_BATCH_SIZE)) {
+      const response = await request('videos/getRating', { id: batch.join(',') }, requestOptions)
+
+      for (const item of response.items) {
+        if (!isRecord(item) || typeof item.videoId !== 'string') {
+          continue
+        }
+        if (item.rating === 'like' || item.rating === 'dislike' || item.rating === 'none') {
+          likes.set(item.videoId, item.rating === 'like')
+        }
+      }
+    }
+
+    return likes
+  }
+
   async function listVideoDetails(
     videoIds: string[],
     requestOptions?: YouTubeRequestOptions
@@ -301,6 +323,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     getMyChannelId,
     listMySubscriptions,
     listRecentUploads,
+    getVideoLikes,
     listVideoDetails
   }
 }

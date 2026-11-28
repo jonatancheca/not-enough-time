@@ -433,8 +433,8 @@ watch(
           Google y YouTube no han aprobado ni certificado esta aplicación.
         </p>
         <p class="mt-2">
-          Carga de publicación, ranking, porcentajes, categorías por duración, ritmo diario y
-          comparación con capacidad son métricas propias de Not Enough Time: YouTube no las
+          Carga de publicación, ranking, porcentajes, categorías por duración, ritmo diario,
+          comparación con capacidad y tiempo pendiente estimado son métricas propias de Not Enough Time: YouTube no las
           proporciona ni las aprueba.
         </p>
         <a
@@ -530,7 +530,7 @@ watch(
                       </span>
                     </div>
                     <p class="mt-1 truncate text-sm text-slate-500">
-                      Último: {{ entry.latestVideo?.title ?? 'Sin vídeos recientes' }}
+                      Último publicado: {{ entry.latestVideo?.title ?? 'Sin vídeos recientes' }}
                     </p>
                     <div class="mt-3 h-2 rounded-full bg-slate-100" aria-hidden="true">
                       <div
@@ -622,7 +622,8 @@ watch(
                 <h2 class="text-lg font-semibold">Suscripciones y reglas</h2>
               </div>
               <p class="mt-1 text-sm text-slate-500">
-                Excluir contenido recalcula todo al instante, sin otra llamada a YouTube.
+                Para cada tipo de vídeo incluido, el tiempo pendiente se cuenta desde la publicación más reciente
+                con tu «Me gusta». Cambiar las reglas recalcula el total al instante.
               </p>
             </div>
             <span class="text-sm text-slate-500">{{ data.subscriptions.length }} canales</span>
@@ -668,6 +669,10 @@ watch(
                   $event.category,
                   $event.excluded
                 )"
+              />
+              <ChannelPendingTime
+                v-if="data.pendingByChannel.has(channel.id) && syncState?.snapshot?.channelUpdatedAt[channel.id]"
+                :estimate="data.pendingByChannel.get(channel.id)!"
               />
             </article>
           </div>

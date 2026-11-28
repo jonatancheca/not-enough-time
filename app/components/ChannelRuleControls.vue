@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChannelContentRule, VideoContentCategory } from '~/lib/contentRules'
+import { CONTENT_CATEGORIES, type ChannelContentRule, type VideoContentCategory } from '~/lib/contentRules'
 
 defineProps<{
   channelTitle: string
@@ -10,12 +10,6 @@ const emit = defineEmits<{
   categoryExcluded: [payload: { category: VideoContentCategory, excluded: boolean }]
   channelExcluded: [excluded: boolean]
 }>()
-
-const categories = [
-  { key: 'short', label: 'Vídeos cortos' },
-  { key: 'long', label: 'Vídeos largos' },
-  { key: 'live', label: 'Emisiones en directo' }
-] as const
 
 function checked(event: Event): boolean {
   return (event.target as HTMLInputElement).checked
@@ -36,7 +30,7 @@ function checked(event: Event): boolean {
       Excluir canal
     </label>
     <label
-      v-for="category in categories"
+      v-for="category in CONTENT_CATEGORIES"
       :key="category.key"
       class="flex min-w-0 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700"
       :class="{ 'opacity-50': rule.excluded }"

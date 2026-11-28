@@ -59,8 +59,8 @@ const acceptedTerms = ref(false)
           </span>
         </div>
         <p class="mt-2 text-sm text-slate-600">
-          Not Enough Time consulta tus suscripciones y la duración de sus publicaciones recientes
-          para calcular la carga de publicación. No consulta historial de reproducción ni modifica tu cuenta.
+          Not Enough Time consulta tus suscripciones y la duración de sus publicaciones recientes.
+          Usa tus «Me gusta» para estimar el tiempo pendiente por canal y tipo de vídeo.
         </p>
         <ul class="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
           <li class="rounded-md bg-slate-50 p-3">Permiso solicitado: solo lectura de YouTube.</li>

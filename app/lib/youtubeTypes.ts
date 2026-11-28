@@ -14,6 +14,7 @@ export interface PublishedVideo {
   durationSeconds: number
   thumbnailUrl: string
   url: string
+  likedByMe?: boolean
   liveStatus: YouTubeLiveStatus
   scheduledStartTime?: string
   actualStartTime?: string
@@ -40,6 +41,7 @@ export interface YouTubeClient {
     publishedAfter: string,
     options?: YouTubeRequestOptions
   ): Promise<YouTubeUploadReference[]>
+  getVideoLikes(videoIds: string[], options?: YouTubeRequestOptions): Promise<Map<string, boolean>>
   listVideoDetails(videoIds: string[], options?: YouTubeRequestOptions): Promise<PublishedVideo[]>
 }
 

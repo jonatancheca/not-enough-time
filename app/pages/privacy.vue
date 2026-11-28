@@ -35,8 +35,8 @@ useSeoMeta({
             </h2>
             <p class="mt-3">
               Not Enough Time es una aplicación personal, disponible solo para su responsable y
-              usuarios de prueba autorizados. Mide la carga de publicación de los canales suscritos;
-              no consulta el historial de reproducción ni afirma conocer vídeos pendientes de ver.
+              usuarios de prueba autorizados. Mide la carga de publicación y estima el tiempo pendiente
+              por canal y tipo de vídeo a partir de tus «Me gusta», sin consultar el historial de reproducción.
               Este aviso no supone que Google o YouTube hayan aprobado un lanzamiento público ni
               certificado el cumplimiento de sus políticas.
             </p>
@@ -55,7 +55,7 @@ useSeoMeta({
             </h2>
             <p class="mt-3">
               Carga de publicación, ranking, porcentajes por canal, categorías por duración,
-              ritmo diario y comparación con capacidad son cálculos de Not Enough Time. YouTube
+              ritmo diario, comparación con capacidad y tiempo pendiente estimado son cálculos de Not Enough Time. YouTube
               no proporciona, aprueba ni certifica esas métricas. La aplicación no se abrirá al
               público mientras su revisión de políticas siga pendiente.
             </p>
@@ -75,7 +75,7 @@ useSeoMeta({
               Se consultan el identificador del canal asociado a la cuenta, sus suscripciones y
               metadatos de publicaciones necesarios para calcular la carga: identificadores,
               títulos, canales, miniaturas, fechas, duraciones y estado de emisiones en directo.
-              No se solicita acceso de escritura.
+              También se consulta si has marcado cada vídeo reciente con «Me gusta».
             </p>
             <p class="mt-3">
               El access token existe solo en memoria. No se guarda en localStorage, IndexedDB ni
@@ -109,7 +109,7 @@ useSeoMeta({
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Instantánea de suscripciones y publicaciones</td>
+                    <td class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</td>
                     <td class="px-3 py-3">
                       IndexedDB; fresca durante 1 hora y eliminada al alcanzar 30 días sin renovar
                     </td>

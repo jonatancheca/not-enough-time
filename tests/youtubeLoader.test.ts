@@ -26,6 +26,7 @@ describe('YouTube snapshot loader', () => {
       return [{ id: 'alpha-video', channelId: 'alpha', publishedAt: '2026-09-18T12:00:00.000Z' }]
     })
     vi.mocked(client.listVideoDetails).mockResolvedValue([video('alpha-video', 'alpha')])
+    vi.mocked(client.getVideoLikes).mockResolvedValue(new Map([['alpha-video', true]]))
     const load = createYouTubeSnapshotLoader({
       getClient: () => client,
       now: () => new Date('2026-09-19T12:00:00.000Z')
@@ -38,8 +39,23 @@ describe('YouTube snapshot loader', () => {
     })
 
     expect(result.subscriptions).toEqual(subscriptions)
-    expect(result.channels[0]).toEqual({ channelId: 'alpha', videos: [video('alpha-video', 'alpha')] })
+    expect(result.channels[0]).toEqual({ channelId: 'alpha', videos: [{ ...video('alpha-video', 'alpha'), likedByMe: true }] })
     expect(result.channels[1]).toMatchObject({ channelId: 'beta', error: expect.any(Error) })
+  })
+
+  it('keeps publication data when ratings are unavailable', async () => {
+    const client = fakeClient()
+    const upload = video('alpha-video', 'alpha')
+    vi.mocked(client.listMySubscriptions).mockResolvedValue([channel('alpha')])
+    vi.mocked(client.listRecentUploads).mockResolvedValue([upload])
+    vi.mocked(client.listVideoDetails).mockResolvedValue([upload])
+    vi.mocked(client.getVideoLikes).mockRejectedValue(new Error('ratings unavailable'))
+    const load = createYouTubeSnapshotLoader({ getClient: () => client })
+
+    const result = await load({ accountId: 'owner', previous: null, signal: new AbortController().signal })
+
+    expect(result.channels).toEqual([{ channelId: 'alpha', videos: [upload] }])
+    expect(upload.likedByMe).toBeUndefined()
   })
 
   it('retries selected channels without reloading subscriptions', async () => {
@@ -75,6 +91,7 @@ function fakeClient(): YouTubeClient {
     getMyChannelId: vi.fn(async () => 'owner-channel-id'),
     listMySubscriptions: vi.fn(async () => subscriptions),
     listRecentUploads: vi.fn(async () => []),
+    getVideoLikes: vi.fn(async () => new Map<string, boolean>()),
     listVideoDetails: vi.fn(async () => [])
   }
 }

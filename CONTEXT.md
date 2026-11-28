@@ -1,12 +1,20 @@
 # Not Enough Time
 
-Not Enough Time describe la presión que generan las publicaciones de los canales suscritos y la compara con el tiempo diario disponible de una persona. No modela su historial de reproducción ni una lista de vídeos pendientes.
+Not Enough Time describe la presión que generan las publicaciones de los canales suscritos y la compara con el tiempo diario disponible de una persona. También estima el tiempo pendiente por canal a partir de los vídeos que la persona marca con «Me gusta».
 
 ## Lenguaje
 
 **Carga de publicación**:
 Duración total de los vídeos elegibles publicados por los canales suscritos durante una ventana móvil.
 _Evitar_: Backlog, vídeos pendientes, vídeos no vistos
+
+**Último vídeo visto estimado**:
+Publicación más reciente con «Me gusta» dentro de los últimos 30 días para un canal y una categoría incluida. Los vídeos cortos, los largos y las emisiones en directo tienen referencias independientes.
+_Evitar_: Último vídeo reproducido, último voto
+
+**Tiempo pendiente estimado**:
+Suma de las duraciones de las publicaciones elegibles de los últimos 30 días posteriores a la referencia de su categoría. El total por canal es parcial cuando solo algunas categorías incluidas tienen referencia.
+_Evitar_: Tiempo sin ver, carga de publicación
 
 **Ritmo diario requerido**:
 Tiempo medio diario necesario para igualar la carga de publicación de un periodo.

@@ -233,6 +233,10 @@ export function createMockYouTubeClient(now = new Date()): YouTubeClient {
           .toSorted((left, right) => new Date(right.publishedAt).getTime() - new Date(left.publishedAt).getTime())
       )
     },
+    async getVideoLikes(videoIds) {
+      const likedIds = new Set(['dev-testing', 'history-archive', 'science-solar'])
+      return new Map(videoIds.map((id) => [id, likedIds.has(id)]))
+    },
     async listVideoDetails(videoIds) {
       const idSet = new Set(videoIds)
 

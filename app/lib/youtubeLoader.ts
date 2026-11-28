@@ -1,4 +1,4 @@
-import type { YouTubeSnapshotLoader } from './youtubeSync'
+import { normalizeYouTubeSyncError, type YouTubeSnapshotLoader } from './youtubeSync'
 import type { YouTubeClient } from './youtubeTypes'
 import { WATCHLOAD_WINDOWS } from './watchload'
 
@@ -53,6 +53,22 @@ export function createYouTubeSnapshotLoader(
         }
       }
     )
+
+    const videos = channels.flatMap((channel) => channel.videos ?? [])
+    if (videos.length) {
+      try {
+        const likes = await client.getVideoLikes(videos.map((video) => video.id), { signal })
+        for (const video of videos) {
+          video.likedByMe = likes.get(video.id)
+        }
+      } catch (error) {
+        const { kind } = normalizeYouTubeSyncError(error)
+        if (signal.aborted || kind === 'token_expired' || kind === 'permission_revoked') {
+          throw error
+        }
+        // Las publicaciones siguen disponibles aunque YouTube no devuelva los votos.
+      }
+    }
 
     return {
       ...(!channelIds ? { subscriptions } : {}),
