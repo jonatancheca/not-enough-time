@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { PersonalDashboard, VerticalProgress } from '../../shared/personal'
-import { createChannelContentRule } from '../../app/lib/contentRules'
+import { changeChannelRule, createChannelContentRule } from '../../app/lib/contentRules'
 
 const basePath = normalizeBasePath(process.env.PLAYWRIGHT_BASE_PATH ?? '/not-enough-time/')
 const viewports = [
@@ -339,7 +339,7 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
-      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), excludedCategories: { short: true, long: false, live: false } } } }, minutes: 0, progress },
+      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
         videos, failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
@@ -410,10 +410,9 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await page.route('**/api/personal/vertical-reference', (route) => route.fulfill({ json: { reference: null } }))
   await page.route('**/api/personal/rule', (route) => {
     const { channel, field, value } = route.request().postDataJSON()
-    expect(field).toBe('short')
     expect(route.request().headers()['x-net-generation']).toBe('test')
-    channelRules[channel] = { ...createChannelContentRule(), excludedCategories: { short: value, long: false, live: false } }
-    return route.fulfill({ status: 204 })
+    channelRules[channel] = changeChannelRule(channelRules[channel] ?? createChannelContentRule(), field, value)
+    return route.fulfill({ json: channelRules[channel] })
   })
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => {
     if (route.request().method() === 'POST') refreshes++
@@ -485,7 +484,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await page.getByText('Canales ocultos (1)').click()
   await page.getByRole('button', { name: 'Volver a ver Shorts de alpha' }).click()
   await expect(page.getByText('Canales ocultos (1)')).toHaveCount(0)
-  expect(channelRules.alpha?.excludedCategories.short).toBe(false)
+  expect(channelRules.alpha?.selectedCategories).toEqual({ short: true, long: true, live: true })
   await next.click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
 })

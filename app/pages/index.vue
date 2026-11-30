@@ -23,7 +23,7 @@ import {
   normalizeDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
-import { videoOrientation } from '~/lib/contentRules'
+import { matchesChannelRule } from '~/lib/contentRules'
 import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from '~/lib/contentPreferences'
 import type { PublishedVideo, SubscribedChannel } from '~/lib/youtubeTypes'
 
@@ -45,8 +45,7 @@ const {
   syncState,
   hiddenVideoIds,
   setVideoHidden,
-  updateCategoryExcluded,
-  updateChannelExcluded
+  updateRule
 } = useYoutubeWatchload()
 const {
   connect,
@@ -157,13 +156,14 @@ const visibleVideos = computed(() => {
     return []
   }
 
-  const hidden = selectedFormat.value === 'hidden'
+  const format = selectedFormat.value
+  const hidden = format === 'hidden'
   const source = hidden ? (syncState.value?.snapshot?.videos ?? []) : data.value.videos
   const now = new Date()
   const rows = source.filter((video) =>
     isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS[selectedWindow.value])
     && hiddenVideoIds.value.has(video.id) === hidden
-    && (hidden || selectedFormat.value === 'all' || videoOrientation(video) === selectedFormat.value)
+    && (hidden || format === 'all' || matchesChannelRule(video, channelRule(video.channelId), format))
   )
   return hidden ? rows.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)) : rows
 })
@@ -616,8 +616,7 @@ watch([selectedWindow, selectedFormat], () => {
                     :key="ruleRevision"
                     class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
                     :disabled="savingRules.has(entry.channel.id) || isRefreshing"
-                    @channel-excluded="value => changeRule(entry.channel.id, () => updateChannelExcluded(entry.channel.id, value))"
-                    @category-excluded="rule => changeRule(entry.channel.id, () => updateCategoryExcluded(entry.channel.id, rule.category, rule.excluded))"
+                    @rule-change="(field, value) => changeRule(entry.channel.id, () => updateRule(entry.channel.id, field, value))"
                   />
                   <ChannelPendingTime
                     v-if="data.pendingByChannel.has(entry.channel.id) && syncState?.snapshot?.channelUpdatedAt[entry.channel.id]"

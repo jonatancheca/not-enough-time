@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, setVideoHidden } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 
 describe('personal SQLite storage', () => {
@@ -40,9 +40,15 @@ describe('personal SQLite storage', () => {
       expect(() => openToken(c.credential!, randomBytes(32))).toThrow()
       expect(readFileSync(filename).includes('test-refresh-grant')).toBe(false)
       expect(personalSettings(db, c)).toMatchObject({
-        minutes: 45, progress, preferences: { channelRules: { subscription: { excludedCategories: { short: true } } } }
+        minutes: 45, progress, preferences: { channelRules: { subscription: { selectedCategories: { short: true } } } }
       })
-      expect(personalSettings(db, c).preferences.channelRules.playback?.excludedCategories.short).toBe(true)
+      expect(personalSettings(db, c).preferences.channelRules.playback?.selectedCategories).toEqual({ short: false, long: true, live: true })
+      expect(saveChannelRule(db, c.owner, 'subscription', 'hideShorts', true)).toMatchObject({ excluded: true })
+      expect(saveChannelRule(db, c.owner, 'subscription', 'excluded', false)).toEqual({
+        excluded: false, selectedCategories: { short: true, long: false, live: false }
+      })
+      expect(saveChannelRule(db, c.owner, 'subscription', 'all', true).selectedCategories).toEqual({ short: false, long: false, live: false })
+      expect(saveChannelRule(db, c.owner, 'subscription', 'hideShorts', true).selectedCategories).toEqual({ short: false, long: true, live: true })
       setVideoHidden(db, c.owner, 'video-1', true)
       setVideoHidden(db, c.owner, 'video-1', true)
       setVideoHidden(db, c.owner, 'video-2', true)

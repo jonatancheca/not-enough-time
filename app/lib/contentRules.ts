@@ -8,7 +8,9 @@ export const CONTENT_CATEGORIES = [
 
 export type VideoContentCategory = typeof CONTENT_CATEGORIES[number]['key']
 
-export interface ExcludedContentCategories {
+export type ChannelRuleField = VideoContentCategory | 'all' | 'excluded' | 'hideShorts'
+
+export interface SelectedContentCategories {
   short: boolean
   long: boolean
   live: boolean
@@ -16,7 +18,7 @@ export interface ExcludedContentCategories {
 
 export interface ChannelContentRule {
   excluded: boolean
-  excludedCategories: ExcludedContentCategories
+  selectedCategories: SelectedContentCategories
 }
 
 export interface AccountContentPreferences {
@@ -36,7 +38,7 @@ export function createContentPreferences(accountId: string): AccountContentPrefe
 export function createChannelContentRule(): ChannelContentRule {
   return {
     excluded: false,
-    excludedCategories: {
+    selectedCategories: {
       short: false,
       long: false,
       live: false
@@ -52,34 +54,36 @@ export function getChannelContentRule(
   return cloneRule(preferences.channelRules[channelId] ?? createChannelContentRule())
 }
 
-export function setChannelExcluded(
-  preferences: AccountContentPreferences,
-  channelId: string,
-  excluded: boolean
-): AccountContentPreferences {
-  const currentRule = getChannelContentRule(preferences, channelId)
-
-  return withChannelRule(preferences, channelId, {
-    ...currentRule,
-    excluded
-  })
+export function showsAllCategories(rule: ChannelContentRule): boolean {
+  const { short, long, live } = rule.selectedCategories
+  return !short && !long && !live
 }
 
-export function setContentCategoryExcluded(
-  preferences: AccountContentPreferences,
-  channelId: string,
-  category: VideoContentCategory,
-  excluded: boolean
-): AccountContentPreferences {
-  const currentRule = getChannelContentRule(preferences, channelId)
+export function includesCategory(rule: ChannelContentRule | undefined, category: VideoContentCategory | null): boolean {
+  return !rule || (!rule.excluded && (showsAllCategories(rule) || (category !== null && rule.selectedCategories[category])))
+}
 
-  return withChannelRule(preferences, channelId, {
-    ...currentRule,
-    excludedCategories: {
-      ...currentRule.excludedCategories,
-      [category]: excluded
-    }
-  })
+export function onlyShorts(rule: ChannelContentRule): boolean {
+  const { short, long, live } = rule.selectedCategories
+  return short && !long && !live
+}
+
+export function changeChannelRule(rule: ChannelContentRule, field: ChannelRuleField, value: boolean): ChannelContentRule {
+  if (field === 'excluded') return { ...rule, excluded: value }
+  if (field === 'all') return { ...rule, selectedCategories: createChannelContentRule().selectedCategories }
+  if (field === 'hideShorts') {
+    if (onlyShorts(rule)) return { ...rule, excluded: true }
+    if (showsAllCategories(rule)) return { ...rule, selectedCategories: { short: false, long: true, live: true } }
+    return { ...rule, selectedCategories: { ...rule.selectedCategories, short: false } }
+  }
+  return { ...rule, selectedCategories: { ...rule.selectedCategories, [field]: value } }
+}
+
+export function updateContentRule(
+  preferences: AccountContentPreferences, channelId: string, field: ChannelRuleField, value: boolean
+): AccountContentPreferences {
+  const rule = changeChannelRule(getChannelContentRule(preferences, channelId), field, value)
+  return { ...preferences, channelRules: { ...preferences.channelRules, [channelId]: rule } }
 }
 
 export function videoOrientation(video: Pick<PublishedVideo, 'orientation' | 'isVertical'>) {
@@ -94,18 +98,15 @@ export function classifyVideoContent(video: PublishedVideo): VideoContentCategor
   return null
 }
 
-export function isVideoEligible(
-  video: PublishedVideo,
-  preferences: AccountContentPreferences
+export function matchesChannelRule(
+  video: PublishedVideo, rule: ChannelContentRule | undefined, format?: 'horizontal' | 'vertical'
 ): boolean {
-  const rule = preferences.channelRules[video.channelId]
+  if (format && (videoOrientation(video) !== format || !includesCategory(rule, format === 'horizontal' ? 'long' : 'short'))) return false
+  return includesCategory(rule, classifyVideoContent(video))
+}
 
-  if (!rule) {
-    return true
-  }
-
-  const category = classifyVideoContent(video)
-  return !rule.excluded && (category === null || !rule.excludedCategories[category])
+export function isVideoEligible(video: PublishedVideo, preferences: AccountContentPreferences): boolean {
+  return matchesChannelRule(video, preferences.channelRules[video.channelId])
 }
 
 export function filterEligibleVideos<T extends PublishedVideo>(
@@ -115,24 +116,10 @@ export function filterEligibleVideos<T extends PublishedVideo>(
   return videos.filter((video) => isVideoEligible(video, preferences))
 }
 
-function withChannelRule(
-  preferences: AccountContentPreferences,
-  channelId: string,
-  rule: ChannelContentRule
-): AccountContentPreferences {
-  return {
-    ...preferences,
-    channelRules: {
-      ...preferences.channelRules,
-      [channelId]: cloneRule(rule)
-    }
-  }
-}
-
 function cloneRule(rule: ChannelContentRule): ChannelContentRule {
   return {
     excluded: rule.excluded,
-    excludedCategories: { ...rule.excludedCategories }
+    selectedCategories: { ...rule.selectedCategories }
   }
 }
 

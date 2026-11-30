@@ -2,6 +2,7 @@ import {
   classifyVideoContent,
   CONTENT_CATEGORIES,
   getChannelContentRule,
+  includesCategory,
   type AccountContentPreferences,
   type VideoContentCategory
 } from './contentRules'
@@ -40,8 +41,8 @@ export function buildPendingEstimates(
   const estimates = new Map<string, ChannelPendingEstimate>()
   for (const channel of channels) {
     const rule = getChannelContentRule(preferences, channel.id)
-    const enabled = CONTENT_CATEGORIES.filter(({ key }) => !rule.excludedCategories[key])
-    if (rule.excluded || !enabled.length) continue
+    const enabled = CONTENT_CATEGORIES.filter(({ key }) => includesCategory(rule, key))
+    if (!enabled.length) continue
 
     const videos = (videosByChannel.get(channel.id) ?? []).toSorted(
       (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.id.localeCompare(b.id)

@@ -1,5 +1,5 @@
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
-import { readConnection, personalSettings, setVideoHidden } from '../../utils/personalDatabase'
+import { readConnection, personalSettings, saveChannelRule, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -52,12 +52,10 @@ export default defineEventHandler(async (event) => {
       setVideoHidden(db, c.owner, body.id, body.hidden)
       break
     case 'rule': {
-      const columns = ['excluded', 'short', 'long', 'live']
-      if (!validId(body.channel) || !columns.includes(body.field) || typeof body.value !== 'boolean') throw invalid()
-      db.prepare(`INSERT INTO channel_rule(owner,channel,${body.field}) VALUES(?,?,?)
-        ON CONFLICT(owner,channel) DO UPDATE SET ${body.field}=excluded.${body.field}`)
-        .run(c.owner, body.channel, Number(body.value))
-      break
+      const fields = ['excluded', 'short', 'long', 'live', 'all', 'hideShorts']
+      if (!validId(body.channel) || !fields.includes(body.field) || typeof body.value !== 'boolean') throw invalid()
+      if ((body.field === 'all' || body.field === 'hideShorts') && !body.value) throw invalid()
+      return saveChannelRule(db, c.owner, body.channel, body.field, body.value)
     }
     case 'progress': {
       if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))

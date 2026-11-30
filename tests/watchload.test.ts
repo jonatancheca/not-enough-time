@@ -8,8 +8,7 @@ import {
 } from '../app/lib/watchload'
 import {
   createContentPreferences,
-  setChannelExcluded,
-  setContentCategoryExcluded
+  updateContentRule
 } from '../app/lib/contentRules'
 import type { PublishedVideo, SubscribedChannel } from '../app/lib/youtubeTypes'
 
@@ -104,13 +103,13 @@ describe('watchload calculations', () => {
   })
 
   it('filters channels and orientation categories before every calculation and listing', () => {
-    const basePreferences = setContentCategoryExcluded(
+    const basePreferences = updateContentRule(
       createContentPreferences('account-a'),
       'alpha',
       'long',
       true
     )
-    const preferences = setChannelExcluded(basePreferences, 'beta', true)
+    const preferences = updateContentRule(basePreferences, 'beta', 'excluded', true)
     const result = buildEligibleWatchload(channels, [
       video('short-299', 'alpha', isoHoursAgo(1), 299, 'none', 'vertical'),
       video('long-300', 'alpha', isoHoursAgo(1), 300),
@@ -118,16 +117,17 @@ describe('watchload calculations', () => {
       video('excluded-channel', 'beta', isoHoursAgo(1), 900)
     ], preferences, now)
 
-    expect(result.videos.map(({ id }) => id)).toEqual(['short-299', 'live-300'])
-    expect(result.summary.daySeconds).toBe(599)
-    expect(result.summary.weekSeconds).toBe(599)
-    expect(result.summary.monthSeconds).toBe(599)
-    expect(result.summary.videoCount).toBe(2)
+    expect(result.videos.map(({ id }) => id)).toEqual(['long-300'])
+    expect(result.summary.daySeconds).toBe(300)
+    expect(result.summary.weekSeconds).toBe(300)
+    expect(result.summary.monthSeconds).toBe(300)
+    expect(result.summary.videoCount).toBe(1)
     expect(result.summary.channelBreakdown.map(({ channel }) => channel.id)).toEqual(['alpha'])
   })
 
   it('uses publication time independently by channel and category within 30 days', () => {
-    const preferences = setContentCategoryExcluded(createContentPreferences('owner'), 'beta', 'long', true)
+    const shorts = updateContentRule(createContentPreferences('owner'), 'beta', 'short', true)
+    const preferences = updateContentRule(shorts, 'beta', 'live', true)
     const uploads = [
       { ...video('older-like', 'alpha', isoDaysAgo(20), 60, 'none', 'vertical'), likedByMe: true },
       { ...video('long-new', 'alpha', isoDaysAgo(2), 600), likedByMe: false },
@@ -162,7 +162,7 @@ describe('watchload calculations', () => {
   })
 
   it('keeps missing references and unread votes distinct from a known zero', () => {
-    const preferences = setChannelExcluded(createContentPreferences('owner'), 'beta', true)
+    const preferences = updateContentRule(createContentPreferences('owner'), 'beta', 'excluded', true)
     const uploads = [
       { ...video('ref', 'alpha', isoDaysAgo(2), 30, 'none', 'vertical'), likedByMe: true },
       video('unknown-vote', 'alpha', isoDaysAgo(1), 60, 'none', 'vertical')

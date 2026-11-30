@@ -10,11 +10,10 @@ import {
   createChannelContentRule,
   createContentPreferences,
   getChannelContentRule,
-  setChannelExcluded,
-  setContentCategoryExcluded,
+  updateContentRule,
   type AccountContentPreferences,
   type ChannelContentRule,
-  type VideoContentCategory
+  type ChannelRuleField
 } from '~/lib/contentRules'
 import { hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
@@ -236,12 +235,8 @@ export function useYoutubeWatchload() {
       : createChannelContentRule()
   }
 
-  function updateChannelExcluded(channelId: string, excluded: boolean) {
-    updatePreferences((current) => setChannelExcluded(current, channelId, excluded))
-  }
-
-  function updateCategoryExcluded(channelId: string, category: VideoContentCategory, excluded: boolean) {
-    updatePreferences((current) => setContentCategoryExcluded(current, channelId, category, excluded))
+  function updateRule(channelId: string, field: ChannelRuleField, value: boolean) {
+    updatePreferences((current) => updateContentRule(current, channelId, field, value))
   }
 
   function updatePreferences(update: (current: AccountContentPreferences) => AccountContentPreferences) {
@@ -318,8 +313,7 @@ export function useYoutubeWatchload() {
     refresh,
     refreshing,
     syncState: computed(() => syncState.value),
-    updateCategoryExcluded,
-    updateChannelExcluded,
+    updateRule,
     hiddenVideoIds,
     async setVideoHidden(id: string, hidden: boolean) {
       const owner = accountId.value

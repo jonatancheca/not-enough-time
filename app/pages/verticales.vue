@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, SkipBack, SkipForward, ThumbsUp } from '@lucide/vue'
+import { includesCategory, onlyShorts } from '~/lib/contentRules'
 import { createYouTubeVoter } from '~/lib/youtubeVote'
 import {
   getVerticalVideos, matchingVerticalProgress, pendingVerticals, readVerticalProgress, verticalProgressKey,
@@ -8,7 +9,7 @@ import {
 import type { PublishedVideo, VerticalLike } from '~/lib/youtubeTypes'
 
 useSeoMeta({ title: 'Mis Shorts · Not Enough Time' })
-const { auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, getVerticalReference, voteClientId, channelRule, updateCategoryExcluded, hiddenVideoIds } = useYoutubeWatchload()
+const { auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, getVerticalReference, voteClientId, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload()
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const snapshot = computed(() => syncState.value?.snapshot)
 const progress = shallowRef<VerticalProgress | null>(null)
@@ -47,7 +48,7 @@ watch([accountId, connected], ([id, available]) => {
   referenceError.value = ''
 }, { immediate: true, flush: 'sync' })
 
-const hiddenChannels = computed(() => (snapshot.value?.subscriptions ?? []).filter((item) => channelRule(item.id).excludedCategories.short))
+const hiddenChannels = computed(() => (snapshot.value?.subscriptions ?? []).filter((item) => !includesCategory(channelRule(item.id), 'short')))
 const hiddenIds = computed(() => new Set(hiddenChannels.value.map((item) => item.id)))
 const availablePublications = computed(() => {
   const publications = snapshot.value?.videos ?? []
@@ -114,7 +115,9 @@ async function changeChannelVisibility(channelId: string, hidden: boolean) {
   channelError.value = ''
   try {
     if (hidden) autoplay.value = true
-    await updateCategoryExcluded(channelId, 'short', hidden)
+    if (hidden) await updateRule(channelId, 'hideShorts', true)
+    else if (channelRule(channelId).excluded) await updateRule(channelId, 'excluded', false)
+    else await updateRule(channelId, 'short', true)
     if (hidden && owner === accountId.value) {
       await nextTick()
       const target = stage.value ?? emptyQueue.value
@@ -260,7 +263,7 @@ onBeforeUnmount(() => {
           <p>{{ pending.length }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}</p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <button class="queue-button" type="button" :disabled="savingChannel || refreshing" @click="changeChannelVisibility(current.channelId, true)">
-              No ver Shorts de este canal
+              {{ onlyShorts(channelRule(current.channelId)) ? 'Excluir canal' : 'No ver Shorts de este canal' }}
             </button>
             <a :href="current.url" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-sm font-semibold underline">
               Ver en YouTube<span class="sr-only"> (se abre en otra pestaña)</span>
@@ -290,9 +293,9 @@ onBeforeUnmount(() => {
               <span>{{ item.title }}</span>
               <button
                 class="queue-button" type="button" :disabled="savingChannel || refreshing"
-                :aria-label="`Volver a ver Shorts de ${item.title}`" @click="changeChannelVisibility(item.id, false)"
+                :aria-label="channelRule(item.id).excluded ? `Volver a incluir canal ${item.title}` : `Volver a ver Shorts de ${item.title}`" @click="changeChannelVisibility(item.id, false)"
               >
-                Volver a ver
+                {{ channelRule(item.id).excluded ? 'Volver a incluir canal' : 'Volver a ver' }}
               </button>
             </li>
           </ul>

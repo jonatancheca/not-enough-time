@@ -29,11 +29,11 @@ Canal de YouTube al que sigue la cuenta conectada, tanto si participa en los cá
 _Evitar_: Creador, cuenta
 
 **Suscripción excluida**:
-Canal suscrito que la persona omite por completo de los cálculos de carga de publicación.
+Canal suscrito que la persona aparta del panel de publicaciones y de la cola de Shorts. Conserva su selección de formatos para cuando vuelva a incluirlo.
 _Evitar_: Canal desuscrito, canal bloqueado
 
 **Regla de contenido por canal**:
-Preferencia que excluye categorías de un canal suscrito de los cálculos. La exclusión de Shorts de un canal se aplica también a su cola de reproducción.
+Selección de los formatos que la persona quiere ver de un canal suscrito. «Ver todos» incluye cualquier publicación. Al elegir formatos concretos, se incluyen los que estén marcados.
 _Evitar_: Filtro de canal, filtro global
 
 **Short**:

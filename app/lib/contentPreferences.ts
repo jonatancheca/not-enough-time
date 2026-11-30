@@ -1,11 +1,12 @@
 import {
+  changeChannelRule,
   createContentPreferences,
   type AccountContentPreferences,
   type ChannelContentRule
 } from './contentRules'
 
 export const APP_STORAGE_PREFIX = 'not-enough-time:'
-export const CONTENT_PREFERENCES_STORAGE_VERSION = 1
+export const CONTENT_PREFERENCES_STORAGE_VERSION = 2
 
 const CONTENT_PREFERENCES_KEY_PREFIX = `${APP_STORAGE_PREFIX}content-preferences:`
 
@@ -153,7 +154,7 @@ function parseStoredContentPreferences(
 ): StoredContentPreferences | null {
   if (
     !isRecord(value) ||
-    value.version !== CONTENT_PREFERENCES_STORAGE_VERSION ||
+    (value.version !== 1 && value.version !== CONTENT_PREFERENCES_STORAGE_VERSION) ||
     value.accountId !== expectedAccountId ||
     !isRecord(value.channelRules)
   ) {
@@ -163,21 +164,13 @@ function parseStoredContentPreferences(
   const channelRuleEntries: Array<[string, ChannelContentRule]> = []
 
   for (const [channelId, rule] of Object.entries(value.channelRules)) {
-    if (channelId.trim().length === 0 || !isChannelContentRule(rule)) {
-      return null
-    }
-
-    channelRuleEntries.push([
-      channelId,
-      {
-        excluded: rule.excluded,
-        excludedCategories: {
-          short: rule.excludedCategories.short || rule.hideVerticals === true,
-          long: rule.excludedCategories.long,
-          live: rule.excludedCategories.live
-        }
-      }
-    ])
+    if (!channelId.trim() || !isRecord(rule) || typeof rule.excluded !== 'boolean') return null
+    const marks = value.version === 1 ? rule.excludedCategories : rule.selectedCategories
+    if (!isRecord(marks) || typeof marks.short !== 'boolean' || typeof marks.long !== 'boolean' || typeof marks.live !== 'boolean') return null
+    const parsed = { excluded: rule.excluded, selectedCategories: { short: marks.short, long: marks.long, live: marks.live } }
+    channelRuleEntries.push([channelId, value.version === 1 && rule.hideVerticals === true
+      ? changeChannelRule(parsed, 'hideShorts', true)
+      : parsed])
   }
 
   return {
@@ -195,22 +188,9 @@ function cloneChannelRules(
       channelId,
       {
         excluded: rule.excluded,
-        excludedCategories: { ...rule.excludedCategories }
+        selectedCategories: { ...rule.selectedCategories }
       }
     ])
-  )
-}
-
-function isChannelContentRule(value: unknown): value is ChannelContentRule & { hideVerticals?: boolean } {
-  if (!isRecord(value) || typeof value.excluded !== 'boolean' || !isRecord(value.excludedCategories)) {
-    return false
-  }
-
-  return (
-    (value.hideVerticals === undefined || typeof value.hideVerticals === 'boolean') &&
-    typeof value.excludedCategories.short === 'boolean' &&
-    typeof value.excludedCategories.long === 'boolean' &&
-    typeof value.excludedCategories.live === 'boolean'
   )
 }
 

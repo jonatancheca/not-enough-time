@@ -4,8 +4,7 @@ import {
   createContentPreferences,
   filterEligibleVideos,
   getChannelContentRule,
-  setChannelExcluded,
-  setContentCategoryExcluded
+  updateContentRule
 } from '../app/lib/contentRules'
 import {
   APP_STORAGE_PREFIX,
@@ -37,30 +36,29 @@ describe('content rules', () => {
       video('beta-long', 'beta', 600)
     ]
     const initial = createContentPreferences('account-a')
-    const withoutAlphaShorts = setContentCategoryExcluded(initial, 'alpha', 'short', true)
-    const preferences = setChannelExcluded(withoutAlphaShorts, 'beta', true)
+    const alphaShorts = updateContentRule(initial, 'alpha', 'short', true)
+    const preferences = updateContentRule(alphaShorts, 'beta', 'excluded', true)
 
     expect(filterEligibleVideos(source, preferences).map(({ id }) => id)).toEqual([
-      'alpha-long',
-      'alpha-live'
+      'alpha-short'
     ])
     expect(source).toHaveLength(4)
     expect(initial.channelRules).toEqual({})
   })
 
   it('retains category rules while excluding and including a channel', () => {
-    const initial = setContentCategoryExcluded(
+    const initial = updateContentRule(
       createContentPreferences('account-a'),
       'temporarily-missing-channel',
       'live',
       true
     )
-    const excluded = setChannelExcluded(initial, 'temporarily-missing-channel', true)
-    const included = setChannelExcluded(excluded, 'temporarily-missing-channel', false)
+    const excluded = updateContentRule(initial, 'temporarily-missing-channel', 'excluded', true)
+    const included = updateContentRule(excluded, 'temporarily-missing-channel', 'excluded', false)
 
     expect(getChannelContentRule(included, 'temporarily-missing-channel')).toEqual({
       excluded: false,
-      excludedCategories: {
+      selectedCategories: {
         short: false,
         long: false,
         live: true
@@ -68,10 +66,10 @@ describe('content rules', () => {
     })
   })
 
-  it('keeps configuration when every category is excluded', () => {
+  it('includes the three named formats when all three are selected', () => {
     const categories = ['short', 'long', 'live'] as const
     const preferences = categories.reduce(
-      (current, category) => setContentCategoryExcluded(current, 'alpha', category, true),
+      (current, category) => updateContentRule(current, 'alpha', category, true),
       createContentPreferences('account-a')
     )
 
@@ -79,7 +77,7 @@ describe('content rules', () => {
       video('short', 'alpha', 299, 'none', 'vertical'),
       video('long', 'alpha', 300),
       video('live', 'alpha', 60, 'live')
-    ], preferences)).toEqual([])
+    ], preferences)).toHaveLength(3)
     expect(preferences.channelRules.alpha).toBeDefined()
   })
 })
@@ -87,8 +85,8 @@ describe('content rules', () => {
 describe('content preference persistence', () => {
   it('persists and isolates rules by explicit account ID', () => {
     const storage = new MemoryStorage()
-    const accountA = setChannelExcluded(createContentPreferences('channel-account-a'), 'alpha', true)
-    const accountB = setContentCategoryExcluded(
+    const accountA = updateContentRule(createContentPreferences('channel-account-a'), 'alpha', 'excluded', true)
+    const accountB = updateContentRule(
       createContentPreferences('channel-account-b'),
       'beta',
       'long',
@@ -105,6 +103,19 @@ describe('content preference persistence', () => {
     )
   })
 
+  it('reads existing marks as selections and falls back to all when the last mark is cleared', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(contentPreferencesStorageKey('owner'), JSON.stringify({
+      version: 1, accountId: 'owner', channelRules: { alpha: {
+        excluded: false, excludedCategories: { short: true, long: false, live: false }
+      } }
+    }))
+    const prefs = loadContentPreferences('owner', storage)
+    const videos = [video('short', 'alpha', 30, 'none', 'vertical'), video('wide', 'alpha', 30)]
+    expect(filterEligibleVideos(videos, prefs)).toEqual([videos[0]])
+    expect(filterEligibleVideos(videos, updateContentRule(prefs, 'alpha', 'short', false))).toEqual(videos)
+  })
+
   it('merges a legacy playback exclusion into the channel Shorts rule and allows restoring it', () => {
     const storage = new MemoryStorage()
     storage.setItem(contentPreferencesStorageKey('owner'), JSON.stringify({
@@ -113,19 +124,19 @@ describe('content preference persistence', () => {
       } }
     }))
     const migrated = loadContentPreferences('owner', storage)
-    expect(getChannelContentRule(migrated, 'alpha').excludedCategories).toEqual({ short: true, long: false, live: true })
+    expect(getChannelContentRule(migrated, 'alpha').selectedCategories).toEqual({ short: false, long: false, live: true })
     expect(filterEligibleVideos([video('v', 'alpha', 3600, 'none', 'vertical')], migrated)).toHaveLength(0)
-    const restored = setContentCategoryExcluded(migrated, 'alpha', 'short', false)
+    const restored = updateContentRule(migrated, 'alpha', 'short', true)
     expect(saveContentPreferences(restored, storage)).toBe(true)
     expect(loadContentPreferences('owner', storage)).toEqual(restored)
   })
 
   it('does not discard rules for channels missing from a later synchronization', () => {
     const storage = new MemoryStorage()
-    const preferences = setChannelExcluded(
+    const preferences = updateContentRule(
       createContentPreferences('account-a'),
       'channel-not-in-current-subscriptions',
-      true
+      'excluded', true
     )
 
     saveContentPreferences(preferences, storage)
@@ -142,7 +153,7 @@ describe('content preference persistence', () => {
     storage.setItem(key, '{broken')
     expect(loadContentPreferences('account-a', storage)).toEqual(createContentPreferences('account-a'))
 
-    storage.setItem(key, JSON.stringify({ version: 2, accountId: 'account-a', channelRules: {} }))
+    storage.setItem(key, JSON.stringify({ version: 99, accountId: 'account-a', channelRules: {} }))
     expect(loadContentPreferences('account-a', storage)).toEqual(createContentPreferences('account-a'))
 
     storage.setItem(key, JSON.stringify({ version: 1, accountId: 'account-b', channelRules: {} }))

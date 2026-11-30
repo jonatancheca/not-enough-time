@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import type { ChannelContentRule } from '../../app/lib/contentRules'
+import { changeChannelRule, createChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '../../app/lib/contentRules'
 import type { YouTubeCacheSnapshot, YouTubeCacheStore } from '../../app/lib/youtubeCache'
 import { YOUTUBE_CACHE_RETENTION_MS } from '../../app/lib/youtubeCache'
 import type { PersonalSettings, VerticalProgress } from '../../shared/personal'
@@ -60,7 +60,10 @@ export function openPersonalDatabase(filename: string) {
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
       );`)
     if (db.prepare('PRAGMA table_info(channel_rule)').all().some((column) => column.name === 'hideVerticals')) {
-      db.exec('UPDATE channel_rule SET short=1 WHERE hideVerticals=1; ALTER TABLE channel_rule DROP COLUMN hideVerticals')
+      for (const row of db.prepare('SELECT * FROM channel_rule WHERE hideVerticals=1').all()) {
+        writeChannelRule(db, String(row.owner), String(row.channel), changeChannelRule(channelRuleFromRow(row), 'hideShorts', true))
+      }
+      db.exec('ALTER TABLE channel_rule DROP COLUMN hideVerticals')
     }
     db.exec('COMMIT')
   } catch (error) {
@@ -76,15 +79,41 @@ export function readConnection(db: DatabaseSync): Connection | undefined {
 
 export function personalSettings(db: DatabaseSync, connection: Connection): PersonalSettings {
   const rows = db.prepare('SELECT * FROM channel_rule WHERE owner=?').all(connection.owner)
-  const channelRules: Record<string, ChannelContentRule> = Object.fromEntries(rows.map((row) => [row.channel, {
-    excluded: Boolean(row.excluded),
-    excludedCategories: { short: Boolean(row.short), long: Boolean(row.long), live: Boolean(row.live) }
-  }]))
+  const channelRules = Object.fromEntries(rows.map((row) => [row.channel, channelRuleFromRow(row)]))
   return {
     preferences: { accountId: connection.owner, channelRules },
     hiddenVideoIds: db.prepare('SELECT video_id FROM hidden_video WHERE owner=?').all(connection.owner).map((row) => String(row.video_id)),
     minutes: connection.minutes,
     progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
+  }
+}
+
+function channelRuleFromRow(row: Record<string, unknown>): ChannelContentRule {
+  return {
+    excluded: Boolean(row.excluded),
+    selectedCategories: { short: Boolean(row.short), long: Boolean(row.long), live: Boolean(row.live) }
+  }
+}
+
+function writeChannelRule(db: DatabaseSync, owner: string, channel: string, rule: ChannelContentRule) {
+  const { short, long, live } = rule.selectedCategories
+  db.prepare(`INSERT INTO channel_rule(owner, channel, excluded, short, long, live) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(owner, channel) DO UPDATE SET excluded=excluded.excluded, short=excluded.short,
+      long=excluded.long, live=excluded.live`)
+    .run(owner, channel, Number(rule.excluded), Number(short), Number(long), Number(live))
+}
+
+export function saveChannelRule(db: DatabaseSync, owner: string, channel: string, field: ChannelRuleField, value: boolean) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const row = db.prepare('SELECT * FROM channel_rule WHERE owner=? AND channel=?').get(owner, channel)
+    const rule = changeChannelRule(row ? channelRuleFromRow(row) : createChannelContentRule(), field, value)
+    writeChannelRule(db, owner, channel, rule)
+    db.exec('COMMIT')
+    return rule
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
   }
 }
 

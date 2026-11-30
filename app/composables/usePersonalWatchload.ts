@@ -1,5 +1,5 @@
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
-import { createChannelContentRule, getChannelContentRule, setChannelExcluded, setContentCategoryExcluded, type VideoContentCategory } from '~/lib/contentRules'
+import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { watchloadData } from '~/lib/watchloadData'
 import type { VerticalLike } from '~/lib/youtubeTypes'
 import type { VerticalProgress } from '~/lib/verticalQueue'
@@ -76,9 +76,9 @@ export function usePersonalWatchload() {
     }
   }
 
-  function save(action: 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
+  function save<T = unknown>(action: 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
     const requestHeaders = headers()
-    const saved = saveQueue.then(() => $fetch('/api/personal/' + action, {
+    const saved = saveQueue.then(() => $fetch<T>('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
     }))
     saveQueue = saved.catch(() => {
@@ -87,14 +87,12 @@ export function usePersonalWatchload() {
     return saved
   }
 
-  async function updateRule(channel: string, field: 'excluded' | VideoContentCategory, value: boolean) {
+  async function updateRule(channel: string, field: ChannelRuleField, value: boolean) {
     const generation = session.value.generation
-    await save('rule', { channel, field, value })
+    const rule = await save<ChannelContentRule>('rule', { channel, field, value })
     const profile = settings.value
     if (!profile || disposed || session.value.generation !== generation) return
-    profile.preferences = field === 'excluded'
-      ? setChannelExcluded(profile.preferences, channel, value)
-      : setContentCategoryExcluded(profile.preferences, channel, field, value)
+    profile.preferences.channelRules[channel] = rule
   }
 
   onMounted(() => {
@@ -137,7 +135,6 @@ export function usePersonalWatchload() {
       else ids.delete(id)
       settings.value.hiddenVideoIds = [...ids]
     },
-    updateChannelExcluded: (id: string, value: boolean) => updateRule(id, 'excluded', value),
-    updateCategoryExcluded: (id: string, category: VideoContentCategory, value: boolean) => updateRule(id, category, value)
+    updateRule
   }
 }
