@@ -490,9 +490,9 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
       expect(route.request().method()).toBe('POST')
       expect(route.request().headers()['x-net-generation']).toBe('renewed')
       tickets.push(route.request().postDataJSON().ticket)
-      return route.fulfill({ json: { url: '/api/personal/vote-consent?launch=' + tickets.length } })
+      return route.fulfill({ json: { url: '/api/personal/vote-consent/' + tickets.length } })
     })
-    await page.context().route('**/api/personal/vote-consent?launch=*', async (route) => {
+    await page.context().route('**/api/personal/vote-consent/*', async (route) => {
       expect(route.request().method()).toBe('GET')
       expect(route.request().postData()).toBeNull()
       await route.fulfill({ contentType: 'text/html', body: '<title>Consentimiento de prueba</title>' })

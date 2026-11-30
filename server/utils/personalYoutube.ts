@@ -33,9 +33,10 @@ export function personalGoogle() {
 const callbackPath = '/api/personal/callback'
 const redirectUri = (event: H3Event) => new URL(callbackPath, event.context.personalOrigin).href
 const stateCookie = 'net_oauth_state'
+export const PERSONAL_STATE_MAX_AGE_SECONDS = 600
 export const personalStateCookieOptions = (event: H3Event) => ({
   path: callbackPath, httpOnly: true, secure: event.context.personalOrigin.startsWith('https:'),
-  sameSite: 'lax' as const, maxAge: 600
+  sameSite: 'lax' as const, maxAge: PERSONAL_STATE_MAX_AGE_SECONDS
 })
 
 export function googleAuthorizationUrl(event: H3Event, state: string, verifier: string, scope: string, offline: boolean) {

@@ -14,7 +14,7 @@ let configDir: string
 
 beforeAll(async () => {
   for (const name of ['createError', 'defineEventHandler', 'deleteCookie', 'getCookie', 'getHeader', 'getQuery', 'getRouterParam',
-    'readBody', 'send', 'sendRedirect', 'setCookie', 'setHeader'] as const) vi.stubGlobal(name, h3[name])
+    'readBody', 'send', 'sendRedirect', 'setCookie', 'setHeader', 'setResponseStatus'] as const) vi.stubGlobal(name, h3[name])
   vi.stubEnv('NET_DATABASE', ':memory:')
   configDir = mkdtempSync(join(tmpdir(), 'vote-consent-'))
   vi.stubEnv('NET_CONFIG_DIR', configDir)
@@ -22,6 +22,8 @@ beforeAll(async () => {
   writeFileSync(join(configDir, 'token.key'), Buffer.alloc(32).toString('base64'))
   personalDb().prepare('INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)').run('owner', generation, 'read-grant')
   const router = h3.createRouter().use('/api/personal/:action', (await import('../server/api/personal/[action]')).default)
+    .use('/api/personal/vote-consent', (await import('../server/api/personal/vote-consent/index')).default)
+    .get('/api/personal/vote-consent/:launch', (await import('../server/api/personal/vote-consent/[launch].get')).default)
   request = h3.toWebHandler(h3.createApp().use(router))
 })
 afterAll(() => {
@@ -53,6 +55,35 @@ it('requires the same connection at preparation and at browser handoff', async (
   }
 })
 
+it('gives the player a recovery link when a navigation loses its launch identifier', async () => {
+  for (const path of ['vote-consent', 'vote-consent?launch=' + randomUUID()]) {
+    const response = await call(path)
+    expect(response.status).toBe(410)
+    expect(response.headers.get('set-cookie')).toBeNull()
+    expect(await response.text()).toContain('href="/shorts/"')
+  }
+})
+
+it('expires navigation without interrupting consent already opened at Google', async () => {
+  vi.useFakeTimers()
+  try {
+    const { url } = await (await prepare(randomUUID())).json()
+    const open = () => request(new Request(origin + url), { personalOrigin: origin })
+    const start = await open()
+    expect(start.status).toBe(303)
+    vi.advanceTimersByTime(120_000)
+    const expired = await open()
+    expect(expired.status).toBe(410)
+    expect(await expired.text()).toContain('Volver a Mis Shorts')
+    expect(expired.headers.get('set-cookie')).toBeNull()
+    const state = new URL(start.headers.get('location')!).searchParams.get('state')
+    const cookie = start.headers.get('set-cookie')!.split(';')[0]!
+    expect((await call('callback?error=access_denied&state=' + state, { headers: { cookie } })).status).toBe(200)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it.each([true, false])('delivers the Google consent result once to the initiating player (allowed=%s)', async (allowed) => {
   const ticket = randomUUID()
   const poll = (session = generation) => call('vote-grant', {
@@ -63,16 +94,22 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   const { url: handoff } = await prepared.json()
   expect(handoff).not.toContain(ticket)
   expect(handoff).not.toContain(generation)
+  expect(new URL(handoff, origin).search).toBe('')
   const open = () => request(new Request(origin + handoff), { personalOrigin: origin })
   const start = await open()
   expect(start.status).toBe(303)
-  expect((await open()).status).toBe(410)
+  // The installed app and the external browser can navigate the same URL with independent cookie jars.
+  const reopened = await open()
+  expect(reopened.status).toBe(303)
+  expect(reopened.headers.get('location')).toBe(start.headers.get('location'))
+  const oldLink = 'vote-consent?launch=' + handoff.split('/').pop()
+  expect((await call(oldLink)).headers.get('location')).toBe(start.headers.get('location'))
   const url = new URL(start.headers.get('location')!)
   expect(url.searchParams.get('scope')).toBe(YOUTUBE_VOTE_SCOPE)
   expect(url.searchParams.get('access_type')).toBe('online')
   expect(url.searchParams.get('redirect_uri')).toBe(origin + '/api/personal/callback')
   expect(url.href).not.toContain(ticket)
-  const cookie = start.headers.get('set-cookie')!
+  const cookie = reopened.headers.get('set-cookie')!
   expect(cookie).toMatch(/HttpOnly/i)
   expect(cookie).toMatch(/SameSite=Lax/i)
   expect(await (await poll()).json()).toEqual({ grant: null })
@@ -90,11 +127,15 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   const text = await returned.text()
   expect(text).toContain('volver a Mis Shorts')
   expect(text).not.toContain('write-grant')
+  expect((await open()).status).toBe(410)
   expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect((await poll(randomUUID())).status).toBe(409)
   const { grant } = await (await poll()).json()
   if (allowed) expect(grant).toMatchObject({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE })
   else expect(grant.error).toContain('no concedió')
+  const replay = await call(callback, { headers: { cookie: start.headers.get('set-cookie')!.split(';')[0]! } })
+  expect(replay.status).toBe(410)
+  expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect(await (await poll()).json()).toEqual({ grant: null })
   expect(personalDb().prepare('SELECT credential FROM connection').get()?.credential).toBe('read-grant')
 })
