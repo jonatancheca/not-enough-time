@@ -31,14 +31,42 @@ afterAll(() => {
   rmSync(configDir, { recursive: true, force: true })
 })
 
+const call = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), { personalOrigin: origin })
+const prepare = (ticket: string, session = generation) => call('vote-prepare', {
+  method: 'POST', headers: { 'x-net-generation': session, 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket })
+})
+
+it('keeps already-open players using form POST working', async () => {
+  const start = await call('vote-consent', { method: 'POST', body: new URLSearchParams({ ticket: randomUUID(), generation }) })
+  expect(start.status).toBe(303)
+})
+
+it('requires the same connection at preparation and at browser handoff', async () => {
+  const ticket = randomUUID()
+  expect((await prepare(ticket, randomUUID())).status).toBe(409)
+  const { url } = await (await prepare(ticket)).json()
+  personalDb().prepare('UPDATE connection SET generation=?').run(randomUUID())
+  try {
+    expect((await request(new Request(origin + url), { personalOrigin: origin })).status).toBe(409)
+  } finally {
+    personalDb().prepare('UPDATE connection SET generation=?').run(generation)
+  }
+})
+
 it.each([true, false])('delivers the Google consent result once to the initiating player (allowed=%s)', async (allowed) => {
   const ticket = randomUUID()
-  const call = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), { personalOrigin: origin })
   const poll = (session = generation) => call('vote-grant', {
     method: 'POST', headers: { 'x-net-generation': session, 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket })
   })
-  const start = await call('vote-consent', { method: 'POST', body: new URLSearchParams({ ticket, generation }) })
+  const prepared = await prepare(ticket)
+  expect(prepared.status).toBe(200)
+  const { url: handoff } = await prepared.json()
+  expect(handoff).not.toContain(ticket)
+  expect(handoff).not.toContain(generation)
+  const open = () => request(new Request(origin + handoff), { personalOrigin: origin })
+  const start = await open()
   expect(start.status).toBe(303)
+  expect((await open()).status).toBe(410)
   const url = new URL(start.headers.get('location')!)
   expect(url.searchParams.get('scope')).toBe(YOUTUBE_VOTE_SCOPE)
   expect(url.searchParams.get('access_type')).toBe('online')

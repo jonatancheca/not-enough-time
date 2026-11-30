@@ -30,6 +30,7 @@ const autoplay = ref(false)
 const voteBusy = ref(false)
 const voteError = ref('')
 const cancelConsent = shallowRef<(() => void) | null>(null)
+const voteConsentUrl = ref('')
 const likedHere = ref(new Set<string>())
 let voter: ReturnType<typeof createYouTubeActions> | undefined
 let upgradingCache = false
@@ -212,7 +213,11 @@ async function like() {
   const video = current.value
   const owner = accountId.value
   if (!video || !owner || voteBusy.value || liked.value) return
-  voter ??= createYouTubeActions(voteClientId.value, requestVoteToken, (cancel) => {
+  const request = requestVoteToken && ((signal: AbortSignal) => requestVoteToken(signal, (url) => {
+    voteConsentUrl.value = url
+  }))
+  voter ??= createYouTubeActions(voteClientId.value, request, (cancel) => {
+    voteConsentUrl.value = ''
     cancelConsent.value = cancel
   })
   const session = voter
@@ -278,6 +283,9 @@ onBeforeUnmount(() => {
             Siguiente <SkipForward class="size-4 shrink-0" aria-hidden="true" />
           </button>
         </div>
+        <a v-if="cancelConsent && voteConsentUrl" :href="voteConsentUrl" target="_blank" rel="noopener noreferrer" class="play-button mt-2 px-3">
+          Abrir autorización de Google
+        </a>
         <button v-if="cancelConsent" type="button" class="play-button mt-2 px-3" @click="cancelConsent()">
           Cancelar autorización
         </button>

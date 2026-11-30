@@ -121,7 +121,23 @@ export function usePersonalWatchload(preferCache = false) {
     profile: settings,
     accountId: computed(() => settings.value?.preferences.accountId ?? null),
     auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
-    requestVoteToken: (signal: AbortSignal) => requestPersonalVoteToken(session.value.generation ?? '', signal),
+    async requestVoteToken(signal: AbortSignal, showConsentLink: (url: string) => void) {
+      const owner = settings.value?.preferences.accountId
+      const active = await $fetch<PersonalSession & { clientId?: string }>('/api/personal/session', { signal })
+      signal.throwIfAborted()
+      if (!owner || owner !== active.accountId || active.status !== 'connected' || !active.generation) {
+        throw new Error('La conexión de YouTube ha cambiado. Actualiza Mis Shorts antes de votar.')
+      }
+      session.value = active
+      try {
+        return await requestPersonalVoteToken(active.generation, signal, showConsentLink)
+      } catch (cause) {
+        if ((cause as { statusCode?: number })?.statusCode === 409) {
+          throw new Error('La conexión de YouTube ha cambiado. Vuelve a pulsar «Me gusta» para autorizar el voto.', { cause })
+        }
+        throw cause
+      }
+    },
     voteClientId: computed(() => session.value.clientId ?? ''),
     channelRule: (id: string) => settings.value ? getChannelContentRule(settings.value.preferences, id) : createChannelContentRule(),
     clearAllLocalData: disconnectAccount, disconnectAccount,

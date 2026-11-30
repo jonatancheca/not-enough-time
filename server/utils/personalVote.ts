@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { YOUTUBE_VOTE_SCOPE } from '../../app/lib/youtubeAuth'
 import { readConnection } from './personalDatabase'
@@ -12,15 +12,38 @@ function voteState(ticket: unknown) {
 
 type VoteResult = { error: string } | { access_token: string, scope: string, expires: number }
 const completed = new Map<string, { generation: string, result: VoteResult }>()
+const pending = new Map<string, { generation: string, state: string }>()
+
+export function preparePersonalVoteConsent(ticket: unknown, generation: string) {
+  const state = voteState(ticket)
+  const launch = randomUUID()
+  pending.set(launch, { generation, state })
+  setTimeout(() => pending.delete(launch), 120_000).unref()
+  return { url: '/api/personal/vote-consent?launch=' + launch }
+}
+
+export function openPersonalVoteConsent(event: H3Event) {
+  const launch = getQuery(event).launch
+  const key = typeof launch === 'string' ? launch : ''
+  const attempt = pending.get(key)
+  if (!attempt) throw createError({ statusCode: 410, statusMessage: 'Vote authorization expired' })
+  pending.delete(key)
+  const connection = readConnection(personalDb())
+  if (!connection?.credential || connection.generation !== attempt.generation) throw createError({ statusCode: 409 })
+  return redirectToVoteConsent(event, attempt.generation, attempt.state)
+}
 
 export async function startPersonalVoteConsent(event: H3Event) {
   const body = await readBody(event)
   const connection = readConnection(personalDb())
   if (!connection?.credential || connection.generation !== body?.generation) throw createError({ statusCode: 409 })
-  const state = voteState(body.ticket)
+  return redirectToVoteConsent(event, connection.generation, voteState(body.ticket))
+}
+
+function redirectToVoteConsent(event: H3Event, generation: string, state: string) {
   const verifier = randomBytes(32).toString('base64url')
   const options = personalStateCookieOptions(event)
-  setCookie(event, (options.secure ? '__Secure-' : '') + state, connection.generation + '.' + verifier, options)
+  setCookie(event, (options.secure ? '__Secure-' : '') + state, generation + '.' + verifier, options)
   return sendRedirect(event, googleAuthorizationUrl(event, state, verifier, YOUTUBE_VOTE_SCOPE, false), 303)
 }
 

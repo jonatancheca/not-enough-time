@@ -482,16 +482,23 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     const votes: string[] = []
     const cached: string[] = []
     let approved: string | undefined
-    await page.context().route('**/api/personal/vote-consent', async (route) => {
-      const fields = new URLSearchParams(route.request().postData()!)
+    let activeOwner = 'another-channel'
+    await page.route('**/api/personal/session', (route) => route.fulfill({
+      json: { status: 'connected', accountId: activeOwner, generation: 'renewed' }
+    }))
+    await page.route('**/api/personal/vote-prepare', (route) => {
       expect(route.request().method()).toBe('POST')
-      expect(route.request().headers().origin).toBe(new URL(page.url()).origin)
-      expect(fields.get('generation')).toBe('test')
-      tickets.push(fields.get('ticket')!)
+      expect(route.request().headers()['x-net-generation']).toBe('renewed')
+      tickets.push(route.request().postDataJSON().ticket)
+      return route.fulfill({ json: { url: '/api/personal/vote-consent?launch=' + tickets.length } })
+    })
+    await page.context().route('**/api/personal/vote-consent?launch=*', async (route) => {
+      expect(route.request().method()).toBe('GET')
+      expect(route.request().postData()).toBeNull()
       await route.fulfill({ contentType: 'text/html', body: '<title>Consentimiento de prueba</title>' })
     })
     await page.route('**/api/personal/vote-grant', (route) => {
-      expect(route.request().headers()['x-net-generation']).toBe('test')
+      expect(route.request().headers()['x-net-generation']).toBe('renewed')
       const grant = route.request().postDataJSON().ticket === approved
         ? { access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl' }
         : null
@@ -503,13 +510,19 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
       return route.fulfill({ status: 204 })
     })
     await page.route('**/api/personal/liked', (route) => {
+      expect(route.request().headers()['x-net-generation']).toBe('renewed')
       cached.push(route.request().postDataJSON().id)
       return route.fulfill({ status: 204 })
     })
     const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
-    async function openConsent() {
+    await like.click()
+    await expect(page.getByRole('alert').filter({ hasText: 'La conexión de YouTube ha cambiado' })).toBeVisible()
+    expect(tickets).toEqual([])
+    activeOwner = 'owner'
+    async function openConsent(manual = false) {
       const popup = page.context().waitForEvent('page')
       await like.click()
+      if (manual) await page.getByRole('link', { name: 'Abrir autorización de Google' }).click()
       const consent = await popup
       await expect(consent).toHaveTitle('Consentimiento de prueba')
       expect(await consent.evaluate(() => window.opener === null)).toBe(true)
@@ -519,7 +532,10 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     await page.getByRole('button', { name: 'Cancelar autorización' }).click()
     await expect(like).toBeEnabled()
     expect(votes).toEqual([])
-    const second = await openConsent()
+    await page.evaluate(() => {
+      window.open = () => null
+    })
+    const second = await openConsent(true)
     expect(tickets[1]).toBeTruthy()
     expect(tickets[1]).not.toBe(tickets[0])
     approved = tickets[1]
