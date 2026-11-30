@@ -212,6 +212,32 @@ describe('watchload calculations', () => {
     })
   })
 
+  it('estimates watched time against the selected formats of the channel, independently of its publication share', () => {
+    const shorts = updateContentRule(createContentPreferences('owner'), 'alpha', 'short', true)
+    const selected = updateContentRule(shorts, 'alpha', 'long', true)
+    const uploads = [
+      { ...video('short-ref', 'alpha', isoDaysAgo(2), 60, 'none', 'vertical'), likedByMe: true },
+      { ...video('short-new', 'alpha', isoDaysAgo(1), 40, 'none', 'vertical'), likedByMe: false },
+      { ...video('long-older', 'alpha', isoDaysAgo(5), 300), likedByMe: false },
+      { ...video('long-ref', 'alpha', isoDaysAgo(2), 400), likedByMe: true },
+      { ...video('long-new', 'alpha', isoDaysAgo(1), 100), likedByMe: false },
+      video('live', 'alpha', isoDaysAgo(1), 1200, 'completed'),
+      video('other-channel', 'beta', isoDaysAgo(1), 9100)
+    ]
+    const monthlyShare = buildEligibleWatchload(channels, uploads, selected, now).summary.channelRanking
+    expect(monthlyShare.find((row) => row.channel.id === 'alpha')?.monthPercent).toBe(9)
+    expect(buildPendingEstimates(channels, uploads, selected, now).get('alpha'))
+      .toMatchObject({ watchedPercent: 84, seconds: 140 })
+
+    expect(buildPendingEstimates(channels, uploads, shorts, now).get('alpha')?.watchedPercent).toBe(60)
+    const all = createContentPreferences('owner')
+    expect(buildPendingEstimates(channels, uploads, all, now).get('alpha')?.watchedPercent).toBeNull()
+    const unclassified = video('square', 'alpha', isoDaysAgo(1), 100, 'none', 'square')
+    expect(buildPendingEstimates(channels, [uploads[0]!, unclassified], all, now).get('alpha')?.watchedPercent)
+      .toBeNull()
+    expect(buildPendingEstimates(channels, [], selected, now).get('alpha')?.watchedPercent).toBeNull()
+  })
+
   it('keeps missing references and unread votes distinct from a known zero', () => {
     const preferences = updateContentRule(createContentPreferences('owner'), 'beta', 'excluded', true)
     const uploads = [
@@ -221,6 +247,7 @@ describe('watchload calculations', () => {
     const estimates = buildPendingEstimates(channels, uploads, preferences, now)
     expect(estimates.has('beta')).toBe(false)
     expect(estimates.get('alpha')).toMatchObject({
+      watchedPercent: null,
       seconds: null,
       partial: false,
       categories: [

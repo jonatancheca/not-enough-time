@@ -6,15 +6,18 @@ import ChannelRankingMetrics from '../../app/components/ChannelRankingMetrics.vu
 
 it('offers details for a known zero or a ratings error and always shows the published hours', async () => {
   const category = { category: 'short' as const, label: 'Shorts', seconds: null, ratingsUnavailable: false }
-  const estimate = { categories: [category], seconds: null, partial: false }
+  const estimate = { categories: [category], seconds: null, partial: false, watchedPercent: null }
   const wrapper = mount(ChannelRankingMetrics, { props: { publishedHours: '2,5 h', monthShare: '8 %' } })
 
   expect(wrapper.text()).toContain('2,5 h')
+  expect(wrapper.text()).toContain('8 % del tiempo publicado entre tus canales')
+  expect(wrapper.text()).not.toContain('visto estimado del canal')
   expect(wrapper.find('button').exists()).toBe(false)
   await wrapper.setProps({ estimate })
   expect(wrapper.find('button').exists()).toBe(false)
 
-  await wrapper.setProps({ estimate: { ...estimate, seconds: 0 } })
+  await wrapper.setProps({ estimate: { ...estimate, seconds: 0, watchedPercent: 100 } })
+  expect(wrapper.text()).toContain('100 % visto estimado del canal')
   const button = wrapper.get('button')
   expect(button.attributes('aria-expanded')).toBe('false')
   await button.trigger('click')

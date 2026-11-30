@@ -52,7 +52,12 @@ function pendingDuration(seconds: number): string {
       </span>
       <p class="text-xl font-semibold text-slate-950">{{ publishedHours }}</p>
     </div>
-    <p class="text-sm text-slate-500">{{ monthShare }} del mes</p>
+    <div class="text-right text-sm text-slate-600">
+      <p>{{ monthShare }} del tiempo publicado entre tus canales</p>
+      <p v-if="estimate && estimate.watchedPercent !== null" class="mt-1 font-medium">
+        {{ estimate.watchedPercent }} % visto estimado del canal
+      </p>
+    </div>
   </div>
   <slot />
   <div

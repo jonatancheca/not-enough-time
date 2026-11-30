@@ -3,10 +3,11 @@ import {
   CONTENT_CATEGORIES,
   getChannelContentRule,
   includesCategory,
+  matchesChannelRule,
   type AccountContentPreferences,
   type VideoContentCategory
 } from './contentRules'
-import { isWithinWindow, WATCHLOAD_WINDOWS } from './watchload'
+import { isWithinWindow, sumSeconds, WATCHLOAD_WINDOWS } from './watchload'
 import type { PublishedVideo, SubscribedChannel } from './youtubeTypes'
 
 interface CategoryEstimate {
@@ -21,6 +22,7 @@ export interface ChannelPendingEstimate {
   categories: CategoryEstimate[]
   seconds: number | null
   partial: boolean
+  watchedPercent: number | null
 }
 
 export function buildPendingEstimates(
@@ -44,9 +46,11 @@ export function buildPendingEstimates(
     const enabled = CONTENT_CATEGORIES.filter(({ key }) => includesCategory(rule, key))
     if (!enabled.length) continue
 
-    const videos = (videosByChannel.get(channel.id) ?? []).toSorted(
-      (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.id.localeCompare(b.id)
-    )
+    const videos = (videosByChannel.get(channel.id) ?? [])
+      .filter((video) => matchesChannelRule(video, rule))
+      .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.id.localeCompare(b.id))
+    const publishedSeconds = sumSeconds(videos)
+    let coveredSeconds = 0
     const categories = enabled.map(({ key, label }) => {
       const matching = videos.filter((video) => classifyVideoContent(video) === key)
       const reference = matching.find((video) => video.likedByMe === true)
@@ -54,15 +58,20 @@ export function buildPendingEstimates(
       const later = matching.filter((video) => Date.parse(video.publishedAt) > referenceTime)
       const ratingsUnavailable = later.some((video) => video.likedByMe === undefined)
       const seconds = reference && !ratingsUnavailable
-        ? later.reduce((sum, video) => sum + video.durationSeconds, 0)
+        ? sumSeconds(later)
         : null
+      if (seconds !== null) coveredSeconds += sumSeconds(matching)
       return { category: key, label, reference: ratingsUnavailable ? undefined : reference, seconds, ratingsUnavailable }
     })
 
     const known = categories.flatMap(({ seconds }) => seconds === null ? [] : [seconds])
+    const seconds = known.length ? known.reduce((sum, value) => sum + value, 0) : null
     estimates.set(channel.id, {
       categories,
-      seconds: known.length ? known.reduce((sum, seconds) => sum + seconds, 0) : null,
+      seconds,
+      watchedPercent: seconds !== null && publishedSeconds > 0 && coveredSeconds === publishedSeconds
+        ? Math.round((publishedSeconds - seconds) * 100 / publishedSeconds)
+        : null,
       partial: known.length > 0 && known.length < categories.length
     })
   }

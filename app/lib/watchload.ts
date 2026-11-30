@@ -128,7 +128,7 @@ function filterWindow(videos: PublishedVideo[], now: Date, windowSeconds: number
   return videos.filter((video) => isWithinWindow(video.publishedAt, now, windowSeconds))
 }
 
-function sumSeconds(videos: PublishedVideo[]): number {
+export function sumSeconds(videos: PublishedVideo[]): number {
   return videos.reduce((total, video) => total + normalizeVideoSeconds(video.durationSeconds), 0)
 }
 

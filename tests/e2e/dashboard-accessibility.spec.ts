@@ -171,14 +171,14 @@ test('recalculates monthly shares across channels when only Shorts are selected'
   await page.goto('./')
   const indie = page.locator('#ranking-indie-games-lab')
   const history = page.locator('#ranking-historia-visual')
-  await expect(indie.getByText('20 % del mes')).toBeVisible()
-  await expect(history.getByText('24 % del mes')).toBeVisible()
+  await expect(indie.getByText('20 % del tiempo publicado entre tus canales')).toBeVisible()
+  await expect(history.getByText('24 % del tiempo publicado entre tus canales')).toBeVisible()
 
   await indie.getByRole('checkbox', { name: /Ver shorts de/ }).check()
 
-  await expect(indie.getByText('12 % del mes')).toBeVisible()
+  await expect(indie.getByText('12 % del tiempo publicado entre tus canales')).toBeVisible()
   await expect(indie.getByText('1 vídeo', { exact: true })).toBeVisible()
-  await expect(history.getByText('27 % del mes')).toBeVisible()
+  await expect(history.getByText('27 % del tiempo publicado entre tus canales')).toBeVisible()
 })
 
 test('changes the latest publication as channel and format exclusions are toggled', async ({ page }) => {
