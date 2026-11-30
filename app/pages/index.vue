@@ -518,6 +518,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
+          <ThemePreferenceSelect />
           <NuxtLink
             to="/shorts/"
             class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800"
@@ -1015,6 +1016,6 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 }
 
 .capacity-pie {
-  background: conic-gradient(theme('colors.slate.800') var(--coverage), theme('colors.red.500') 0);
+  background: conic-gradient(theme('backgroundColor.slate-800') var(--coverage), theme('colors.red.500') 0);
 }
 </style>

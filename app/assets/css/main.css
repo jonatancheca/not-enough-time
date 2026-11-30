@@ -4,7 +4,15 @@
 
 @layer base {
   :root {
+    color-scheme: light dark;
+  }
+
+  :root[data-theme='light'] {
     color-scheme: light;
+  }
+
+  :root[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   html {
@@ -14,8 +22,8 @@
   body {
     min-height: 100%;
     margin: 0;
-    background: #f8fafc;
-    color: #111827;
+    background: theme('backgroundColor.slate-50');
+    color: theme('textColor.slate-800');
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   }
 
@@ -26,7 +34,7 @@
   textarea:focus-visible,
   summary:focus-visible,
   [tabindex]:focus-visible {
-    outline: 3px solid #dc2626;
+    outline: 3px solid theme('textColor.red-600');
     outline-offset: 3px;
   }
 }

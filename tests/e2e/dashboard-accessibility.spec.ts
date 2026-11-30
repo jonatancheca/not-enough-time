@@ -21,6 +21,7 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
 
   for (const viewport of viewports) {
     await test.step(viewport.name, async () => {
+      await page.emulateMedia({ colorScheme: viewport.name === 'mobile-390' ? 'dark' : 'light' })
       await page.setViewportSize(viewport)
       await page.goto('./', { waitUntil: 'domcontentloaded' })
       await expect(page.getByText('Fixture de desarrollo')).toBeVisible()
