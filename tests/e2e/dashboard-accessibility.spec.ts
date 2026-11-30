@@ -122,6 +122,24 @@ test('shows covered and missing viewing time as a pie while capacity is in defic
   await expect(chart).toHaveCount(0)
 })
 
+test('channel stripes use independent widths from the same left edge', async ({ page }) => {
+  await page.goto('./')
+  const known = page.locator('#ranking-ciencia-en-corto').getByRole('img', { name: /6 % del tiempo publicado entre tus canales\. 56 % visto/ })
+  await expect(known).toBeVisible()
+  const track = (await known.boundingBox())!
+  const fills = known.locator(':scope > div')
+  const red = (await fills.nth(0).boundingBox())!
+  const green = (await fills.nth(1).boundingBox())!
+  expect(red.x).toBe(track.x)
+  expect(green.x).toBe(track.x)
+  expect(green.y).toBe(red.y + red.height)
+  expect(Math.round(red.width * 100 / track.width)).toBe(6)
+  expect(Math.round(green.width * 100 / track.width)).toBe(56)
+
+  const unknown = page.locator('#ranking-indie-games-lab').getByRole('img', { name: /20 % del tiempo publicado entre tus canales\. Sin estimación/ })
+  await expect(unknown.locator(':scope > div')).toHaveCount(1)
+})
+
 test('channel rules recalculate the pending estimate and cached likes survive reload', async ({ page }) => {
   await page.goto('./')
   const channel = page.locator('#ranking-dev-pragmatico')

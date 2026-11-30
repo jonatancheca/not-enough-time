@@ -193,6 +193,12 @@ const filteredRanking = computed(() => {
   return rankingByName.value ? matches.toSorted(compareChannelNames) : matches
 })
 const ranking = useListPagination(() => filteredRanking.value, (entry) => `ranking-${entry.channel.id}`)
+const rankingRows = computed(() => ranking.items.map((entry) => ({
+  entry,
+  estimate: syncState.value?.snapshot?.channelUpdatedAt[entry.channel.id]
+    ? data.value?.pendingByChannel.get(entry.channel.id)
+    : undefined
+})))
 const videoListStatus = computed(() => visibleVideos.value.length === 0
   ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
   : `Mostrando ${formatInteger(videos.offset + 1)}–${formatInteger(videos.offset + videos.items.length)} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
@@ -737,6 +743,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           <div class="border-y border-slate-200 px-5 py-3 text-sm text-slate-600">
             {{ formatChannelCount(data.subscriptions.length) }} · {{ formatVideoCount(data.summary.videoCount) }} en 30 días
             · Actualizado {{ formatPublishedAt(data.generatedAt) }}
+            <p class="mt-1">La franja roja superior muestra la cuota mensual y la verde inferior, el visto estimado del canal.</p>
           </div>
           <div class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-3">
             <ListPagination
@@ -784,7 +791,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           </p>
           <div class="divide-y divide-slate-100">
             <article
-              v-for="entry in ranking.items"
+              v-for="{ entry, estimate } in rankingRows"
               :id="`ranking-${entry.channel.id}`"
               :key="entry.channel.id"
               :aria-labelledby="`ranking-title-${entry.channel.id}`"
@@ -814,17 +821,12 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   <p class="mt-1 truncate text-sm text-slate-500">
                     Último publicado: {{ entry.latestVideo?.title ?? 'Sin vídeos recientes' }}
                   </p>
-                  <div class="mt-3 h-2 rounded-full bg-slate-100" aria-hidden="true">
-                    <div
-                      class="h-full rounded-full bg-red-500"
-                      :style="{ width: `${entry.shareOfMonth * 100}%` }"
-                    />
-                  </div>
+                  <ChannelRankingBar :share-of-month="entry.shareOfMonth" :watched-percent="estimate?.watchedPercent" />
                 </div>
               </div>
               <ChannelRankingMetrics
                 :published-hours="formatHours(entry.monthSeconds)" :month-share="formatPercent(entry.monthPercent)"
-                :estimate="syncState?.snapshot?.channelUpdatedAt[entry.channel.id] ? data.pendingByChannel.get(entry.channel.id) : undefined"
+                :estimate="estimate"
               >
                 <ChannelRuleControls
                   :key="ruleRevision" :confirm-all="newChannelsOnly"

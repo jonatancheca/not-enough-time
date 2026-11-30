@@ -16,6 +16,14 @@ _Evitar_: Último vídeo reproducido, último voto
 Suma de las duraciones de las publicaciones elegibles de los últimos 30 días posteriores a la referencia de su categoría. El total por canal es parcial cuando solo algunas categorías incluidas tienen referencia.
 _Evitar_: Tiempo sin ver, carga de publicación
 
+**Cuota mensual del canal**:
+Porcentaje de la carga de publicación de los últimos 30 días que aporta el canal al conjunto de canales incluidos.
+_Evitar_: Porcentaje visto, cuota de vídeos
+
+**Porcentaje visto estimado del canal**:
+Porción de la duración elegible publicada por el canal en los últimos 30 días que se estima vista según las referencias de «Me gusta». Solo se conoce cuando hay duración publicada y las referencias cubren toda esa duración.
+_Evitar_: Cuota mensual del canal, porcentaje de vídeos reproducidos
+
 **Ritmo diario requerido**:
 Tiempo medio diario necesario para igualar la carga de publicación de un periodo.
 _Evitar_: Tiempo restante, objetivo de reproducción, ritmo necesario

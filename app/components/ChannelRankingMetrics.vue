@@ -57,6 +57,7 @@ function pendingDuration(seconds: number): string {
       <p v-if="estimate && estimate.watchedPercent !== null" class="mt-1 font-medium">
         {{ formatInteger(estimate.watchedPercent) }} % visto estimado del canal
       </p>
+      <p v-else class="mt-1">Sin estimación</p>
     </div>
   </div>
   <slot />

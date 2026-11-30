@@ -11,6 +11,7 @@ it('offers details for a known zero or a ratings error and always shows the publ
 
   expect(wrapper.text()).toContain('2,5 h')
   expect(wrapper.text()).toContain('8 % del tiempo publicado entre tus canales')
+  expect(wrapper.text()).toContain('Sin estimación')
   expect(wrapper.text()).not.toContain('visto estimado del canal')
   expect(wrapper.find('button').exists()).toBe(false)
   await wrapper.setProps({ estimate })
