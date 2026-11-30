@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildPendingEstimates } from '../app/lib/pendingEstimate'
+import { watchloadData } from '../app/lib/watchloadData'
+import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 import {
   buildEligibleWatchload,
   buildWatchloadSummary,
@@ -79,6 +81,44 @@ describe('watchload calculations', () => {
     expect(summary.monthSeconds).toBe(12600)
     expect(summary.requiredDailySeconds).toBe(420)
     expect(summary.videoCount).toBe(3)
+  })
+
+  it('averages only covered eligible durations over all 30 days, including partial channels', () => {
+    const uploads = [
+      video('old', 'alpha', isoDaysAgo(31), 3600),
+      { ...video('seen', 'alpha', isoDaysAgo(30), 15 * 3600), likedByMe: true },
+      { ...video('pending', 'alpha', isoDaysAgo(1), 3600), likedByMe: false },
+      video('no-live-reference', 'alpha', isoDaysAgo(3), 7200, 'completed'),
+      video('no-channel-reference', 'beta', isoDaysAgo(4), 600)
+    ]
+    const preferences = createContentPreferences('owner')
+    const snapshot: YouTubeCacheSnapshot = {
+      version: 1, accountId: 'owner', subscriptions: channels, videos: uploads,
+      updatedAt: now.toISOString(), channelUpdatedAt: { alpha: now.toISOString(), beta: now.toISOString() },
+      failedChannelIds: [], lastCompleteSyncAt: now.toISOString()
+    }
+    const estimate = (source = snapshot, rules = preferences) =>
+      watchloadData(source, rules, null, new Set(['seen']), now)?.dailyCapacityEstimate
+    expect(estimate()).toEqual({ seconds: 30 * 60, partial: true })
+    const onlyKnown = updateContentRule(updateContentRule(preferences, 'alpha', 'long', true), 'beta', 'excluded', true)
+    expect(estimate(snapshot, onlyKnown)).toEqual({ seconds: 30 * 60, partial: false })
+    expect(estimate({ ...snapshot, channelUpdatedAt: {} })).toBeNull()
+    expect(estimate({ ...snapshot, videos: uploads.filter(({ id }) => id !== 'seen') })).toBeNull()
+    expect(estimate({ ...snapshot, videos: [], failedChannelIds: ['alpha'] })).toBeNull()
+    expect(estimate({ ...snapshot, videos: [uploads[1]!], failedChannelIds: ['beta'] })).toEqual({ seconds: 1800, partial: true })
+  })
+
+  it('retains a known zero when the shared Short reference precedes all eligible Shorts', () => {
+    const snapshot: YouTubeCacheSnapshot = {
+      version: 1, accountId: 'owner', subscriptions: channels,
+      videos: [video('new-short', 'beta', isoDaysAgo(1), 90, 'none', 'vertical')],
+      updatedAt: now.toISOString(), channelUpdatedAt: { alpha: now.toISOString(), beta: now.toISOString() },
+      failedChannelIds: [], lastCompleteSyncAt: now.toISOString()
+    }
+    const mark = { id: 'previous-short', publishedAt: isoDaysAgo(2) }
+    const progress = { ...mark, seconds: 0, finished: true, watchedThrough: mark }
+    const data = watchloadData(snapshot, createContentPreferences('owner'), progress, new Set(), now)
+    expect(data?.dailyCapacityEstimate).toEqual({ seconds: 0, partial: false })
   })
 
   it('aggregates month watchload by subscribed channel', () => {

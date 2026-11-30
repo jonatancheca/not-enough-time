@@ -2,7 +2,7 @@ import { APP_STORAGE_PREFIX, type LocalStorageLike } from './contentPreferences'
 
 import { MAX_DAILY_CAPACITY_MINUTES } from './capacityLimit'
 
-export const DAILY_CAPACITY_STORAGE_VERSION = 1
+export const DAILY_CAPACITY_STORAGE_VERSION = 2
 export { MAX_DAILY_CAPACITY_MINUTES }
 
 const DAILY_CAPACITY_KEY_PREFIX = `${APP_STORAGE_PREFIX}daily-capacity:`
@@ -10,7 +10,6 @@ const DAILY_CAPACITY_KEY_PREFIX = `${APP_STORAGE_PREFIX}daily-capacity:`
 export type DailyCapacityStatus = 'sufficient' | 'tight' | 'deficit'
 
 export interface DailyCapacityComparison {
-  capacityMinutes: number
   capacitySeconds: number
   requiredDailySeconds: number
   differenceSeconds: number
@@ -38,13 +37,12 @@ export function normalizeDailyCapacityMinutes(value: unknown): number {
   return Math.min(Math.floor(numericValue), MAX_DAILY_CAPACITY_MINUTES)
 }
 
-export function compareDailyCapacity(
+export function compareDailyCapacitySeconds(
   requiredDailySeconds: number,
-  capacityMinutes: number
+  availableSeconds: number
 ): DailyCapacityComparison {
   const safeRequiredSeconds = normalizeSeconds(requiredDailySeconds)
-  const safeCapacityMinutes = normalizeDailyCapacityMinutes(capacityMinutes)
-  const capacitySeconds = safeCapacityMinutes * 60
+  const capacitySeconds = normalizeSeconds(availableSeconds)
   const differenceSeconds = capacitySeconds - safeRequiredSeconds
   const rawCoveragePercent = safeRequiredSeconds === 0
     ? 100
@@ -54,7 +52,6 @@ export function compareDailyCapacity(
     : Number.MAX_SAFE_INTEGER
 
   return {
-    capacityMinutes: safeCapacityMinutes,
     capacitySeconds,
     requiredDailySeconds: safeRequiredSeconds,
     differenceSeconds,
@@ -75,43 +72,43 @@ export function dailyCapacityStorageKey(accountId: string): string {
 export function loadDailyCapacityMinutes(
   accountId: string,
   storage: LocalStorageLike | null = getBrowserLocalStorage()
-): number {
+): number | null {
   assertAccountId(accountId)
 
   if (!storage) {
-    return 0
+    return null
   }
 
   try {
     const serialized = storage.getItem(dailyCapacityStorageKey(accountId))
 
     if (!serialized) {
-      return 0
+      return null
     }
 
     const parsed: unknown = JSON.parse(serialized)
 
     if (
       !isRecord(parsed) ||
-      parsed.version !== DAILY_CAPACITY_STORAGE_VERSION ||
+      (parsed.version !== 1 && parsed.version !== DAILY_CAPACITY_STORAGE_VERSION) ||
       parsed.accountId !== accountId ||
       typeof parsed.minutes !== 'number' ||
       !Number.isInteger(parsed.minutes) ||
       parsed.minutes < 0 ||
       parsed.minutes > MAX_DAILY_CAPACITY_MINUTES
     ) {
-      return 0
+      return null
     }
 
-    return parsed.minutes
+    return parsed.version === 1 && parsed.minutes === 0 ? null : parsed.minutes
   } catch {
-    return 0
+    return null
   }
 }
 
 export function saveDailyCapacityMinutes(
   accountId: string,
-  minutes: number,
+  minutes: number | null,
   storage: LocalStorageLike | null = getBrowserLocalStorage()
 ): boolean {
   assertAccountId(accountId)
@@ -119,6 +116,8 @@ export function saveDailyCapacityMinutes(
   if (!storage) {
     return false
   }
+
+  if (minutes === null) return clearDailyCapacityMinutes(accountId, storage)
 
   const stored: StoredDailyCapacity = {
     version: DAILY_CAPACITY_STORAGE_VERSION,

@@ -32,21 +32,11 @@ import { clearVerticalProgress, readVerticalProgress, verticalProgressKey, write
 import { watchloadData } from '~/lib/watchloadData'
 import type { PersonalSettings } from '../../shared/personal'
 import type { VerticalProgress } from '~/lib/verticalQueue'
-import type { buildPendingEstimates } from '~/lib/pendingEstimate'
-import type { buildEligibleWatchload } from '~/lib/watchload'
-import { clearDailyCapacityMinutes, saveDailyCapacityMinutes } from '~/lib/viewingCapacity'
+import { clearDailyCapacityMinutes, dailyCapacityStorageKey, loadDailyCapacityMinutes, saveDailyCapacityMinutes } from '~/lib/viewingCapacity'
 
 export const MOCK_YOUTUBE_ACCOUNT_ID = 'mock-youtube-account'
 
-export interface YouTubeWatchloadData {
-  accountId: string
-  generatedAt: string
-  subscriptions: NonNullable<YouTubeSyncState['snapshot']>['subscriptions']
-  videos: NonNullable<YouTubeSyncState['snapshot']>['videos']
-  pendingByChannel: ReturnType<typeof buildPendingEstimates>
-  rawVideoCount: number
-  summary: ReturnType<typeof buildEligibleWatchload>['summary']
-}
+export type YouTubeWatchloadData = NonNullable<ReturnType<typeof watchloadData>>
 
 export function useYoutubeWatchload(preferCache = false) {
   const config = useRuntimeConfig()
@@ -59,6 +49,7 @@ export function useYoutubeWatchload(preferCache = false) {
   const mounted = ref(false)
   const identityError = ref<YouTubeSyncError | null>(null)
   const rankingByName = ref(false)
+  const capacityMinutes = ref<number | null>(null)
   const hiddenVideoIds = shallowRef(new Set<string>())
   const verticalProgress = shallowRef<VerticalProgress | null>(null)
   const preferences = ref<AccountContentPreferences | null>(null)
@@ -112,6 +103,7 @@ export function useYoutubeWatchload(preferCache = false) {
       }
 
       accountId.value = nextAccountId
+      capacityMinutes.value = loadDailyCapacityMinutes(nextAccountId)
       rankingByName.value = readRankingByName(nextAccountId)
       hiddenVideoIds.value = readHiddenVideos(nextAccountId)
       verticalProgress.value = readVerticalProgress(nextAccountId)
@@ -164,6 +156,7 @@ export function useYoutubeWatchload(preferCache = false) {
     unsubscribeSync = null
     accountId.value = null
     rankingByName.value = false
+    capacityMinutes.value = null
     syncState.value = null
     identityLoading.value = false
     identityError.value = null
@@ -224,6 +217,7 @@ export function useYoutubeWatchload(preferCache = false) {
   async function clearAllLocalData() {
     const connectedAccountId = accountId.value
     clearAllAppLocalData()
+    capacityMinutes.value = null
     preferences.value = connectedAccountId
       ? createContentPreferences(connectedAccountId)
       : null
@@ -265,6 +259,9 @@ export function useYoutubeWatchload(preferCache = false) {
 
   function syncPreferences(event: StorageEvent) {
     const owner = accountId.value
+    if (owner && (event.key === null || event.key === dailyCapacityStorageKey(owner))) {
+      capacityMinutes.value = loadDailyCapacityMinutes(owner)
+    }
     if (owner && (event.key === null || event.key === verticalProgressKey(owner))) {
       verticalProgress.value = readVerticalProgress(owner)
     }
@@ -321,8 +318,10 @@ export function useYoutubeWatchload(preferCache = false) {
       rankingByName.value = byName
       if (!writeRankingByName(owner, byName)) throw new Error('No se pudo guardar el orden en este navegador.')
     },
-    saveMinutes: (minutes: number) => {
-      if (accountId.value) saveDailyCapacityMinutes(accountId.value, minutes)
+    capacityMinutes,
+    saveMinutes(minutes: number | null) {
+      if (!accountId.value || !saveDailyCapacityMinutes(accountId.value, minutes)) throw new Error('No se pudo guardar la capacidad diaria.')
+      capacityMinutes.value = minutes
     },
     saveProgress: async (progress: VerticalProgress) => {
       if (!accountId.value || !writeVerticalProgress(accountId.value, progress)) throw new Error('No se pudo guardar la posición.')

@@ -29,8 +29,12 @@ Tiempo medio diario necesario para igualar la carga de publicación de un period
 _Evitar_: Tiempo restante, objetivo de reproducción, ritmo necesario
 
 **Capacidad diaria**:
-Tiempo que la persona espera poder dedicar cada día a ver publicaciones.
+Tiempo diario disponible para ver publicaciones. La persona puede fijarlo en minutos, incluido cero, o usar la capacidad diaria estimada.
 _Evitar_: Tiempo libre, historial de reproducción, carga diaria
+
+**Capacidad diaria estimada**:
+Media diaria de la duración que se estima vista entre las publicaciones elegibles de los últimos 30 días. Incluye los días sin actividad. Es parcial cuando las referencias o los datos disponibles solo cubren parte de las publicaciones.
+_Evitar_: Tiempo de reproducción real, ritmo diario requerido
 
 **Canal suscrito**:
 Canal de YouTube al que sigue la cuenta conectada, tanto si participa en los cálculos como si está excluido.

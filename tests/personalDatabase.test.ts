@@ -84,6 +84,24 @@ describe('personal SQLite storage', () => {
     expect(() => preparePersonalStorage()).toThrow('Restaura la clave')
   })
 
+  it.each([[0, null], [45, 45]])('migrates %s legacy minutes to %s only once', (legacy, expected) => {
+    const filename = join(dir, 'personal.sqlite3')
+    let db = openPersonalDatabase(filename)
+    try {
+      db.exec('ALTER TABLE connection DROP COLUMN minutes; ALTER TABLE connection ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0')
+      db.prepare('INSERT INTO connection(singleton,owner,generation,minutes) VALUES(1,?,?,?)').run('owner', 'generation', legacy!)
+      db.close()
+      db = openPersonalDatabase(filename)
+      expect(readConnection(db)?.minutes).toBe(expected)
+      db.exec('UPDATE connection SET minutes = 0')
+      db.close()
+      db = openPersonalDatabase(filename)
+      expect(readConnection(db)?.minutes).toBe(0)
+      db.exec('UPDATE connection SET minutes = NULL')
+      expect(personalSettings(db, readConnection(db)!).minutes).toBeNull()
+    } finally { db.close() }
+  })
+
   it('leaves an unrelated existing file intact', () => {
     const filename = join(dir, 'other.sqlite')
     writeFileSync(filename, 'existing application')

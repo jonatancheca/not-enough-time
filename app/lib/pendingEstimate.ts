@@ -26,6 +26,7 @@ export interface ChannelPendingEstimate {
   seconds: number | null
   partial: boolean
   watchedPercent: number | null
+  watchedSeconds: number | null
 }
 
 export function buildPendingEstimates(
@@ -85,6 +86,7 @@ export function buildPendingEstimates(
     estimates.set(channel.id, {
       categories,
       seconds,
+      watchedSeconds: seconds === null ? null : coveredSeconds - seconds,
       watchedPercent: seconds !== null && publishedSeconds > 0 && coveredSeconds === publishedSeconds
         ? Math.round((publishedSeconds - seconds) * 100 / publishedSeconds)
         : null,

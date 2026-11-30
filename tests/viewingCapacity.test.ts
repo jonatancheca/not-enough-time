@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LocalStorageLike } from '../app/lib/contentPreferences'
 import {
   clearDailyCapacityMinutes,
-  compareDailyCapacity,
+  compareDailyCapacitySeconds,
   dailyCapacityStorageKey,
   loadDailyCapacityMinutes,
   normalizeDailyCapacityMinutes,
@@ -11,17 +11,17 @@ import {
 
 describe('daily viewing capacity', () => {
   it('uses real values for sufficient, tight and deficit states', () => {
-    expect(compareDailyCapacity(3599, 60)).toMatchObject({
+    expect(compareDailyCapacitySeconds(3599, 3600)).toMatchObject({
       differenceSeconds: 1,
       coveragePercent: (3600 / 3599) * 100,
       status: 'sufficient'
     })
-    expect(compareDailyCapacity(3600, 60)).toMatchObject({
+    expect(compareDailyCapacitySeconds(3600, 3600)).toMatchObject({
       differenceSeconds: 0,
       coveragePercent: 100,
       status: 'tight'
     })
-    expect(compareDailyCapacity(3601, 60)).toMatchObject({
+    expect(compareDailyCapacitySeconds(3601, 3600)).toMatchObject({
       differenceSeconds: -1,
       coveragePercent: (3600 / 3601) * 100,
       status: 'deficit'
@@ -29,20 +29,19 @@ describe('daily viewing capacity', () => {
   })
 
   it('defines zero publication pace without NaN or infinity', () => {
-    expect(compareDailyCapacity(0, 0)).toEqual({
-      capacityMinutes: 0,
+    expect(compareDailyCapacitySeconds(0, 0)).toEqual({
       capacitySeconds: 0,
       requiredDailySeconds: 0,
       differenceSeconds: 0,
       coveragePercent: 100,
       status: 'tight'
     })
-    expect(compareDailyCapacity(0, 30)).toMatchObject({
+    expect(compareDailyCapacitySeconds(0, 1800)).toMatchObject({
       differenceSeconds: 1800,
       coveragePercent: 100,
       status: 'sufficient'
     })
-    expect(compareDailyCapacity(60, 0)).toMatchObject({
+    expect(compareDailyCapacitySeconds(60, 0)).toMatchObject({
       differenceSeconds: -60,
       coveragePercent: 0,
       status: 'deficit'
@@ -56,7 +55,7 @@ describe('daily viewing capacity', () => {
     expect(normalizeDailyCapacityMinutes(Number.POSITIVE_INFINITY)).toBe(0)
 
     for (const requiredSeconds of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
-      const comparison = compareDailyCapacity(requiredSeconds, 15)
+      const comparison = compareDailyCapacitySeconds(requiredSeconds, 15)
       expect(Object.values(comparison).filter((value) => typeof value === 'number').every(Number.isFinite)).toBe(true)
     }
   })
@@ -70,7 +69,7 @@ describe('daily viewing capacity persistence', () => {
     expect(saveDailyCapacityMinutes('account-b', 90, storage)).toBe(true)
     expect(loadDailyCapacityMinutes('account-a', storage)).toBe(45)
     expect(loadDailyCapacityMinutes('account-b', storage)).toBe(90)
-    expect(loadDailyCapacityMinutes('account-c', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-c', storage)).toBeNull()
   })
 
   it('falls back safely for corrupt, unsupported and mismatched values', () => {
@@ -78,24 +77,38 @@ describe('daily viewing capacity persistence', () => {
     const key = dailyCapacityStorageKey('account-a')
 
     storage.setItem(key, '{broken')
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
 
-    storage.setItem(key, JSON.stringify({ version: 2, accountId: 'account-a', minutes: 30 }))
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    storage.setItem(key, JSON.stringify({ version: 3, accountId: 'account-a', minutes: 30 }))
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
 
     storage.setItem(key, JSON.stringify({ version: 1, accountId: 'account-b', minutes: 30 }))
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
 
     storage.setItem(key, JSON.stringify({ version: 1, accountId: 'account-a', minutes: 1.5 }))
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
+  })
+
+  it('keeps legacy positive minutes and distinguishes a newly entered zero from automatic', () => {
+    const storage = new MemoryStorage()
+    const accountId = 'account-a'
+    const key = dailyCapacityStorageKey(accountId)
+    storage.setItem(key, JSON.stringify({ version: 1, accountId, minutes: 45 }))
+    expect(loadDailyCapacityMinutes(accountId, storage)).toBe(45)
+    storage.setItem(key, JSON.stringify({ version: 1, accountId, minutes: 0 }))
+    expect(loadDailyCapacityMinutes(accountId, storage)).toBeNull()
+    expect(saveDailyCapacityMinutes(accountId, 0, storage)).toBe(true)
+    expect(loadDailyCapacityMinutes(accountId, storage)).toBe(0)
+    expect(saveDailyCapacityMinutes(accountId, null, storage)).toBe(true)
+    expect(storage.getItem(key)).toBeNull()
   })
 
   it('works safely without storage and when storage throws', () => {
     const storage = new ThrowingStorage()
 
-    expect(loadDailyCapacityMinutes('account-a', null)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', null)).toBeNull()
     expect(saveDailyCapacityMinutes('account-a', 30, null)).toBe(false)
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
     expect(saveDailyCapacityMinutes('account-a', 30, storage)).toBe(false)
     expect(clearDailyCapacityMinutes('account-a', null)).toBe(false)
     expect(clearDailyCapacityMinutes('account-a', storage)).toBe(false)
@@ -107,7 +120,7 @@ describe('daily viewing capacity persistence', () => {
     saveDailyCapacityMinutes('account-b', 60, storage)
 
     expect(clearDailyCapacityMinutes('account-a', storage)).toBe(true)
-    expect(loadDailyCapacityMinutes('account-a', storage)).toBe(0)
+    expect(loadDailyCapacityMinutes('account-a', storage)).toBeNull()
     expect(loadDailyCapacityMinutes('account-b', storage)).toBe(60)
   })
 })

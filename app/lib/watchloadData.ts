@@ -6,18 +6,28 @@ import { manualShortMark } from './verticalQueue'
 import type { VerticalProgress } from '../../shared/personal'
 
 export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined, currentPreferences: AccountContentPreferences | null,
-  progress: VerticalProgress | null, hiddenVideoIds: ReadonlySet<string>) {
+  progress: VerticalProgress | null, hiddenVideoIds: ReadonlySet<string>, now = new Date()) {
   if (!snapshot || !currentPreferences) {
     return null
   }
 
-  const now = new Date()
   const eligible = buildEligibleWatchload(
     snapshot.subscriptions,
     snapshot.videos,
     currentPreferences,
     now
   )
+  const pendingByChannel = buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now, manualShortMark(progress), hiddenVideoIds)
+  let watchedSeconds: number | null = null
+  let coveredSeconds = 0
+  const failedChannels = new Set(snapshot.failedChannelIds)
+  let incompleteSync = false
+  for (const [channelId, estimate] of pendingByChannel) {
+    if (failedChannels.has(channelId) || !snapshot.channelUpdatedAt[channelId]) incompleteSync = true
+    if (!snapshot.channelUpdatedAt[channelId] || estimate.watchedSeconds === null || estimate.seconds === null) continue
+    watchedSeconds = (watchedSeconds ?? 0) + estimate.watchedSeconds
+    coveredSeconds += estimate.watchedSeconds + estimate.seconds
+  }
 
   return {
     accountId: snapshot.accountId,
@@ -27,7 +37,10 @@ export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined,
     videos: eligible.videos.toSorted(
       (left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
     ),
-    pendingByChannel: buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now, manualShortMark(progress), hiddenVideoIds),
+    pendingByChannel,
+    dailyCapacityEstimate: watchedSeconds === null
+      ? null
+      : { seconds: watchedSeconds / 30, partial: incompleteSync || coveredSeconds < eligible.summary.monthSeconds },
     rawVideoCount: snapshot.videos.length,
     summary: eligible.summary
   }

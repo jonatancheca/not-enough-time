@@ -18,8 +18,7 @@ import type { StateNoticeContent } from '~/components/StateNotice.vue'
 import { selectWatchloadViewState } from '~/lib/watchloadView'
 import { compareChannelNames, formatDuration, formatHours, formatInteger, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
 import {
-  compareDailyCapacity,
-  loadDailyCapacityMinutes,
+  compareDailyCapacitySeconds,
   normalizeDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
@@ -40,7 +39,7 @@ const {
   startupState,
   mockMode,
   personal,
-  profile,
+  capacityMinutes,
   rankingByName,
   setRankingByName,
   saveMinutes,
@@ -87,7 +86,7 @@ const actionError = ref('')
 const undoVideos = ref(new Map<string, string>())
 const undoTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let upgradedAccount: string | undefined
-const capacityMinutes = ref(0)
+const savingCapacity = ref(false)
 const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
 const connectionPanelProps = computed(() => ({
@@ -104,10 +103,11 @@ const subscriptionsById = computed(() => {
   const entries = data.value?.subscriptions.map((channel) => [channel.id, channel] as const) ?? []
   return new Map<string, SubscribedChannel>(entries)
 })
-const capacityComparison = computed(() => compareDailyCapacity(
-  data.value?.summary.requiredDailySeconds ?? 0,
-  capacityMinutes.value
-))
+const capacityEstimate = computed(() => capacityMinutes.value === null ? data.value?.dailyCapacityEstimate : null)
+const capacityComparison = computed(() => {
+  const seconds = capacityMinutes.value === null ? capacityEstimate.value?.seconds : capacityMinutes.value * 60
+  return data.value && seconds !== undefined ? compareDailyCapacitySeconds(data.value.summary.requiredDailySeconds, seconds) : null
+})
 const viewState = computed(() => selectWatchloadViewState({
   authStatus: authStatus.value,
   mockMode,
@@ -147,9 +147,8 @@ const capacityStatusClasses: Record<DailyCapacityStatus, string> = {
   deficit: 'border-red-200 bg-red-50 text-red-800'
 }
 
-const capacityStatusLabel = computed(() => capacityStatusLabels[capacityComparison.value.status])
-const capacityStatusClass = computed(() => capacityStatusClasses[capacityComparison.value.status])
 const capacityDifferenceMessage = computed(() => {
+  if (!capacityComparison.value) return ''
   const differenceSeconds = capacityComparison.value.differenceSeconds
 
   if (differenceSeconds > 0) {
@@ -343,13 +342,20 @@ function formatDifference(seconds: number): string {
   return formatDuration(absoluteSeconds)
 }
 
-function updateCapacity(event: Event) {
+async function updateCapacity(event: Event) {
   const input = event.target as HTMLInputElement
-  const normalizedMinutes = normalizeDailyCapacityMinutes(input.value)
-  capacityMinutes.value = normalizedMinutes
-  input.value = String(normalizedMinutes)
-
-  if (data.value?.accountId) saveMinutes(normalizedMinutes)
+  savingCapacity.value = true
+  actionError.value = ''
+  try {
+    if (!input.validity.badInput) {
+      await saveMinutes(input.value === '' ? null : normalizeDailyCapacityMinutes(input.value))
+    }
+  } catch {
+    actionError.value = 'No se pudo guardar la capacidad diaria. Vuelve a intentarlo.'
+  } finally {
+    input.value = String(capacityMinutes.value ?? '')
+    savingCapacity.value = false
+  }
 }
 
 async function toggleRankingOrder() {
@@ -397,7 +403,7 @@ onMounted(() => {
 
 watch(
   () => data.value?.accountId,
-  (accountId) => {
+  () => {
     clearUndos()
     youtubeActions?.close()
     youtubeActions = undefined
@@ -410,16 +416,9 @@ watch(
     rankingFilter.value = ''
     ranking.page = 1
     videos.page = 1
-    if (accountId && !personal) {
-      capacityMinutes.value = loadDailyCapacityMinutes(accountId)
-    }
   },
   { immediate: true }
 )
-
-watch(() => profile.value?.minutes, (minutes) => {
-  if (personal) capacityMinutes.value = minutes ?? 0
-})
 
 watch([() => syncState.value?.snapshot, refreshing], ([snapshot, busy]) => {
   if (!snapshot || busy || upgradedAccount === snapshot.accountId) return
@@ -647,10 +646,14 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   <label for="daily-capacity" class="text-sm font-medium text-slate-700">
                     Minutos disponibles al día
                   </label>
+                  <p id="daily-capacity-help" class="mt-1 text-xs text-slate-600">
+                    Deja el campo vacío para estimar tu capacidad a partir de lo visto en los últimos 30 días.
+                  </p>
                   <div class="mt-2 flex items-center gap-3">
                     <input
                       id="daily-capacity"
                       :value="capacityMinutes"
+                      :disabled="savingCapacity || (personal && refreshing)"
                       type="number"
                       min="0"
                       step="1"
@@ -661,7 +664,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     >
                     <span class="text-sm font-medium text-slate-500">min/día</span>
                   </div>
-                  <p id="daily-capacity-help" class="mt-2 text-xs text-slate-500">
+                  <p class="mt-2 text-xs text-slate-500">
                     {{ personal ? 'Se guarda en el servidor de esta instalación.' : 'Se guarda en este navegador para esta cuenta.' }}
                   </p>
                   <dl class="mt-4 grid gap-2 border-t border-slate-200 pt-3 text-sm">
@@ -691,8 +694,11 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     Basado en {{ formatHours(data.summary.monthSeconds) }} publicadas durante los últimos 30 días.
                   </p>
                 </div>
-                <div class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClass" aria-live="polite">
-                  <p class="text-sm font-semibold">{{ capacityStatusLabel }}</p>
+                <div v-if="capacityComparison" class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClasses[capacityComparison.status]" aria-live="polite">
+                  <p v-if="capacityEstimate" class="mb-2 text-sm">
+                    {{ capacityEstimate.partial ? 'Estimación parcial' : 'Capacidad estimada' }} · {{ formatDifference(capacityEstimate.seconds) }}/día
+                  </p>
+                  <p class="text-sm font-semibold">{{ capacityStatusLabels[capacityComparison.status] }}</p>
                   <p class="mt-2 text-xl font-semibold">{{ capacityDifferenceMessage }}</p>
                   <p class="mt-1 text-sm">
                     Cobertura: {{ formatPercent(capacityComparison.coveragePercent) }}
@@ -714,7 +720,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                             <span aria-hidden="true" class="size-2.5 rounded-full bg-slate-800" />
                             Cubierto
                           </dt>
-                          <dd class="font-semibold">{{ formatDuration(capacityComparison.capacitySeconds) }}</dd>
+                          <dd class="font-semibold">{{ formatDifference(capacityComparison.capacitySeconds) }}</dd>
                         </div>
                         <div class="flex flex-wrap items-baseline justify-between gap-x-2">
                           <dt class="inline-flex items-center gap-2">
@@ -726,6 +732,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                       </dl>
                     </figcaption>
                   </figure>
+                </div>
+                <div v-else class="rounded-md border border-slate-200 p-4 sm:col-span-2 lg:col-span-1" aria-live="polite">
+                  <p class="text-sm font-semibold">Sin estimación</p>
+                  <p class="mt-2 text-sm text-slate-600">Falta una referencia de visionado. Puedes introducir tus minutos para comparar la capacidad con el ritmo diario.</p>
                 </div>
               </div>
             </section>

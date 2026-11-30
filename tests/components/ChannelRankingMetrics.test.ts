@@ -6,7 +6,7 @@ import ChannelRankingMetrics from '../../app/components/ChannelRankingMetrics.vu
 
 it('offers details for a known zero or a ratings error and always shows the published hours', async () => {
   const category = { category: 'short' as const, label: 'Shorts', seconds: null, ratingsUnavailable: false }
-  const estimate = { categories: [category], seconds: null, partial: false, watchedPercent: null }
+  const estimate = { categories: [category], seconds: null, partial: false, watchedPercent: null, watchedSeconds: null }
   const wrapper = mount(ChannelRankingMetrics, { props: { publishedHours: '2,5 h', monthShare: '8 %' } })
 
   expect(wrapper.text()).toContain('2,5 h')

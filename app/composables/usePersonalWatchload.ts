@@ -135,9 +135,11 @@ export function usePersonalWatchload(preferCache = false) {
       await save('ranking-order', { byName })
       if (!disposed && settings.value && session.value.generation === generation) settings.value.rankingByName = byName
     },
-    saveMinutes: (minutes: number) => {
-      if (settings.value) settings.value.minutes = minutes
-      void save('minutes', { minutes }).catch(() => {})
+    capacityMinutes: computed(() => settings.value?.minutes ?? null),
+    async saveMinutes(minutes: number | null) {
+      const generation = session.value.generation
+      await save('minutes', { minutes })
+      if (!disposed && settings.value && session.value.generation === generation) settings.value.minutes = minutes
     },
     saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
     hiddenVideoIds,

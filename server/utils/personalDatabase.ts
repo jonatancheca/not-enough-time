@@ -12,7 +12,7 @@ export interface Connection {
   owner: string
   generation: string
   credential: string | null
-  minutes: number
+  minutes: number | null
   rankingByName: number
   progress: string | null
 }
@@ -45,7 +45,7 @@ export function openPersonalDatabase(filename: string) {
     db.exec(`PRAGMA application_id=${appId};
       CREATE TABLE IF NOT EXISTS connection (
         singleton INTEGER PRIMARY KEY CHECK(singleton = 1), owner TEXT NOT NULL UNIQUE,
-        generation TEXT NOT NULL UNIQUE, credential TEXT, minutes INTEGER NOT NULL DEFAULT 0, progress TEXT
+        generation TEXT NOT NULL UNIQUE, credential TEXT, minutes INTEGER, progress TEXT
       );
       CREATE TABLE IF NOT EXISTS channel_rule (
         owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
@@ -61,7 +61,14 @@ export function openPersonalDatabase(filename: string) {
         owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
       );`)
-    if (!db.prepare('PRAGMA table_info(connection)').all().some((column) => column.name === 'ranking_by_name')) {
+    const connectionColumns = db.prepare('PRAGMA table_info(connection)').all()
+    if (connectionColumns.some((column) => column.name === 'minutes' && column.notnull === 1)) {
+      db.exec(`ALTER TABLE connection RENAME COLUMN minutes TO legacy_minutes;
+        ALTER TABLE connection ADD COLUMN minutes INTEGER;
+        UPDATE connection SET minutes = NULLIF(legacy_minutes, 0);
+        ALTER TABLE connection DROP COLUMN legacy_minutes;`)
+    }
+    if (!connectionColumns.some((column) => column.name === 'ranking_by_name')) {
       db.exec('ALTER TABLE connection ADD COLUMN ranking_by_name INTEGER NOT NULL DEFAULT 0 CHECK (ranking_by_name IN (0, 1))')
     }
     if (db.prepare('PRAGMA table_info(channel_rule)').all().some((column) => column.name === 'hideVerticals')) {

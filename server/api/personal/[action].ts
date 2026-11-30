@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
       db.prepare('UPDATE connection SET ranking_by_name=? WHERE generation=?').run(Number(body.byName), c.generation)
       break
     case 'minutes':
-      if (!Number.isSafeInteger(body.minutes) || body.minutes < 0 || body.minutes > MAX_DAILY_CAPACITY_MINUTES) throw invalid()
+      if (body.minutes !== null && (!Number.isSafeInteger(body.minutes) || body.minutes < 0 || body.minutes > MAX_DAILY_CAPACITY_MINUTES)) throw invalid()
       db.prepare('UPDATE connection SET minutes=? WHERE generation=?').run(body.minutes, c.generation)
       break
     case 'hidden-video':
