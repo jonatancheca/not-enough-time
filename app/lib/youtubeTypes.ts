@@ -14,6 +14,8 @@ export interface PublishedVideo {
   durationSeconds: number
   thumbnailUrl: string
   url: string
+  orientation?: 'vertical' | 'horizontal' | 'square' | 'unknown'
+  /** Older snapshots only distinguished confirmed verticals. */
   isVertical?: boolean
   likedByMe?: boolean
   liveStatus: YouTubeLiveStatus
@@ -22,12 +24,17 @@ export interface PublishedVideo {
   actualEndTime?: string
 }
 
-export type YouTubeLiveStatus = 'none' | 'upcoming' | 'live' | 'completed'
+export type YouTubeLiveStatus = 'none' | 'upcoming' | 'live' | 'completed' | 'broadcast'
 
 export interface YouTubeUploadReference {
   id: string
   channelId: string
   publishedAt: string
+}
+
+export interface VerticalLike {
+  id: string
+  likedAt: string
 }
 
 export interface YouTubeRequestOptions {
@@ -52,6 +59,7 @@ export interface ChannelBreakdown {
   weekSeconds: number
   monthSeconds: number
   videoCount: number
+  monthPercent: number
   shareOfMonth: number
   latestVideo?: PublishedVideo
 }
@@ -62,5 +70,6 @@ export interface WatchloadSummary {
   monthSeconds: number
   requiredDailySeconds: number
   videoCount: number
+  channelRanking: ChannelBreakdown[]
   channelBreakdown: ChannelBreakdown[]
 }

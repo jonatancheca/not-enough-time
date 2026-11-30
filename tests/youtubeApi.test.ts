@@ -206,7 +206,25 @@ describe('YouTube Data API client', () => {
       return jsonResponse({ items: shapes.map((player, i) => ({ ...videoItem(String(i)), player })) })
     })
     const videos = await createClient(fetcher).listVideoDetails(shapes.map((_, i) => String(i)))
-    expect(videos.map((video) => video.isVertical)).toEqual([true, false, false, false, false])
+    expect(videos.map((video) => video.orientation)).toEqual(['vertical', 'square', 'horizontal', 'unknown', 'unknown'])
+  })
+
+  it('uses the time added to Liked videos across pages, including eligible videos with unknown ratings', async () => {
+    const pages: string[] = []
+    const item = (id: string, likedAt: string) => ({ snippet: { publishedAt: likedAt, resourceId: { videoId: id } } })
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/getRating')) return jsonResponse({ items: [{ videoId: 'later-publication', rating: 'like' }] })
+      if (url.pathname.endsWith('/channels')) return jsonResponse({ items: [{ contentDetails: { relatedPlaylists: { likes: 'LL-owner' } } }] })
+      expect(url.searchParams.get('playlistId')).toBe('LL-owner')
+      pages.push(url.searchParams.get('pageToken') ?? 'first')
+      return url.searchParams.has('pageToken')
+        ? jsonResponse({ items: [item('e2sUEzgvOxs', '2026-11-30T09:00:00Z')], nextPageToken: 'unused' })
+        : jsonResponse({ items: [item('outside-queue', '2026-11-30T12:00:00Z'), item('later-publication', '2026-11-29T08:00:00Z')], nextPageToken: 'second' })
+    })
+    await expect(createClient(fetcher).getVerticalReference(['later-publication', 'e2sUEzgvOxs']))
+      .resolves.toEqual({ id: 'e2sUEzgvOxs', likedAt: '2026-11-30T09:00:00.000Z' })
+    expect(pages).toEqual(['first', 'second'])
   })
 
   it('sends one explicit YouTube vote and accepts the empty success response', async () => {

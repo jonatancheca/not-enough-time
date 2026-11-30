@@ -51,11 +51,18 @@ export function openPersonalDatabase(filename: string) {
         short INTEGER NOT NULL DEFAULT 0, long INTEGER NOT NULL DEFAULT 0, live INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(owner, channel)
       );
+      CREATE TABLE IF NOT EXISTS hidden_video (
+        owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
+        video_id TEXT NOT NULL, PRIMARY KEY(owner, video_id)
+      );
       CREATE TABLE IF NOT EXISTS cache (
         owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
-      );
-      COMMIT;`)
+      );`)
+    if (db.prepare('PRAGMA table_info(channel_rule)').all().some((column) => column.name === 'hideVerticals')) {
+      db.exec('UPDATE channel_rule SET short=1 WHERE hideVerticals=1; ALTER TABLE channel_rule DROP COLUMN hideVerticals')
+    }
+    db.exec('COMMIT')
   } catch (error) {
     db.close()
     throw error
@@ -75,8 +82,17 @@ export function personalSettings(db: DatabaseSync, connection: Connection): Pers
   }]))
   return {
     preferences: { accountId: connection.owner, channelRules },
+    hiddenVideoIds: db.prepare('SELECT video_id FROM hidden_video WHERE owner=?').all(connection.owner).map((row) => String(row.video_id)),
     minutes: connection.minutes,
     progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
+  }
+}
+
+export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string, hidden: boolean) {
+  if (hidden) {
+    db.prepare('INSERT INTO hidden_video(owner,video_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(owner, videoId)
+  } else {
+    db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=?').run(owner, videoId)
   }
 }
 

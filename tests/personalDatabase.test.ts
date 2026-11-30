@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 
 describe('personal SQLite storage', () => {
@@ -27,6 +27,9 @@ describe('personal SQLite storage', () => {
     let db = openPersonalDatabase(filename)
     const progress = { id: 'v', publishedAt: '2026-11-30T10:00:00Z', seconds: 17, finished: false }
     db.prepare('INSERT INTO connection VALUES(1,?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
+    // Simulate an existing installation with separate panel and playback rules.
+    db.exec('ALTER TABLE channel_rule ADD COLUMN hideVerticals INTEGER NOT NULL DEFAULT 0')
+    db.prepare('INSERT INTO channel_rule(owner,channel,hideVerticals) VALUES(?,?,1)').run('channel', 'playback')
     db.prepare('INSERT INTO channel_rule(owner,channel,short) VALUES(?,?,1)').run('channel', 'subscription')
     db.close()
     preparePersonalStorage()
@@ -39,13 +42,23 @@ describe('personal SQLite storage', () => {
       expect(personalSettings(db, c)).toMatchObject({
         minutes: 45, progress, preferences: { channelRules: { subscription: { excludedCategories: { short: true } } } }
       })
+      expect(personalSettings(db, c).preferences.channelRules.playback?.excludedCategories.short).toBe(true)
+      setVideoHidden(db, c.owner, 'video-1', true)
+      setVideoHidden(db, c.owner, 'video-1', true)
+      setVideoHidden(db, c.owner, 'video-2', true)
+      setVideoHidden(db, c.owner, 'video-2', false)
+      db.close()
+      db = openPersonalDatabase(filename)
+      expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       const cache = personalCache(db, c)
       const snapshot: YouTubeCacheSnapshot = { version: 1, accountId: c.owner, subscriptions: [], videos: [],
         channelUpdatedAt: {}, updatedAt: new Date(0).toISOString(), lastCompleteSyncAt: null, failedChannelIds: [] }
       await cache.put(snapshot)
       expect(await cache.get(c.owner)).toEqual(snapshot)
       expect(await cache.purgeExpired()).toBe(1)
+      expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       db.prepare('DELETE FROM connection').run()
+      expect(db.prepare('SELECT * FROM hidden_video').all()).toEqual([])
       await cache.put(snapshot)
       expect(await cache.get(c.owner)).toBeNull()
       expect(db.prepare('SELECT * FROM channel_rule').all()).toEqual([])

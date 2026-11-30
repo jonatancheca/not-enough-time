@@ -1,6 +1,6 @@
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
-import { readConnection, personalSettings } from '../../utils/personalDatabase'
-import { personalDb, personalGoogle, personalSnapshot, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
+import { readConnection, personalSettings, setVideoHidden } from '../../utils/personalDatabase'
+import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
@@ -39,9 +39,17 @@ export default defineEventHandler(async (event) => {
   const invalid = () => createError({ statusCode: 400, statusMessage: 'Invalid settings' })
   if (!body || typeof body !== 'object') throw invalid()
   switch (action) {
+    case 'vertical-reference': {
+      if (!Array.isArray(body.videoIds) || !body.videoIds.every(validId)) throw invalid()
+      return { reference: await personalVerticalReference(c, body.videoIds) }
+    }
     case 'minutes':
       if (!Number.isSafeInteger(body.minutes) || body.minutes < 0 || body.minutes > MAX_DAILY_CAPACITY_MINUTES) throw invalid()
       db.prepare('UPDATE connection SET minutes=? WHERE generation=?').run(body.minutes, c.generation)
+      break
+    case 'hidden-video':
+      if (!validId(body.id) || typeof body.hidden !== 'boolean') throw invalid()
+      setVideoHidden(db, c.owner, body.id, body.hidden)
       break
     case 'rule': {
       const columns = ['excluded', 'short', 'long', 'live']
@@ -54,7 +62,10 @@ export default defineEventHandler(async (event) => {
     case 'progress': {
       if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))
         || !Number.isFinite(body.seconds) || body.seconds < 0 || typeof body.finished !== 'boolean') throw invalid()
-      const progress = { id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished }
+      const ref = body.reference
+      if (ref != null && (!validId(ref.id) || typeof ref.likedAt !== 'string' || !Number.isFinite(Date.parse(ref.likedAt)))) throw invalid()
+      const reference = ref ? { id: ref.id, likedAt: new Date(ref.likedAt).toISOString() } : null
+      const progress = { id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished, reference }
       db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(progress), c.generation)
       break
     }

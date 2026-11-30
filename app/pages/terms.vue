@@ -56,7 +56,7 @@ useSeoMeta({
             </p>
             <p class="mt-3">
               Al conectar tu cuenta, autorizas la consulta de tus suscripciones, vídeos y «Me gusta».
-              Si pulsas «Me gusta en YouTube» en Mis verticales, puedes autorizar a la aplicación a registrar ese voto en tu cuenta.
+              Si pulsas «Me gusta en YouTube» en Mis Shorts, puedes autorizar a la aplicación a registrar ese voto en tu cuenta.
               No intentes eludir límites, restricciones,
               medidas de seguridad o cuotas de Google o YouTube mediante esta aplicación.
             </p>
@@ -67,7 +67,7 @@ useSeoMeta({
               Cálculos de Not Enough Time
             </h2>
             <p class="mt-3">
-              Carga de publicación, ranking, porcentajes, categorías por duración, ritmo diario y
+              Carga de publicación, ranking, porcentajes, categorías por orientación y emisiones en directo, ritmo diario y
               comparación con capacidad son métricas calculadas por Not Enough Time. No son datos,
               recomendaciones ni certificaciones proporcionados o aprobados por YouTube. La
               aplicación estima el tiempo pendiente a partir de tus «Me gusta» y de la fecha de

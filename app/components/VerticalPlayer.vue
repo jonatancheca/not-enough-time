@@ -108,26 +108,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
-    <div class="flex justify-center bg-black">
-      <iframe
-        ref="frame"
-        :src="source"
-        :title="`Reproductor de YouTube · ${video.title}`"
-        class="vertical-frame border-0"
-        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-        referrerpolicy="strict-origin-when-cross-origin"
-        allowfullscreen
-      />
-    </div>
-    <p v-if="error" role="status" class="p-3 text-sm text-amber-900">{{ error }}</p>
+  <div class="flex min-h-0 flex-col bg-black">
+    <iframe
+      ref="frame"
+      :src="source"
+      :title="`Reproductor de YouTube · ${video.title}`"
+      class="min-h-0 w-full flex-1 border-0"
+      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+      referrerpolicy="strict-origin-when-cross-origin"
+      allowfullscreen
+    />
+    <p v-if="error" role="status" class="bg-amber-50 px-3 py-1 text-sm text-amber-900">{{ error }}</p>
   </div>
 </template>
-
-<style scoped>
-.vertical-frame {
-  width: min(100%, max(200px, 33svh));
-  aspect-ratio: 9 / 16;
-  min-height: 200px;
-}
-</style>

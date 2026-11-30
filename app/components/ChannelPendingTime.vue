@@ -10,14 +10,17 @@ function pendingDuration(seconds: number): string {
 </script>
 
 <template>
-  <details class="min-w-0 rounded-md bg-slate-50 px-3 py-2 text-sm lg:col-span-2">
+  <details
+    v-if="estimate.seconds !== null || estimate.categories.some(type => type.ratingsUnavailable)"
+    class="min-w-0 rounded-md bg-slate-50 px-3 py-2 text-sm lg:col-span-2"
+  >
     <summary class="cursor-pointer py-1 font-medium text-slate-800">
       Pendiente estimado en los últimos 30 días ·
       <template v-if="estimate.seconds !== null">
         {{ pendingDuration(estimate.seconds) }}<span v-if="estimate.partial"> (total parcial)</span>
       </template>
       <template v-else>
-        {{ estimate.categories.some(type => type.ratingsUnavailable) ? 'Votos no disponibles' : 'Sin referencia' }}
+        Votos no disponibles
       </template>
     </summary>
     <dl class="mt-2 grid gap-3 border-t border-slate-200 py-3 sm:grid-cols-3">

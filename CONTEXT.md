@@ -9,7 +9,7 @@ Duración total de los vídeos elegibles publicados por los canales suscritos du
 _Evitar_: Backlog, vídeos pendientes, vídeos no vistos
 
 **Último vídeo visto estimado**:
-Publicación más reciente con «Me gusta» dentro de los últimos 30 días para un canal y una categoría incluida. Los vídeos cortos, los largos y las emisiones en directo tienen referencias independientes.
+Publicación más reciente con «Me gusta» dentro de los últimos 30 días para un canal y una categoría incluida. Los Shorts, los vídeos horizontales y los directos tienen referencias independientes.
 _Evitar_: Último vídeo reproducido, último voto
 
 **Tiempo pendiente estimado**:
@@ -33,29 +33,33 @@ Canal suscrito que la persona omite por completo de los cálculos de carga de pu
 _Evitar_: Canal desuscrito, canal bloqueado
 
 **Regla de contenido por canal**:
-Preferencia que excluye categorías de vídeo de un canal suscrito sin excluir necesariamente el canal completo.
+Preferencia que excluye categorías de un canal suscrito de los cálculos. La exclusión de Shorts de un canal se aplica también a su cola de reproducción.
 _Evitar_: Filtro de canal, filtro global
 
-**Vídeo corto**:
-Vídeo que no es una emisión en directo y dura menos de cinco minutos.
-_Evitar_: Short, YouTube Short
+**Short**:
+Publicación cuya imagen es más alta que ancha, sea cual sea su duración. «Shorts» es el nombre de este formato en la aplicación.
+_Evitar_: Corto, vídeo corto
 
 **Short de YouTube**:
 Publicación que YouTube presenta en su formato Shorts. Un enlace compartido desde Shorts permite elegir un ejemplo de este formato para la prueba de reproducción.
 _Evitar_: Vídeo corto
 
-**Vídeo largo**:
-Vídeo que no es una emisión en directo y dura cinco minutos o más.
-_Evitar_: Vídeo normal, vídeo estándar
+**Vídeo horizontal**:
+Publicación cuya imagen es más ancha que alta, sea cual sea su duración. En los filtros aparece como «Vídeos».
+_Evitar_: Largo, vídeo largo
 
 **Emisión en directo**:
-Vídeo que YouTube identifica como emisión próxima, activa o finalizada; nunca se clasifica además como vídeo corto o largo.
+Vídeo que YouTube identifica como emisión próxima, activa o finalizada.
 _Evitar_: Stream, vídeo largo
 
-**Vídeo vertical**:
-Publicación cuya imagen es más alta que ancha. La duración por sí sola no determina la orientación.
-_Evitar_: Short de YouTube, vídeo corto
+**Vídeo ocultado**:
+Publicación que la persona ha decidido apartar de «Vídeos recientes» y de la cola de Shorts. Sigue contando para la carga y el tiempo pendiente y puede recuperarse desde «Ocultados» mientras siga en el periodo consultado.
+_Evitar_: Vídeo visto, canal excluido
 
-**Cola de verticales**:
-Secuencia de vídeos verticales de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Su punto de partida es la primera publicación posterior al vídeo vertical de referencia con «Me gusta» del conjunto de suscripciones.
+**Short de referencia**:
+Vídeo que recibió el «Me gusta» más reciente de la persona entre los Shorts disponibles de sus canales suscritos visibles, publicados en los últimos 30 días. Su fecha de publicación determina desde dónde continúa la cola de Shorts.
+_Evitar_: Último vídeo visto estimado, último Short publicado
+
+**Cola de Shorts**:
+Secuencia de Shorts de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Al abrirla por primera vez con una referencia o al volver con una referencia nueva, empieza por la primera publicación posterior al Short de referencia. Si la referencia sigue siendo la misma, conserva el punto de reproducción. Si algunos canales fallan, la cola continúa con los vídeos disponibles. Cuando esos canales se recuperan, las publicaciones anteriores al punto guardado quedan atrás.
 _Evitar_: Tiempo pendiente estimado por canal

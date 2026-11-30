@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import type { PersonalDashboard, VerticalProgress } from '../../shared/personal'
+import { createChannelContentRule } from '../../app/lib/contentRules'
 
 const basePath = normalizeBasePath(process.env.PLAYWRIGHT_BASE_PATH ?? '/not-enough-time/')
 const viewports = [
@@ -84,7 +86,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
-      settings: { preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
+      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
       snapshot: {
         version: 1, accountId: 'owner', videos: [],
         subscriptions: [{ id: 'channel', title: 'Canal de prueba', avatarUrl: '', url: 'https://www.youtube.com/channel/channel' }],
@@ -225,10 +227,14 @@ test('the Premium trial switches embeds and accepts shared links without OAuth',
   await expect(page.getByRole('heading', { name: /1 de 3/ })).toBeVisible()
 })
 
-test('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
+// These fixtures replace the runtime configuration on every visit, including reloads.
+const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
+
+routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
   const votes: string[] = []
   const ids = ['older', 'reference', 'current', 'later', 'horizontal']
-  const date = (id: string) => new Date(Date.now() - (5 - ids.indexOf(id)) * 86400000).toISOString()
+  const startedAt = Date.now()
+  const date = (id: string) => new Date(startedAt - (5 - ids.indexOf(id)) * 86400000).toISOString()
   await page.route('**/verticales/', async (route) => {
     const response = await route.fetch()
     const body = (await response.text()).replace('googleClientId:""', 'googleClientId:"fixture.apps.googleusercontent.com"')
@@ -252,18 +258,20 @@ test('connected player reads subscriptions, asks to vote on demand and keeps nav
     const endpoint = url.pathname.split('/').at(-1)
     let items: unknown[] = []
     if (endpoint === 'channels') {
-      items = url.searchParams.has('mine') ? [{ id: 'owner' }] : [{ id: 'channel', contentDetails: { relatedPlaylists: { uploads: 'uploads' } } }]
+      items = url.searchParams.has('mine') ? [{ id: 'owner', contentDetails: { relatedPlaylists: { likes: 'likes' } } }] : [{ id: 'channel', contentDetails: { relatedPlaylists: { uploads: 'uploads' } } }]
     } else if (endpoint === 'subscriptions') {
       items = [{ snippet: { resourceId: { channelId: 'channel' }, title: 'Canal', thumbnails: { default: { url: 'https://example.org/avatar' } } } }]
     } else if (endpoint === 'playlistItems') {
-      items = ids.map((id) => ({ contentDetails: { videoId: id, videoPublishedAt: date(id) } }))
+      items = url.searchParams.get('playlistId') === 'likes'
+        ? ['reference', ...votes].map((id) => ({ snippet: { resourceId: { videoId: id }, publishedAt: date(id) } }))
+        : ids.map((id) => ({ contentDetails: { videoId: id, videoPublishedAt: date(id) } }))
     } else if (endpoint === 'videos') {
       items = ids.map((id) => ({
         id, snippet: { channelId: 'channel', title: id, publishedAt: date(id), thumbnails: { default: { url: 'https://example.org/video' } } },
         contentDetails: { duration: 'PT8M' }, player: { embedWidth: id === 'horizontal' ? '1280' : '405', embedHeight: '720' }
       }))
     } else if (endpoint === 'getRating') {
-      items = ids.map((id) => ({ videoId: id, rating: ['reference', 'horizontal'].includes(id) ? 'like' : 'none' }))
+      items = ids.map((id) => ({ videoId: id, rating: ['reference', 'horizontal', ...votes].includes(id) ? 'like' : 'none' }))
     } else if (endpoint === 'rate') {
       expect(request.method()).toBe('POST')
       expect(request.headers().authorization).toBe('Bearer vote-fixture')
@@ -283,17 +291,209 @@ test('connected player reads subscriptions, asks to vote on demand and keeps nav
   expect(votes).toEqual([])
   await like.click()
   await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await expect(page.locator('#playing-title')).toHaveText('current')
   await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(page.locator('#playing-title')).toHaveText('later')
+  await page.getByRole('button', { name: 'No ver Shorts de este canal' }).click()
+  await expect(page.getByText('No quedan Shorts pendientes de los canales que has elegido ver.')).toBeVisible()
+  await page.getByText('Canales ocultos (1)').click()
+  await page.getByRole('button', { name: 'Volver a ver Shorts de Canal' }).click()
   await expect(page.locator('#playing-title')).toHaveText('later')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
   expect(votes).toEqual(['current'])
+  await page.goto('./verticales/')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Conectar cuenta' }).click()
+  await expect(page.locator('#playing-title')).toHaveText('later')
+})
+
+routedPlayerTest('personal queue replaces legacy progress with the latest eligible vote and resumes only while that vote matches', async ({ page }) => {
+  const now = Date.now()
+  const published = (hours: number) => new Date(now - hours * 3600000).toISOString()
+  const video = (id: string, hours: number, channelId = 'sub') => ({
+    id, title: id, channelId, publishedAt: published(hours), isVertical: true, liveStatus: 'none' as const,
+    durationIso: 'PT1M', durationSeconds: 60, url: 'https://youtu.be/' + id, thumbnailUrl: ''
+  })
+  const anchor = video('e2sUEzgvOxs', 48)
+  const expected = video('lifvcMFafUs', 47)
+  const saved = video('F2F0bWrZa2I', 30)
+  const videos = [anchor, expected, saved, video('hidden', 20, 'hidden'), video('unsubscribed', 15, 'other'), video('expired', 750)]
+  let reference = { id: anchor.id, likedAt: published(1) }
+  let likesAvailable = true
+  let progress: VerticalProgress = { id: saved.id, publishedAt: saved.publishedAt, seconds: 2, finished: false }
+  // Hydrate an identical public page before entering the simulated personal deployment.
+  async function visitVerticals() {
+    await page.goto('./terms/')
+    await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
+    await page.getByRole('link', { name: 'Ver mis Shorts' }).click()
+  }
+  await page.route('**/terms/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+  })
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'test' }
+  }))
+  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
+    json: {
+      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), excludedCategories: { short: true, long: false, live: false } } } }, minutes: 0, progress },
+      snapshot: {
+        version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
+        videos, failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
+      },
+      status: 'current', error: null
+    } satisfies PersonalDashboard
+  }))
+  await page.route('**/api/personal/vertical-reference', (route) => {
+    expect(route.request().postDataJSON().videoIds).toEqual([anchor.id, expected.id, saved.id])
+    return likesAvailable ? route.fulfill({ json: { reference } }) : route.fulfill({ status: 503 })
+  })
+  await page.route('**/api/personal/progress', (route) => {
+    progress = route.request().postDataJSON()
+    return route.fulfill({ status: 204 })
+  })
+  await visitVerticals()
+  await expect(page.locator('#playing-title')).toHaveText(expected.id)
+  await expect.poll(() => progress.reference).toEqual(reference)
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect.poll(() => progress.id).toBe(saved.id)
+  progress.seconds = 17
+  await visitVerticals()
+  await expect(page.locator('#playing-title')).toHaveText(saved.id)
+  await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)
+  likesAvailable = false
+  await visitVerticals()
+  await expect(page.getByText(/Se conserva tu posición guardada/)).toBeVisible()
+  await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)
+  likesAvailable = true
+  reference = { id: anchor.id, likedAt: published(0) }
+  await visitVerticals()
+  await expect(page.locator('#playing-title')).toHaveText(expected.id)
+})
+
+test('partial vertical queue plays available videos and keeps its place when channels recover', async ({ page }) => {
+  const failed = ['alpha', 'beta', 'gamma']
+  const now = new Date()
+  function video(id: string, daysAgo: number, channelId = 'available') {
+    return {
+      id, channelId, title: id, publishedAt: new Date(now.getTime() - daysAgo * 86400000).toISOString(),
+      durationIso: 'PT1M', durationSeconds: 60, liveStatus: 'none', isVertical: true, likedByMe: false,
+      thumbnailUrl: '', url: `https://www.youtube.com/watch?v=${id}`
+    }
+  }
+  const first = video('Primero', 6)
+  const cached = video('En caché', 4, 'alpha')
+  const cachedLater = video('Otro del mismo canal', 3, 'alpha')
+  const older = video('Recuperado anterior', 8, 'beta')
+  const newer = video('Recuperado posterior', 2, 'gamma')
+  const subscriptions = ['available', ...failed].map((id) => ({ id, title: id, avatarUrl: '', url: '' }))
+  let refreshes = 0
+  const channelRules: Record<string, ReturnType<typeof createChannelContentRule>> = {}
+  let progress: VerticalProgress | null = null
+  await page.route('**/terms/', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('personalServer:false', 'personalServer:true')
+    await route.fulfill({ response, body })
+  })
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'test' }
+  }))
+  await page.route('**/api/personal/progress', (route) => {
+    progress = route.request().postDataJSON()
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/personal/vertical-reference', (route) => route.fulfill({ json: { reference: null } }))
+  await page.route('**/api/personal/rule', (route) => {
+    const { channel, field, value } = route.request().postDataJSON()
+    expect(field).toBe('short')
+    expect(route.request().headers()['x-net-generation']).toBe('test')
+    channelRules[channel] = { ...createChannelContentRule(), excludedCategories: { short: value, long: false, live: false } }
+    return route.fulfill({ status: 204 })
+  })
+  await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => {
+    if (route.request().method() === 'POST') refreshes++
+    const partial = refreshes < 2
+    const legacy = { ...older, isVertical: undefined, likedByMe: undefined }
+    const videos = refreshes === 0 ? [] : partial ? [first, cached, cachedLater, legacy] : [first, cached, cachedLater, older, newer]
+    return route.fulfill({
+      json: {
+        settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules }, minutes: 30, progress },
+        snapshot: {
+          version: 1, accountId: 'owner', subscriptions, videos, failedChannelIds: partial ? failed : [],
+          channelUpdatedAt: {}, lastCompleteSyncAt: null, updatedAt: now.toISOString()
+        },
+        status: partial ? 'partial' : 'current',
+        error: refreshes === 1 ? { kind: 'partial_channel', message: 'No se pudieron actualizar 3 canales.', recoverable: true } : null
+      }
+    })
+  })
+
+  await page.goto('./terms/', { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
+  await page.getByRole('link', { name: 'Ver mis Shorts' }).click()
+  const warning = page.getByRole('status').filter({ hasText: 'No se pudieron actualizar 3 canales.' })
+  const refresh = page.getByRole('button', { name: 'Actualizar', exact: true })
+  const next = page.getByRole('button', { name: 'Siguiente' })
+  const title = page.locator('#playing-title')
+  await expect(warning).toBeVisible()
+  await expect(page.getByText('No quedan Shorts pendientes entre los vídeos disponibles.')).toBeVisible()
+  await refresh.click()
+  await expect(title).toHaveText(first.title)
+  await expect(warning).toBeVisible()
+  const hide = page.getByRole('button', { name: 'No ver Shorts de este canal' })
+  for (const viewport of [{ width: 320, height: 700 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const player = page.locator('iframe[title^="Reproductor"]')
+    await expect(player).toBeInViewport({ ratio: 1 })
+    const frame = (await player.boundingBox())!
+    expect(frame.y).toBe(0)
+    expect(frame.width).toBe(viewport.width)
+    expect(frame.height).toBeGreaterThan(viewport.height * 0.7)
+    for (const name of ['Anterior', 'Me gusta en YouTube', 'Siguiente']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+    }
+    for (const secondary of [title, hide, warning, refresh, page.getByText('3 pendientes', { exact: true })]) {
+      expect((await secondary.boundingBox())!.y).toBeGreaterThanOrEqual(viewport.height)
+    }
+  }
+  await expect(page.getByRole('alert').filter({ hasText: '3 canales' })).toHaveCount(0)
+  await next.click()
+  await expect(title).toHaveText(cached.title)
+  await refresh.click()
+  await expect(warning).toHaveCount(0)
+  await expect(title).toHaveText(cached.title)
+  await next.click()
+  await expect(title).toHaveText(cachedLater.title)
+  const previous = page.getByRole('button', { name: 'Anterior' })
+  await previous.click()
+  await expect(title).toHaveText(cached.title)
+  await hide.click()
+  await expect(title).toHaveText(newer.title)
+  await expect(next).toBeInViewport({ ratio: 1 })
+  expect(refreshes).toBe(2)
+  await refresh.click()
+  await previous.click()
+  await expect(title).toHaveText(first.title)
+  await next.click()
+  await expect(title).toHaveText(newer.title)
+  await page.getByText('Canales ocultos (1)').click()
+  await page.getByRole('button', { name: 'Volver a ver Shorts de alpha' }).click()
+  await expect(page.getByText('Canales ocultos (1)')).toHaveCount(0)
+  expect(channelRules.alpha?.excludedCategories.short).toBe(false)
+  await next.click()
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
 })
 
 test('installed app opens the vertical queue inside the Pages scope', async ({ page, request }) => {
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
   await page.goto('./verticales/')
-  await expect(page.getByRole('heading', { name: 'Mis verticales' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Mis Shorts' })).toBeVisible()
   const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href')
   expect(manifestPath).toBe(`${basePath}manifest.webmanifest`)
   const response = await request.get(manifestPath!)

@@ -172,7 +172,7 @@ function parseStoredContentPreferences(
       {
         excluded: rule.excluded,
         excludedCategories: {
-          short: rule.excludedCategories.short,
+          short: rule.excludedCategories.short || rule.hideVerticals === true,
           long: rule.excludedCategories.long,
           live: rule.excludedCategories.live
         }
@@ -201,12 +201,13 @@ function cloneChannelRules(
   )
 }
 
-function isChannelContentRule(value: unknown): value is ChannelContentRule {
+function isChannelContentRule(value: unknown): value is ChannelContentRule & { hideVerticals?: boolean } {
   if (!isRecord(value) || typeof value.excluded !== 'boolean' || !isRecord(value.excludedCategories)) {
     return false
   }
 
   return (
+    (value.hideVerticals === undefined || typeof value.hideVerticals === 'boolean') &&
     typeof value.excludedCategories.short === 'boolean' &&
     typeof value.excludedCategories.long === 'boolean' &&
     typeof value.excludedCategories.live === 'boolean'

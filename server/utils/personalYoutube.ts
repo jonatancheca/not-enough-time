@@ -117,6 +117,14 @@ async function accessToken(c: Connection): Promise<string> {
   return promise
 }
 
+export async function personalVerticalReference(c: Connection, videoIds: string[]) {
+  const token = await accessToken(c)
+  const client = createYouTubeApiClient({ getAccessToken: () => token })
+  const reference = await client.getVerticalReference(videoIds)
+  if (readConnection(personalDb())?.generation !== c.generation) throw createError({ statusCode: 409 })
+  return reference
+}
+
 let sync: { generation: string, manager: YouTubeSyncManager } | undefined
 export async function personalSnapshot(c: Connection, force: boolean) {
   if (sync?.generation !== c.generation) {

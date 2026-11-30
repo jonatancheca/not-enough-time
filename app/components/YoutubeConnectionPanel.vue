@@ -64,7 +64,7 @@ const acceptedTerms = ref(false)
           para calcular cuánto tiempo tienes pendiente por canal.
         </p>
         <ul class="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
-          <li class="rounded-md bg-slate-50 p-3">Si pulsas «Me gusta en YouTube» en Mis verticales, la app pide permiso para registrar tu voto en YouTube.</li>
+          <li class="rounded-md bg-slate-50 p-3">Si pulsas «Me gusta en YouTube» en Mis Shorts, la app pide permiso para registrar tu voto en YouTube.</li>
           <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda el token de renovación cifrado en SQLite para mantener la conexión al cerrar la web.' : 'En la edición estática, el token de lectura caduca o se descarta al cerrar o recargar la pestaña.' }}</li>
           <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda tus reglas por canal, minutos diarios y progreso.' : 'Tus reglas por canal, minutos diarios y progreso se guardan en este navegador.' }}</li>
         </ul>

@@ -87,7 +87,23 @@ describe('watchload calculations', () => {
     expect(summary.channelBreakdown[1].weekSeconds).toBe(5400)
   })
 
-  it('filters channels and exact duration categories before every calculation and listing', () => {
+  it('orders all channels by displayed monthly percentage and then by Spanish name, including zero percent', () => {
+    const subscriptions = ['Zeta', 'Ñandú', 'Álamo', 'Nube', 'Cine'].map((title) => ({
+      ...channels[0]!, id: title, title
+    }))
+    const result = buildWatchloadSummary(subscriptions, [
+      video('main', 'Cine', isoHoursAgo(2), 832),
+      video('second', 'Ñandú', isoHoursAgo(2), 84),
+      video('third', 'Nube', isoHoursAgo(2), 83),
+      video('small', 'Zeta', isoHoursAgo(2), 1)
+    ], now)
+    expect(result.channelRanking.map((row) => [row.monthPercent, row.channel.title])).toEqual([
+      [83, 'Cine'], [8, 'Nube'], [8, 'Ñandú'], [0, 'Álamo'], [0, 'Zeta']
+    ])
+    expect(result.channelBreakdown).toHaveLength(4)
+  })
+
+  it('filters channels and orientation categories before every calculation and listing', () => {
     const basePreferences = setContentCategoryExcluded(
       createContentPreferences('account-a'),
       'alpha',
@@ -96,7 +112,7 @@ describe('watchload calculations', () => {
     )
     const preferences = setChannelExcluded(basePreferences, 'beta', true)
     const result = buildEligibleWatchload(channels, [
-      video('short-299', 'alpha', isoHoursAgo(1), 299),
+      video('short-299', 'alpha', isoHoursAgo(1), 299, 'none', 'vertical'),
       video('long-300', 'alpha', isoHoursAgo(1), 300),
       video('live-300', 'alpha', isoHoursAgo(1), 300, 'completed'),
       video('excluded-channel', 'beta', isoHoursAgo(1), 900)
@@ -113,15 +129,15 @@ describe('watchload calculations', () => {
   it('uses publication time independently by channel and category within 30 days', () => {
     const preferences = setContentCategoryExcluded(createContentPreferences('owner'), 'beta', 'long', true)
     const uploads = [
-      { ...video('older-like', 'alpha', isoDaysAgo(20), 60), likedByMe: true },
+      { ...video('older-like', 'alpha', isoDaysAgo(20), 60, 'none', 'vertical'), likedByMe: true },
       { ...video('long-new', 'alpha', isoDaysAgo(2), 600), likedByMe: false },
-      { ...video('short-ref', 'alpha', isoDaysAgo(3), 90), likedByMe: true },
-      { ...video('same-time', 'alpha', isoDaysAgo(3), 10), likedByMe: false },
-      { ...video('short-new', 'alpha', isoDaysAgo(1), 20), likedByMe: false },
+      { ...video('short-ref', 'alpha', isoDaysAgo(3), 90, 'none', 'vertical'), likedByMe: true },
+      { ...video('same-time', 'alpha', isoDaysAgo(3), 10, 'none', 'vertical'), likedByMe: false },
+      { ...video('short-new', 'alpha', isoDaysAgo(1), 20, 'none', 'vertical'), likedByMe: false },
       { ...video('boundary', 'alpha', isoDaysAgo(30), 300), likedByMe: true },
       { ...video('live-old', 'alpha', isoDaysAgo(31), 1800, 'completed'), likedByMe: true },
       { ...video('live-without-like', 'alpha', isoDaysAgo(5), 500, 'completed'), likedByMe: false },
-      { ...video('beta-ref', 'beta', isoDaysAgo(1), 100), likedByMe: true },
+      { ...video('beta-ref', 'beta', isoDaysAgo(1), 100, 'none', 'vertical'), likedByMe: true },
       { ...video('beta-live', 'beta', isoDaysAgo(2), 60, 'completed'), likedByMe: true },
       { ...video('excluded', 'beta', isoDaysAgo(3), 450), likedByMe: true }
     ]
@@ -148,8 +164,8 @@ describe('watchload calculations', () => {
   it('keeps missing references and unread votes distinct from a known zero', () => {
     const preferences = setChannelExcluded(createContentPreferences('owner'), 'beta', true)
     const uploads = [
-      { ...video('ref', 'alpha', isoDaysAgo(2), 30), likedByMe: true },
-      video('unknown-vote', 'alpha', isoDaysAgo(1), 60)
+      { ...video('ref', 'alpha', isoDaysAgo(2), 30, 'none', 'vertical'), likedByMe: true },
+      video('unknown-vote', 'alpha', isoDaysAgo(1), 60, 'none', 'vertical')
     ]
     const estimates = buildPendingEstimates(channels, uploads, preferences, now)
     expect(estimates.has('beta')).toBe(false)
@@ -185,7 +201,8 @@ function video(
   channelId: string,
   publishedAt: string,
   durationSeconds: number,
-  liveStatus: PublishedVideo['liveStatus'] = 'none'
+  liveStatus: PublishedVideo['liveStatus'] = 'none',
+  orientation: PublishedVideo['orientation'] = 'horizontal'
 ): PublishedVideo {
   return {
     id,
@@ -194,6 +211,7 @@ function video(
     publishedAt,
     durationIso: 'PT1M',
     durationSeconds,
+    orientation,
     thumbnailUrl: 'https://example.com/thumb.jpg',
     url: `https://example.com/${id}`,
     liveStatus

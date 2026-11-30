@@ -1,5 +1,6 @@
+import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences'
 import { parseYouTubeDurationToSeconds } from './watchload'
-import type { PublishedVideo, SubscribedChannel, YouTubeClient } from './youtubeTypes'
+import type { PublishedVideo, SubscribedChannel, VerticalLike, YouTubeClient } from './youtubeTypes'
 
 interface MockVideoSeed {
   id: string
@@ -212,7 +213,22 @@ const videoSeeds: MockVideoSeed[] = [
   }
 ]
 
-export function createMockYouTubeClient(now = new Date()): YouTubeClient {
+const mockLikesKey = APP_STORAGE_PREFIX + 'mock-vertical-likes'
+
+function mockVerticalLikes(): VerticalLike[] {
+  const stored = getBrowserLocalStorage()?.getItem(mockLikesKey)
+  return stored ? JSON.parse(stored) : [{ id: 'science-solar', likedAt: '2000-01-01T00:00:00.000Z' }]
+}
+
+export function markMockVideoLiked(id: string) {
+  const votes = mockVerticalLikes().filter((vote) => vote.id !== id)
+  votes.unshift({ id, likedAt: new Date().toISOString() })
+  getBrowserLocalStorage()?.setItem(mockLikesKey, JSON.stringify(votes))
+}
+
+export function createMockYouTubeClient(now = new Date()): YouTubeClient & {
+  getVerticalReference(videoIds: string[]): Promise<VerticalLike | null>
+} {
   const videos = buildVideos(now)
 
   return {
@@ -234,8 +250,12 @@ export function createMockYouTubeClient(now = new Date()): YouTubeClient {
       )
     },
     async getVideoLikes(videoIds) {
-      const likedIds = new Set(['dev-testing', 'history-archive', 'science-solar'])
+      const likedIds = new Set(['dev-testing', 'history-archive', ...mockVerticalLikes().map((vote) => vote.id)])
       return new Map(videoIds.map((id) => [id, likedIds.has(id)]))
+    },
+    async getVerticalReference(videoIds) {
+      const eligible = new Set(videoIds)
+      return mockVerticalLikes().find((vote) => eligible.has(vote.id)) ?? null
     },
     async listVideoDetails(videoIds) {
       const idSet = new Set(videoIds)
@@ -253,7 +273,7 @@ function buildVideos(now: Date): PublishedVideo[] {
     publishedAt: toRelativeIso(now, seed.daysAgo, seed.hoursAgo),
     durationIso: seed.durationIso,
     durationSeconds: parseYouTubeDurationToSeconds(seed.durationIso),
-    isVertical: ['science-solar', 'games-prototype', 'kitchen-rice', 'science-ocean-thermal'].includes(seed.id),
+    orientation: ['science-solar', 'games-prototype', 'kitchen-rice', 'science-ocean-thermal'].includes(seed.id) ? 'vertical' : 'horizontal',
     thumbnailUrl: seed.thumbnailUrl,
     url: `https://www.youtube.com/watch?v=${seed.id}`,
     liveStatus: 'none'

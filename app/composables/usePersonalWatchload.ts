@@ -1,6 +1,7 @@
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, setChannelExcluded, setContentCategoryExcluded, type VideoContentCategory } from '~/lib/contentRules'
 import { watchloadData } from '~/lib/watchloadData'
+import type { VerticalLike } from '~/lib/youtubeTypes'
 import type { VerticalProgress } from '~/lib/verticalQueue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
 import type { PersonalDashboard, PersonalSession } from '../../shared/personal'
@@ -75,7 +76,7 @@ export function usePersonalWatchload() {
     }
   }
 
-  function save(action: 'minutes' | 'progress' | 'rule' | 'liked', body: Record<string, unknown>) {
+  function save(action: 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
     const requestHeaders = headers()
     const saved = saveQueue.then(() => $fetch('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
@@ -86,14 +87,16 @@ export function usePersonalWatchload() {
     return saved
   }
 
-  function updateRule(channel: string, field: 'excluded' | VideoContentCategory, value: boolean) {
+  async function updateRule(channel: string, field: 'excluded' | VideoContentCategory, value: boolean) {
+    const generation = session.value.generation
+    await save('rule', { channel, field, value })
     const profile = settings.value
-    if (!profile) return
+    if (!profile || disposed || session.value.generation !== generation) return
     profile.preferences = field === 'excluded'
       ? setChannelExcluded(profile.preferences, channel, value)
       : setContentCategoryExcluded(profile.preferences, channel, field, value)
-    void save('rule', { channel, field, value }).catch(() => {})
   }
+
   onMounted(() => {
     const issue = new URLSearchParams(window.location.search).get('youtube')
     if (issue) authError.value = issue === 'account' ? 'Selecciona la misma cuenta de YouTube.' : 'Google no concedió el acceso.'
@@ -119,7 +122,21 @@ export function usePersonalWatchload() {
       if (settings.value) settings.value.minutes = minutes
       void save('minutes', { minutes }).catch(() => {})
     },
+    getVerticalReference: (videoIds: string[], signal: AbortSignal) =>
+      $fetch<{ reference: VerticalLike | null }>('/api/personal/vertical-reference', {
+        method: 'POST', headers: headers(), body: { videoIds }, signal, retry: 0
+      }).then((result) => result.reference),
     saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
+    hiddenVideoIds: computed(() => new Set(settings.value?.hiddenVideoIds ?? [])),
+    async setVideoHidden(id: string, hidden: boolean) {
+      const generation = session.value.generation
+      await save('hidden-video', { id, hidden })
+      if (disposed || !settings.value || session.value.generation !== generation) return
+      const ids = new Set(settings.value.hiddenVideoIds)
+      if (hidden) ids.add(id)
+      else ids.delete(id)
+      settings.value.hiddenVideoIds = [...ids]
+    },
     updateChannelExcluded: (id: string, value: boolean) => updateRule(id, 'excluded', value),
     updateCategoryExcluded: (id: string, category: VideoContentCategory, value: boolean) => updateRule(id, category, value)
   }

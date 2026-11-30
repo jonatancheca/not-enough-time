@@ -5,7 +5,8 @@ import type {
   YouTubeClient,
   YouTubeLiveStatus,
   YouTubeRequestOptions,
-  YouTubeUploadReference
+  YouTubeUploadReference,
+  VerticalLike
 } from './youtubeTypes'
 
 const YOUTUBE_API_BASE_URL = 'https://www.googleapis.com/youtube/v3'
@@ -58,6 +59,7 @@ interface UploadPlaylist {
 
 export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient & {
   likeVideo(videoId: string, options?: YouTubeRequestOptions): Promise<void>
+  getVerticalReference(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike | null>
 } {
   const fetcher = options.fetcher ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
@@ -297,6 +299,50 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     return likes
   }
 
+  async function getVerticalReference(videoIds: string[], requestOptions?: YouTubeRequestOptions): Promise<VerticalLike | null> {
+    const candidates = new Set(uniqueNonEmpty(videoIds))
+    if (!candidates.size) return null
+
+    // A fresh rating lookup lets us stop paging as soon as all eligible likes are accounted for.
+    // Missing ratings remain candidates. Only the playlist provides the time of the vote.
+    try {
+      const ratings = await getVideoLikes([...candidates], requestOptions)
+      for (const [id, liked] of ratings) if (!liked) candidates.delete(id)
+    } catch (error) {
+      if (!(error instanceof YouTubeApiError) || error.kind !== 'request' || error.status === 403) throw error
+    }
+    if (!candidates.size) return null
+
+    const account = await request('channels', {
+      part: 'contentDetails', mine: 'true', fields: 'items(contentDetails/relatedPlaylists/likes)'
+    }, requestOptions)
+    const channel = account.items[0]
+    const details = isRecord(channel) && channel.contentDetails
+    const playlists = isRecord(details) && details.relatedPlaylists
+    const playlistId = isRecord(playlists) && stringValue(playlists.likes)
+    if (!playlistId) throw new YouTubeApiError('No se pudo identificar la lista de «Me gusta».', { kind: 'invalid_response' })
+
+    let latest: VerticalLike | null = null
+    let pageToken: string | undefined
+    do {
+      const page = await request('playlistItems', {
+        part: 'snippet', playlistId, maxResults: String(MAX_BATCH_SIZE),
+        fields: 'nextPageToken,items(snippet(publishedAt,resourceId/videoId))',
+        ...(pageToken ? { pageToken } : {})
+      }, requestOptions)
+      for (const item of page.items) {
+        if (!isRecord(item) || !isRecord(item.snippet) || !isRecord(item.snippet.resourceId)) continue
+        const id = stringValue(item.snippet.resourceId.videoId)
+        if (!id || !candidates.delete(id)) continue
+        const likedAt = normalizeIsoDate(item.snippet.publishedAt)
+        if (!likedAt) throw new YouTubeApiError('Falta la fecha de un «Me gusta».', { kind: 'invalid_response' })
+        if (!latest || likedAt > latest.likedAt) latest = { id, likedAt }
+      }
+      pageToken = page.nextPageToken
+    } while (pageToken && candidates.size)
+    return latest
+  }
+
   async function listVideoDetails(
     videoIds: string[],
     requestOptions?: YouTubeRequestOptions
@@ -341,6 +387,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     listMySubscriptions,
     listRecentUploads,
     getVideoLikes,
+    getVerticalReference,
     listVideoDetails
   }
 }
@@ -439,6 +486,10 @@ function normalizeVideo(value: unknown): PublishedVideo | null {
   const player = isRecord(value.player) ? value.player : undefined
   const height = Number(player?.embedHeight)
   const width = Number(player?.embedWidth)
+  let orientation: PublishedVideo['orientation'] = 'unknown'
+  if (Number.isFinite(height) && height > 0 && Number.isFinite(width) && width > 0) {
+    orientation = height === width ? 'square' : height > width ? 'vertical' : 'horizontal'
+  }
   const liveStreamingDetails = isRecord(value.liveStreamingDetails)
     ? value.liveStreamingDetails
     : undefined
@@ -457,7 +508,7 @@ function normalizeVideo(value: unknown): PublishedVideo | null {
     publishedAt,
     durationIso,
     durationSeconds,
-    isVertical: Number.isFinite(height) && width > 0 && height > width,
+    orientation,
     thumbnailUrl: imageUrl,
     url: `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`,
     liveStatus,
@@ -475,11 +526,13 @@ function normalizeLiveStatus(
     return snippetStatus
   }
 
-  if (normalizeIsoDate(details?.actualStartTime) || normalizeIsoDate(details?.actualEndTime)) {
+  if (normalizeIsoDate(details?.actualEndTime)) {
     return 'completed'
   }
 
-  return 'none'
+  if (normalizeIsoDate(details?.actualStartTime)) return 'live'
+  if (normalizeIsoDate(details?.scheduledStartTime)) return 'upcoming'
+  return details ? 'broadcast' : 'none'
 }
 
 function thumbnailUrl(value: unknown): string | undefined {

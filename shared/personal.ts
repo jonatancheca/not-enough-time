@@ -1,3 +1,4 @@
+import type { VerticalLike } from '../app/lib/youtubeTypes'
 import type { AccountContentPreferences } from '../app/lib/contentRules'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 import type { YouTubeSyncErrorKind, YouTubeSyncStatus } from '../app/lib/youtubeSync'
@@ -7,6 +8,7 @@ export interface VerticalProgress {
   publishedAt: string
   seconds: number
   finished: boolean
+  reference?: VerticalLike | null
 }
 
 export interface PersonalSession {
@@ -16,6 +18,7 @@ export interface PersonalSession {
 }
 
 export interface PersonalSettings {
+  hiddenVideoIds: string[]
   preferences: AccountContentPreferences
   minutes: number
   progress: VerticalProgress | null

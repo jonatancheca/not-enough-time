@@ -54,7 +54,7 @@ useSeoMeta({
               Métricas propias
             </h2>
             <p class="mt-3">
-              Carga de publicación, ranking, porcentajes por canal, categorías por duración,
+              Carga de publicación, ranking, porcentajes por canal, categorías por orientación y emisiones en directo,
               ritmo diario, comparación con capacidad y tiempo pendiente estimado son cálculos de Not Enough Time. YouTube
               no proporciona, aprueba ni certifica esas métricas. La aplicación no se abrirá al
               público mientras su revisión de políticas siga pendiente.
@@ -76,7 +76,7 @@ useSeoMeta({
               También se consulta la orientación de los vídeos cuando está disponible. El reproductor oficial usa la sesión de YouTube del navegador.
             </p>
             <p class="mt-3">
-              Al pulsar «Me gusta en YouTube» en Mis verticales, la aplicación solicita el permiso adicional
+              Al pulsar «Me gusta en YouTube» en Mis Shorts, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> y lo usa para registrar tu voto en YouTube.
               El token de voto es temporal y se conserva en la memoria de la pestaña. Pasar al siguiente vídeo o terminar de verlo actualiza tu posición en la cola.
             </p>
@@ -110,7 +110,7 @@ useSeoMeta({
                 </thead>
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Reglas por canal, capacidad diaria y posición en la cola de verticales por cuenta</td>
+                    <td class="px-3 py-3">Reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</td>
                     <td class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>

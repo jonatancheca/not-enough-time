@@ -15,7 +15,7 @@ describe('channel rule controls', () => {
     })
 
     await wrapper.get('[aria-label="Excluir canal Canal de prueba"]').setValue(true)
-    await wrapper.get('[aria-label="Excluir vídeos cortos de Canal de prueba"]').setValue(true)
+    await wrapper.get('[aria-label="Excluir shorts de Canal de prueba"]').setValue(true)
 
     expect(wrapper.emitted('channelExcluded')).toEqual([[true]])
     expect(wrapper.emitted('categoryExcluded')).toEqual([[
@@ -34,7 +34,7 @@ describe('channel rule controls', () => {
       }
     })
 
-    for (const category of ['vídeos cortos', 'vídeos largos', 'emisiones en directo']) {
+    for (const category of ['shorts', 'vídeos', 'emisiones en directo']) {
       expect(wrapper.get(`[aria-label="Excluir ${category} de Canal de prueba"]`).attributes('disabled')).toBeDefined()
     }
   })

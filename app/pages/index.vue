@@ -8,12 +8,12 @@ import {
   ListVideo,
   PlayCircle,
   RefreshCw,
-  Settings2,
+  ChevronDown,
   TrendingUp,
   Trophy,
   TvMinimalPlay
 } from '@lucide/vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import type { StateNoticeContent } from '~/components/StateNotice.vue'
 import { selectWatchloadViewState } from '~/lib/watchloadView'
 import { formatDuration, formatHours, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
@@ -23,6 +23,8 @@ import {
   normalizeDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
+import { videoOrientation } from '~/lib/contentRules'
+import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from '~/lib/contentPreferences'
 import type { PublishedVideo, SubscribedChannel } from '~/lib/youtubeTypes'
 
 const {
@@ -41,6 +43,8 @@ const {
   refresh,
   refreshing,
   syncState,
+  hiddenVideoIds,
+  setVideoHidden,
   updateCategoryExcluded,
   updateChannelExcluded
 } = useYoutubeWatchload()
@@ -53,6 +57,22 @@ const {
 
 const hasHydrated = ref(false)
 const selectedWindow = ref<'day' | 'week' | 'month'>('month')
+const formatOptions = [
+  { key: 'all', label: 'Todos' },
+  { key: 'vertical', label: 'Shorts' },
+  { key: 'horizontal', label: 'Vídeos' },
+  { key: 'hidden', label: 'Ocultados' }
+] as const
+const selectedFormat = ref<typeof formatOptions[number]['key']>('horizontal')
+const rankingOpen = ref(true)
+const rankingStorageKey = APP_STORAGE_PREFIX + 'ranking-open'
+const savingVideos = ref(new Set<string>())
+const savingRules = ref(new Set<string>())
+const ruleRevision = ref(0)
+const actionError = ref('')
+const undoVideos = ref(new Map<string, string>())
+const undoTimers = new Map<string, ReturnType<typeof setTimeout>>()
+let upgradedAccount: string | undefined
 const capacityMinutes = ref(0)
 const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
@@ -137,13 +157,18 @@ const visibleVideos = computed(() => {
     return []
   }
 
-  return data.value.videos.filter((video) =>
-    isWithinWindow(video.publishedAt, new Date(), WATCHLOAD_WINDOWS[selectedWindow.value])
+  const hidden = selectedFormat.value === 'hidden'
+  const source = hidden ? (syncState.value?.snapshot?.videos ?? []) : data.value.videos
+  const now = new Date()
+  const rows = source.filter((video) =>
+    isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS[selectedWindow.value])
+    && hiddenVideoIds.value.has(video.id) === hidden
+    && (hidden || selectedFormat.value === 'all' || videoOrientation(video) === selectedFormat.value)
   )
+  return hidden ? rows.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)) : rows
 })
 const videos = useListPagination(() => visibleVideos.value, (video) => `video-${video.id}`)
-const ranking = useListPagination(() => data.value?.summary.channelBreakdown ?? [], (entry) => `ranking-${entry.channel.id}`)
-const channels = useListPagination(() => data.value?.subscriptions ?? [], (channel) => `channel-${channel.id}`)
+const ranking = useListPagination(() => data.value?.summary.channelRanking ?? [], (entry) => `ranking-${entry.channel.id}`)
 const videoListStatus = computed(() => visibleVideos.value.length === 0
   ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
   : `Mostrando ${videos.offset + 1}–${videos.offset + videos.items.length} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
@@ -267,13 +292,6 @@ function formatPublishedAt(dateIso: string): string {
 }
 
 function formatPercent(value: number): string {
-  return new Intl.NumberFormat('es-ES', {
-    maximumFractionDigits: 0,
-    style: 'percent'
-  }).format(value)
-}
-
-function formatCoveragePercent(value: number): string {
   return `${new Intl.NumberFormat('es-ES', {
     maximumFractionDigits: 0
   }).format(value)} %`
@@ -321,7 +339,7 @@ async function handleDisconnect() {
 }
 
 async function handleClearAllData() {
-  if (!window.confirm('Se borrarán tus reglas, minutos diarios, progreso y caché. También se desconectará YouTube.')) {
+  if (!window.confirm('Se borrarán tus reglas, vídeos ocultados, minutos diarios, progreso y caché. También se desconectará YouTube.')) {
     return
   }
 
@@ -342,13 +360,19 @@ function blockingErrorMessage(kind?: string): string {
 }
 
 onMounted(() => {
+  try {
+    rankingOpen.value = getBrowserLocalStorage()?.getItem(rankingStorageKey) !== 'false'
+  } catch { /* The ranking also works with device storage disabled. */ }
   hasHydrated.value = true
 })
 
 watch(
   () => data.value?.accountId,
   (accountId) => {
-    channels.page = 1
+    clearUndos()
+    actionError.value = ''
+    selectedFormat.value = 'horizontal'
+    upgradedAccount = undefined
     ranking.page = 1
     videos.page = 1
     if (accountId && !personal) {
@@ -362,7 +386,70 @@ watch(() => profile.value?.minutes, (minutes) => {
   if (personal) capacityMinutes.value = minutes ?? 0
 })
 
-watch(selectedWindow, () => {
+watch([() => syncState.value?.snapshot, refreshing], ([snapshot, busy]) => {
+  if (!snapshot || busy || upgradedAccount === snapshot.accountId) return
+  if (snapshot.videos.some((video) => video.orientation === undefined && !video.isVertical)) {
+    upgradedAccount = snapshot.accountId
+    void refresh()
+  }
+})
+
+function rememberRanking(event: Event) {
+  rankingOpen.value = (event.currentTarget as HTMLDetailsElement).open
+  try {
+    getBrowserLocalStorage()?.setItem(rankingStorageKey, String(rankingOpen.value))
+  } catch { /* Keep the choice for this visit. */ }
+}
+
+function dismissUndo(id: string) {
+  clearTimeout(undoTimers.get(id))
+  undoTimers.delete(id)
+  undoVideos.value.delete(id)
+}
+
+function clearUndos() {
+  for (const id of undoTimers.keys()) dismissUndo(id)
+}
+onScopeDispose(() => {
+  hasHydrated.value = false
+  clearUndos()
+})
+
+async function changeVideoVisibility(id: string, title: string, hidden: boolean) {
+  if (savingVideos.value.has(id)) return
+  const owner = data.value?.accountId
+  savingVideos.value.add(id)
+  actionError.value = ''
+  try {
+    await setVideoHidden(id, hidden)
+    if (!owner || data.value?.accountId !== owner || !hasHydrated.value) return
+    dismissUndo(id)
+    if (hidden) {
+      undoVideos.value.set(id, title)
+      undoTimers.set(id, setTimeout(() => dismissUndo(id), 10_000))
+    }
+  } catch {
+    actionError.value = 'No se pudo guardar el cambio del vídeo. Vuelve a intentarlo.'
+  } finally {
+    savingVideos.value.delete(id)
+  }
+}
+
+async function changeRule(id: string, save: () => void | Promise<void>) {
+  if (savingRules.value.has(id)) return
+  savingRules.value.add(id)
+  actionError.value = ''
+  try {
+    await save()
+  } catch {
+    ruleRevision.value++
+    actionError.value = 'No se pudo guardar la regla del canal. Vuelve a intentarlo.'
+  } finally {
+    savingRules.value.delete(id)
+  }
+}
+
+watch([selectedWindow, selectedFormat], () => {
   videos.page = 1
 })
 </script>
@@ -389,7 +476,7 @@ watch(selectedWindow, () => {
             class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800"
           >
             <PlayCircle class="size-4" aria-hidden="true" />
-            Ver mis verticales
+            Ver mis Shorts
           </NuxtLink>
           <NuxtLink
             to="/prueba-premium/"
@@ -425,6 +512,7 @@ watch(selectedWindow, () => {
         @disconnect="handleDisconnect"
         @reauthorize="reauthorize"
       />
+      <p v-if="actionError" role="alert" class="text-sm text-red-800">{{ actionError }}</p>
       <p v-if="personal && error && !syncState?.error" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
       <StateNotice
         v-if="viewState !== 'partial'"
@@ -458,75 +546,223 @@ watch(selectedWindow, () => {
           </article>
         </section>
 
-        <section class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-          <div class="min-w-0 rounded-md border border-slate-200 bg-white shadow-soft">
-            <div class="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div class="flex items-center gap-2 text-slate-950">
-                  <Trophy class="size-5 text-amber-500" aria-hidden="true" />
-                  <h2 class="text-lg font-semibold">Ranking por canal</h2>
-                </div>
-                <p class="mt-1 text-sm text-slate-500">
-                  {{ formatVideoCount(data.summary.videoCount) }} en 30 días, media de
-                  {{ formatDuration(averageVideoDuration) }}
-                </p>
+        <div class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div class="grid min-w-0 gap-6">
+            <details id="channel-rules" class="group min-w-0 rounded-md border border-slate-200 bg-white shadow-soft" :open="rankingOpen" @toggle="rememberRanking">
+              <summary class="cursor-pointer list-none rounded-md p-5">
+                <h2 class="flex items-center gap-2 text-lg font-semibold text-slate-950">
+                  <Trophy class="size-5 shrink-0 text-amber-500" aria-hidden="true" />
+                  Ranking por canal
+                  <ChevronDown class="ml-auto size-5 transition-transform group-open:rotate-180" aria-hidden="true" />
+                </h2>
+              </summary>
+              <div class="border-y border-slate-200 px-5 py-3 text-sm text-slate-600">
+                {{ formatChannelCount(data.subscriptions.length) }} · {{ formatVideoCount(data.summary.videoCount) }} en 30 días
+                · Actualizado {{ formatPublishedAt(data.generatedAt) }}
               </div>
-              <p class="text-sm text-slate-500">
-                Actualizado {{ formatPublishedAt(data.generatedAt) }}
-              </p>
-            </div>
-
-            <div class="divide-y divide-slate-100">
-              <article
-                v-for="entry in ranking.items"
-                :id="`ranking-${entry.channel.id}`"
-                :key="entry.channel.id"
-                :aria-labelledby="`ranking-title-${entry.channel.id}`"
-                tabindex="-1"
-                class="grid gap-4 p-5 focus-visible:rounded-md sm:grid-cols-[minmax(0,1fr)_160px]"
-              >
-                <div class="flex min-w-0 gap-4">
-                  <img
-                    :src="entry.channel.avatarUrl"
-                    alt=""
-                    class="size-12 shrink-0 rounded-md object-cover"
-                  >
-                  <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h3 :id="`ranking-title-${entry.channel.id}`" class="truncate text-base font-semibold text-slate-950">
-                        {{ entry.channel.title }}
-                      </h3>
-                      <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
-                        {{ formatVideoCount(entry.videoCount) }}
-                      </span>
-                    </div>
-                    <p class="mt-1 truncate text-sm text-slate-500">
-                      Último publicado: {{ entry.latestVideo?.title ?? 'Sin vídeos recientes' }}
-                    </p>
-                    <div class="mt-3 h-2 rounded-full bg-slate-100" aria-hidden="true">
-                      <div
-                        class="h-full rounded-full bg-red-500"
-                        :style="{ width: `${Math.max(entry.shareOfMonth * 100, 3)}%` }"
-                      />
+              <ListPagination
+                label="Paginación superior del ranking por canal"
+                :page="ranking.page"
+                :page-count="ranking.pageCount"
+                silent
+                class="border-b border-slate-200 px-5 py-3"
+                @change="ranking.goToPage"
+              />
+              <div class="divide-y divide-slate-100">
+                <article
+                  v-for="entry in ranking.items"
+                  :id="`ranking-${entry.channel.id}`"
+                  :key="entry.channel.id"
+                  :aria-labelledby="`ranking-title-${entry.channel.id}`"
+                  tabindex="-1"
+                  class="grid gap-4 p-5 focus-visible:rounded-md sm:grid-cols-[minmax(0,1fr)_160px]"
+                >
+                  <div class="flex min-w-0 gap-4">
+                    <img
+                      :src="entry.channel.avatarUrl"
+                      alt=""
+                      class="size-12 shrink-0 rounded-md object-cover"
+                    >
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <h3 :id="`ranking-title-${entry.channel.id}`" :aria-label="entry.channel.title" class="truncate text-base font-semibold text-slate-950">
+                          <a
+                            :href="entry.channel.url" target="_blank" rel="noreferrer" class="inline-block min-h-6 hover:underline"
+                            :aria-label="`Abrir canal ${entry.channel.title} en YouTube (se abre en una pestaña nueva)`"
+                          >
+                            {{ entry.channel.title }}
+                          </a>
+                        </h3>
+                        <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
+                          {{ formatVideoCount(entry.videoCount) }}
+                        </span>
+                      </div>
+                      <p class="mt-1 truncate text-sm text-slate-500">
+                        Último publicado: {{ entry.latestVideo?.title ?? 'Sin vídeos recientes' }}
+                      </p>
+                      <div class="mt-3 h-2 rounded-full bg-slate-100" aria-hidden="true">
+                        <div
+                          class="h-full rounded-full bg-red-500"
+                          :style="{ width: `${entry.shareOfMonth * 100}%` }"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div class="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center">
-                  <p class="text-xl font-semibold text-slate-950">{{ formatHours(entry.monthSeconds) }}</p>
-                  <p class="text-sm text-slate-500">{{ formatPercent(entry.shareOfMonth) }} del mes</p>
-                </div>
-              </article>
-            </div>
-            <ListPagination
-              label="Paginación del ranking por canal"
-              :page="ranking.page"
-              :page-count="ranking.pageCount"
-              class="border-t border-slate-200 p-5"
-              @change="ranking.goToPage"
-            />
-          </div>
+                  <div class="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center">
+                    <p class="text-xl font-semibold text-slate-950">{{ formatHours(entry.monthSeconds) }}</p>
+                    <p class="text-sm text-slate-500">{{ formatPercent(entry.monthPercent) }} del mes</p>
+                  </div>
+                  <ChannelRuleControls
+                    :key="ruleRevision"
+                    class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
+                    :disabled="savingRules.has(entry.channel.id) || isRefreshing"
+                    @channel-excluded="value => changeRule(entry.channel.id, () => updateChannelExcluded(entry.channel.id, value))"
+                    @category-excluded="rule => changeRule(entry.channel.id, () => updateCategoryExcluded(entry.channel.id, rule.category, rule.excluded))"
+                  />
+                  <ChannelPendingTime
+                    v-if="data.pendingByChannel.has(entry.channel.id) && syncState?.snapshot?.channelUpdatedAt[entry.channel.id]"
+                    class="sm:col-span-2" :estimate="data.pendingByChannel.get(entry.channel.id)!"
+                  />
+                </article>
+              </div>
+              <ListPagination
+                label="Paginación del ranking por canal"
+                :page="ranking.page"
+                :page-count="ranking.pageCount"
+                class="border-t border-slate-200 p-5"
+                @change="ranking.goToPage"
+              />
+            </details>
 
-          <aside class="rounded-md border border-slate-200 bg-white p-5 shadow-soft">
+            <section
+              class="rounded-md border border-slate-200 bg-white shadow-soft"
+              aria-labelledby="recent-videos-title"
+            >
+              <div class="flex flex-col gap-4 border-b border-slate-200 p-5 lg:flex-row lg:items-center lg:justify-between">
+                <div class="flex items-center gap-2 text-slate-950">
+                  <ListVideo class="size-5 text-sky-500" aria-hidden="true" />
+                  <h2 id="recent-videos-title" class="text-lg font-semibold">Vídeos recientes</h2>
+                </div>
+
+                <div
+                  class="grid grid-cols-3 rounded-md border border-slate-200 bg-slate-50 p-1"
+                  role="group"
+                  aria-label="Periodo de publicación de los vídeos recientes"
+                >
+                  <button
+                    v-for="option in windowOptions"
+                    :key="option.key"
+                    type="button"
+                    class="h-9 rounded-md px-3 text-sm font-semibold transition"
+                    :class="selectedWindow === option.key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-950'"
+                    :aria-pressed="selectedWindow === option.key"
+                    @click="selectedWindow = option.key"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-2 border-b border-slate-200 px-5 py-3" role="group" aria-label="Formato de vídeos recientes">
+                <button
+                  v-for="option in formatOptions" :key="option.key" type="button" :aria-pressed="selectedFormat === option.key"
+                  class="min-h-10 rounded-md border px-3 text-sm font-semibold"
+                  :class="selectedFormat === option.key ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
+                  @click="selectedFormat = option.key"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <div aria-live="polite">
+                <div v-for="[id, title] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
+                  <span>Ocultado · {{ title }}</span>
+                  <button
+                    type="button" class="min-h-10 font-semibold underline" :disabled="savingVideos.has(id) || isRefreshing"
+                    @click="changeVideoVisibility(id, title, false)"
+                  >
+                    Deshacer
+                  </button>
+                </div>
+              </div>
+              <ListPagination
+                label="Paginación superior de vídeos recientes"
+                :page="videos.page"
+                :page-count="videos.pageCount"
+                silent
+                class="border-b border-slate-200 px-5 py-3"
+                @change="videos.goToPage"
+              />
+              <div class="divide-y divide-slate-100">
+                <article
+                  v-for="video in videos.items"
+                  :id="`video-${video.id}`"
+                  :key="video.id"
+                  :aria-labelledby="`video-title-${video.id}`"
+                  tabindex="-1"
+                  class="grid gap-4 p-5 focus-visible:rounded-md md:grid-cols-[180px_minmax(0,1fr)_160px]"
+                >
+                  <img
+                    :src="video.thumbnailUrl"
+                    alt=""
+                    class="aspect-video w-full rounded-md object-cover md:w-[180px]"
+                  >
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
+                        {{ videoWindowLabel(video) }}
+                      </span>
+                      <span class="text-sm text-slate-500">{{ formatPublishedAt(video.publishedAt) }}</span>
+                    </div>
+                    <h3 :id="`video-title-${video.id}`" class="mt-2 text-base font-semibold text-slate-950">
+                      {{ video.title }}
+                    </h3>
+                    <p class="mt-1 text-sm text-slate-500">{{ channelFor(video)?.title }}</p>
+                  </div>
+                  <div class="flex items-center justify-between gap-4 md:flex-col md:items-end md:justify-center">
+                    <div class="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
+                      <PlayCircle class="size-4 text-red-500" aria-hidden="true" />
+                      {{ formatDuration(video.durationSeconds) }}
+                    </div>
+                    <a
+                      :href="video.url"
+                      target="_blank"
+                      rel="noreferrer"
+                      :aria-label="`Ver ${video.title} de ${channelFor(video)?.title ?? 'canal desconocido'} en YouTube (se abre en una pestaña nueva)`"
+                      class="inline-flex min-h-6 min-w-6 items-center text-sm font-semibold text-slate-500 transition hover:text-red-600"
+                    >
+                      Ver en YouTube
+                    </a>
+                    <button
+                      type="button" class="min-h-9 rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700"
+                      :disabled="savingVideos.has(video.id) || isRefreshing"
+                      @click="changeVideoVisibility(video.id, video.title, selectedFormat !== 'hidden')"
+                    >
+                      {{ selectedFormat === 'hidden' ? 'Volver a mostrar' : 'No quiero verlo' }}
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <div
+                v-if="visibleVideos.length === 0"
+                class="border-t border-slate-100 p-5 text-sm text-slate-600"
+              >
+                {{ selectedFormat === 'hidden' ? 'No hay vídeos ocultados en este periodo.' : 'No hay vídeos para este filtro y periodo.' }}
+              </div>
+
+              <p id="video-list-status" class="sr-only" aria-live="polite" aria-atomic="true">
+                {{ videoListStatus }}
+              </p>
+
+              <ListPagination
+                label="Paginación de vídeos recientes"
+                :page="videos.page"
+                :page-count="videos.pageCount"
+                class="border-t border-slate-200 p-5"
+                @change="videos.goToPage"
+              />
+            </section>
+          </div>
+          <aside class="min-w-0 rounded-md border border-slate-200 bg-white p-5 shadow-soft">
             <div class="flex items-center gap-2 text-slate-950">
               <TrendingUp class="size-5 text-emerald-500" aria-hidden="true" />
               <h2 class="text-lg font-semibold">Capacidad diaria</h2>
@@ -583,191 +819,11 @@ watch(selectedWindow, () => {
               <p class="text-sm font-semibold">{{ capacityStatusLabel }}</p>
               <p class="mt-2 text-xl font-semibold">{{ capacityDifferenceMessage }}</p>
               <p class="mt-1 text-sm">
-                Cobertura: {{ formatCoveragePercent(capacityComparison.coveragePercent) }}
+                Cobertura: {{ formatPercent(capacityComparison.coveragePercent) }}
               </p>
             </div>
           </aside>
-        </section>
-
-        <section
-          id="channel-rules"
-          class="rounded-md border border-slate-200 bg-white shadow-soft"
-        >
-          <div class="flex flex-col gap-3 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 text-slate-950">
-                <Settings2 class="size-5 text-violet-600" aria-hidden="true" />
-                <h2 class="text-lg font-semibold">Suscripciones y reglas</h2>
-              </div>
-              <p class="mt-1 text-sm text-slate-500">
-                Para cada tipo de vídeo incluido, el tiempo pendiente se cuenta desde la publicación más reciente
-                con tu «Me gusta». Cambiar las reglas recalcula el total al instante.
-              </p>
-            </div>
-            <span class="text-sm text-slate-500">{{ formatChannelCount(data.subscriptions.length) }}</span>
-          </div>
-
-          <div v-if="data.subscriptions.length" class="divide-y divide-slate-100">
-            <article
-              v-for="channel in channels.items"
-              :id="`channel-${channel.id}`"
-              :key="channel.id"
-              :aria-labelledby="`channel-title-${channel.id}`"
-              tabindex="-1"
-              class="grid min-w-0 gap-4 p-5 focus-visible:rounded-md lg:grid-cols-[minmax(0,1fr)_minmax(0,460px)] lg:items-center"
-            >
-              <div class="flex min-w-0 items-center gap-3">
-                <img
-                  :src="channel.avatarUrl"
-                  alt=""
-                  class="size-11 shrink-0 rounded-md object-cover"
-                >
-                <div class="min-w-0">
-                  <h3 :id="`channel-title-${channel.id}`" class="truncate font-semibold text-slate-950">
-                    {{ channel.title }}
-                  </h3>
-                  <a
-                    :href="channel.url"
-                    target="_blank"
-                    rel="noreferrer"
-                    :aria-label="`Abrir canal ${channel.title} en YouTube (se abre en una pestaña nueva)`"
-                    class="inline-flex min-h-6 min-w-6 items-center text-sm text-slate-500 hover:text-red-600"
-                  >
-                    Abrir canal
-                  </a>
-                </div>
-              </div>
-
-              <ChannelRuleControls
-                :channel-title="channel.title"
-                :rule="channelRule(channel.id)"
-                @channel-excluded="updateChannelExcluded(channel.id, $event)"
-                @category-excluded="updateCategoryExcluded(
-                  channel.id,
-                  $event.category,
-                  $event.excluded
-                )"
-              />
-              <ChannelPendingTime
-                v-if="data.pendingByChannel.has(channel.id) && syncState?.snapshot?.channelUpdatedAt[channel.id]"
-                :estimate="data.pendingByChannel.get(channel.id)!"
-              />
-            </article>
-          </div>
-
-          <div v-else class="p-5 text-sm text-slate-600">
-            No hay suscripciones que configurar.
-          </div>
-
-          <div class="flex flex-col gap-3 border-t border-slate-200 p-5 sm:flex-row sm:items-center">
-            <ListPagination
-              label="Paginación de canales"
-              :page="channels.page"
-              :page-count="channels.pageCount"
-              @change="channels.goToPage"
-            />
-            <button
-              type="button"
-              class="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 sm:ml-auto bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
-              @click="handleClearAllData"
-            >
-              <Database class="size-4" aria-hidden="true" />
-              Borrar todos mis datos
-            </button>
-          </div>
-        </section>
-
-        <section
-          class="rounded-md border border-slate-200 bg-white shadow-soft"
-          aria-labelledby="recent-videos-title"
-        >
-          <div class="flex flex-col gap-4 border-b border-slate-200 p-5 lg:flex-row lg:items-center lg:justify-between">
-            <div class="flex items-center gap-2 text-slate-950">
-              <ListVideo class="size-5 text-sky-500" aria-hidden="true" />
-              <h2 id="recent-videos-title" class="text-lg font-semibold">Vídeos recientes</h2>
-            </div>
-
-            <div
-              class="grid grid-cols-3 rounded-md border border-slate-200 bg-slate-50 p-1"
-              role="group"
-              aria-label="Periodo de publicación de los vídeos recientes"
-            >
-              <button
-                v-for="option in windowOptions"
-                :key="option.key"
-                type="button"
-                class="h-9 rounded-md px-3 text-sm font-semibold transition"
-                :class="selectedWindow === option.key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-950'"
-                :aria-pressed="selectedWindow === option.key"
-                @click="selectedWindow = option.key"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-          </div>
-
-          <div class="divide-y divide-slate-100">
-            <article
-              v-for="video in videos.items"
-              :id="`video-${video.id}`"
-              :key="video.id"
-              :aria-labelledby="`video-title-${video.id}`"
-              tabindex="-1"
-              class="grid gap-4 p-5 focus-visible:rounded-md md:grid-cols-[180px_minmax(0,1fr)_160px]"
-            >
-              <img
-                :src="video.thumbnailUrl"
-                alt=""
-                class="aspect-video w-full rounded-md object-cover md:w-[180px]"
-              >
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
-                    {{ videoWindowLabel(video) }}
-                  </span>
-                  <span class="text-sm text-slate-500">{{ formatPublishedAt(video.publishedAt) }}</span>
-                </div>
-                <h3 :id="`video-title-${video.id}`" class="mt-2 text-base font-semibold text-slate-950">
-                  {{ video.title }}
-                </h3>
-                <p class="mt-1 text-sm text-slate-500">{{ channelFor(video)?.title }}</p>
-              </div>
-              <div class="flex items-center justify-between gap-4 md:flex-col md:items-end md:justify-center">
-                <div class="inline-flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
-                  <PlayCircle class="size-4 text-red-500" aria-hidden="true" />
-                  {{ formatDuration(video.durationSeconds) }}
-                </div>
-                <a
-                  :href="video.url"
-                  target="_blank"
-                  rel="noreferrer"
-                  :aria-label="`Ver ${video.title} de ${channelFor(video)?.title ?? 'canal desconocido'} en YouTube (se abre en una pestaña nueva)`"
-                  class="inline-flex min-h-6 min-w-6 items-center text-sm font-semibold text-slate-500 transition hover:text-red-600"
-                >
-                  Ver en YouTube
-                </a>
-              </div>
-            </article>
-          </div>
-          <div
-            v-if="visibleVideos.length === 0"
-            class="border-t border-slate-100 p-5 text-sm text-slate-600"
-          >
-            No hay vídeos elegibles en este periodo.
-          </div>
-
-          <p id="video-list-status" class="sr-only" aria-live="polite" aria-atomic="true">
-            {{ videoListStatus }}
-          </p>
-
-          <ListPagination
-            label="Paginación de vídeos recientes"
-            :page="videos.page"
-            :page-count="videos.pageCount"
-            class="border-t border-slate-200 p-5"
-            @change="videos.goToPage"
-          />
-        </section>
+        </div>
       </template>
     </main>
 
@@ -785,6 +841,12 @@ watch(selectedWindow, () => {
         @disconnect="handleDisconnect"
         @show-help="showConnectionHelp = true"
       />
+      <button
+        v-if="data" type="button" class="min-h-10 rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-700"
+        @click="handleClearAllData"
+      >
+        <Database class="mr-1 inline size-4" aria-hidden="true" /> Borrar todos mis datos
+      </button>
       <p v-if="personal && authStatus === 'connected' && authError" role="alert" class="text-sm text-red-800">{{ authError }}</p>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 pt-4 text-sm text-slate-600">
         <p class="basis-full">Not Enough Time calcula sus propias métricas a partir de los datos de YouTube.</p>

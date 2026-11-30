@@ -1,6 +1,7 @@
+import { videoOrientation } from './contentRules'
 import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences'
 import { isWithinWindow, WATCHLOAD_WINDOWS } from './watchload'
-import type { PublishedVideo } from './youtubeTypes'
+import type { PublishedVideo, VerticalLike } from './youtubeTypes'
 
 import type { VerticalProgress } from '../../shared/personal'
 
@@ -45,16 +46,20 @@ function comparePublication(a: Pick<PublishedVideo, 'id' | 'publishedAt'>, b: Pi
 }
 
 export function getVerticalVideos(videos: PublishedVideo[], now: Date) {
-  return videos.filter((video) => video.isVertical && video.liveStatus === 'none'
+  return videos.filter((video) => videoOrientation(video) === 'vertical' && video.liveStatus === 'none'
     && isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS.month)).sort(comparePublication)
 }
 
-export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalProgress | null) {
+export function matchingVerticalProgress(progress: VerticalProgress | null, reference: VerticalLike | null) {
+  return progress?.reference?.id === reference?.id && progress?.reference?.likedAt === reference?.likedAt ? progress : null
+}
+
+export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalProgress | null, reference: VerticalLike | null) {
   if (progress) {
     const saved = ordered.findIndex((video) => video.id === progress.id)
     if (saved >= 0) return ordered.slice(saved + Number(progress.finished))
     return ordered.filter((video) => comparePublication(video, progress) > 0)
   }
-  const reference = ordered.findLast((video) => video.likedByMe)
-  return reference ? ordered.filter((video) => Date.parse(video.publishedAt) > Date.parse(reference.publishedAt)) : ordered
+  const anchor = ordered.find((video) => video.id === reference?.id)
+  return anchor ? ordered.filter((video) => Date.parse(video.publishedAt) > Date.parse(anchor.publishedAt)) : ordered
 }

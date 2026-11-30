@@ -3,6 +3,7 @@ import { filterEligibleVideos, type AccountContentPreferences } from './contentR
 
 const SECOND = 1000
 const DAY_SECONDS = 24 * 60 * 60
+const channelNames = new Intl.Collator('es', { sensitivity: 'base' })
 
 export const WATCHLOAD_WINDOWS = {
   day: DAY_SECONDS,
@@ -73,7 +74,7 @@ export function buildWatchloadSummary(
   const monthVideos = filterWindow(videos, now, WATCHLOAD_WINDOWS.month)
 
   const monthSeconds = sumSeconds(monthVideos)
-  const channelBreakdown = buildChannelBreakdown(channels, monthVideos, now, monthSeconds)
+  const channelRanking = buildChannelRanking(channels, monthVideos, now, monthSeconds)
 
   return {
     daySeconds: sumSeconds(dayVideos),
@@ -81,7 +82,8 @@ export function buildWatchloadSummary(
     monthSeconds,
     requiredDailySeconds: monthSeconds / 30,
     videoCount: monthVideos.length,
-    channelBreakdown
+    channelRanking,
+    channelBreakdown: channelRanking.filter((entry) => entry.videoCount > 0)
   }
 }
 
@@ -142,7 +144,7 @@ function normalizeVideoSeconds(value: number): number {
   return Math.min(value, Number.MAX_SAFE_INTEGER)
 }
 
-function buildChannelBreakdown(
+function buildChannelRanking(
   channels: SubscribedChannel[],
   monthVideos: PublishedVideo[],
   now: Date,
@@ -163,10 +165,12 @@ function buildChannelBreakdown(
         weekSeconds: sumSeconds(filterWindow(channelVideos, now, WATCHLOAD_WINDOWS.week)),
         monthSeconds: channelMonthSeconds,
         videoCount: channelVideos.length,
+        monthPercent: monthSeconds === 0 ? 0 : Math.round(channelMonthSeconds * 100 / monthSeconds),
         shareOfMonth: monthSeconds === 0 ? 0 : channelMonthSeconds / monthSeconds,
         latestVideo
       }
     })
-    .filter((entry) => entry.videoCount > 0)
-    .sort((left, right) => right.monthSeconds - left.monthSeconds)
+    .sort((left, right) =>
+      right.monthPercent - left.monthPercent || channelNames.compare(left.channel.title, right.channel.title)
+    )
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getVerticalVideos, pendingVerticals } from '../app/lib/verticalQueue'
+import { getVerticalVideos, matchingVerticalProgress, pendingVerticals } from '../app/lib/verticalQueue'
 import type { PublishedVideo } from '../app/lib/youtubeTypes'
 
 const now = new Date('2026-11-30T12:00:00Z')
@@ -12,7 +12,7 @@ function video(id: string, day: number, overrides: Partial<PublishedVideo> = {})
 }
 
 describe('vertical queue', () => {
-  it('starts strictly after the latest liked portrait publication across all channels', () => {
+  it('starts strictly after the selected reference across all channels', () => {
     const ordered = getVerticalVideos([
       video('next', 2, { channelId: 'b' }), video('old', 15), video('reference', 3, { likedByMe: true }),
       video('same-time', 3), video('earlier-like', 10, { channelId: 'b', likedByMe: true }),
@@ -20,7 +20,19 @@ describe('vertical queue', () => {
       video('unknown', 1, { isVertical: undefined }), video('ended-live', 1, { liveStatus: 'completed' }),
       video('outside', 31), video('future', -1)
     ], now)
-    expect(pendingVerticals(ordered, null).map((v) => v.id)).toEqual(['next', 'newest'])
+    expect(pendingVerticals(ordered, null, { id: 'reference', likedAt: now.toISOString() }).map((v) => v.id)).toEqual(['next', 'newest'])
+  })
+
+  it('opens the next publication after the latest vote despite legacy or differently anchored progress', () => {
+    const reference = { id: 'e2sUEzgvOxs', likedAt: now.toISOString() }
+    const savedVideo = video('F2F0bWrZa2I', 1)
+    const ordered = getVerticalVideos([savedVideo, video('lifvcMFafUs', 3), video(reference.id, 4)], now)
+    const legacy = { id: savedVideo.id, publishedAt: savedVideo.publishedAt, seconds: 2, finished: false }
+    for (const saved of [legacy, { ...legacy, reference: { ...reference, likedAt: '2026-11-29T12:00:00.000Z' } }]) {
+      expect(pendingVerticals(ordered, matchingVerticalProgress(saved, reference), reference)[0]?.id).toBe('lifvcMFafUs')
+    }
+    expect(matchingVerticalProgress({ ...legacy, reference }, reference)?.seconds).toBe(2)
+    expect(matchingVerticalProgress(legacy, null)).toBe(legacy)
   })
 
   it('resumes a liked current video, then preserves pending videos with the same timestamp', () => {
@@ -28,9 +40,9 @@ describe('vertical queue', () => {
     const second = video('b', 3, { likedByMe: true })
     const videos = getVerticalVideos([second, first, video('c', 1)], now)
     const saved = { id: first.id, publishedAt: first.publishedAt, seconds: 12, finished: false }
-    expect(pendingVerticals(videos, saved)[0]?.id).toBe('a')
-    expect(pendingVerticals(videos, { ...saved, finished: true })[0]?.id).toBe('b')
-    expect(pendingVerticals(videos.slice(1), saved)[0]?.id).toBe('b')
-    expect(pendingVerticals([first], null)).toEqual([first])
+    expect(pendingVerticals(videos, saved, null)[0]?.id).toBe('a')
+    expect(pendingVerticals(videos, { ...saved, finished: true }, null)[0]?.id).toBe('b')
+    expect(pendingVerticals(videos.slice(1), saved, null)[0]?.id).toBe('b')
+    expect(pendingVerticals([first], null, null)).toEqual([first])
   })
 })

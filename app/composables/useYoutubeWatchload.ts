@@ -2,6 +2,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import {
   clearAllAppLocalData,
   clearContentPreferences,
+  contentPreferencesStorageKey,
   loadContentPreferences,
   saveContentPreferences
 } from '~/lib/contentPreferences'
@@ -15,10 +16,11 @@ import {
   type ChannelContentRule,
   type VideoContentCategory
 } from '~/lib/contentRules'
+import { hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
 import { createIndexedDbYouTubeCache } from '~/lib/youtubeCache'
 import { createYouTubeSnapshotLoader, loadYouTubeAccountId } from '~/lib/youtubeLoader'
-import { createMockYouTubeClient } from '~/lib/youtubeMock'
+import { createMockYouTubeClient, markMockVideoLiked } from '~/lib/youtubeMock'
 import {
   createYouTubeSyncManager,
   normalizeYouTubeSyncError,
@@ -55,6 +57,7 @@ export function useYoutubeWatchload() {
   const syncState = ref<YouTubeSyncState | null>(null)
   const identityLoading = ref(false)
   const identityError = ref<YouTubeSyncError | null>(null)
+  const hiddenVideoIds = shallowRef(new Set<string>())
   const preferences = ref<AccountContentPreferences | null>(null)
   const cache = import.meta.client ? createIndexedDbYouTubeCache() : null
   let syncManager: YouTubeSyncManager | null = null
@@ -99,6 +102,7 @@ export function useYoutubeWatchload() {
       }
 
       accountId.value = nextAccountId
+      hiddenVideoIds.value = readHiddenVideos(nextAccountId)
       preferences.value = loadContentPreferences(nextAccountId)
       unsubscribeSync?.()
       const manager = ensureSyncManager()
@@ -150,6 +154,7 @@ export function useYoutubeWatchload() {
     syncState.value = null
     identityLoading.value = false
     identityError.value = null
+    hiddenVideoIds.value = new Set()
     preferences.value = null
   }
 
@@ -179,6 +184,7 @@ export function useYoutubeWatchload() {
       return
     }
 
+    for (const id of readHiddenVideos(targetAccountId)) storeHiddenVideo(targetAccountId, id, false)
     clearVerticalProgress(targetAccountId)
     clearContentPreferences(targetAccountId)
     clearDailyCapacityMinutes(targetAccountId)
@@ -234,28 +240,30 @@ export function useYoutubeWatchload() {
     updatePreferences((current) => setChannelExcluded(current, channelId, excluded))
   }
 
-  function updateCategoryExcluded(
-    channelId: string,
-    category: VideoContentCategory,
-    excluded: boolean
-  ) {
-    updatePreferences((current) =>
-      setContentCategoryExcluded(current, channelId, category, excluded)
-    )
+  function updateCategoryExcluded(channelId: string, category: VideoContentCategory, excluded: boolean) {
+    updatePreferences((current) => setContentCategoryExcluded(current, channelId, category, excluded))
   }
 
-  function updatePreferences(
-    update: (current: AccountContentPreferences) => AccountContentPreferences
-  ) {
-    if (!preferences.value) {
-      return
-    }
+  function updatePreferences(update: (current: AccountContentPreferences) => AccountContentPreferences) {
+    const owner = accountId.value
+    if (!owner) throw new Error('Conecta la cuenta para guardar el cambio.')
+    const next = update(loadContentPreferences(owner))
+    if (!saveContentPreferences(next)) throw new Error('No se ha podido guardar la preferencia del canal.')
+    preferences.value = next
+  }
 
-    preferences.value = update(preferences.value)
-    saveContentPreferences(preferences.value)
+  function syncPreferences(event: StorageEvent) {
+    const owner = accountId.value
+    if (owner && (event.key === null || event.key.startsWith(hiddenVideoPrefix(owner)))) {
+      hiddenVideoIds.value = readHiddenVideos(owner)
+    }
+    if (owner && (event.key === null || event.key === contentPreferencesStorageKey(owner))) {
+      preferences.value = loadContentPreferences(owner)
+    }
   }
 
   onMounted(() => {
+    window.addEventListener('storage', syncPreferences)
     if (mockMode) {
       void openSession()
       return
@@ -275,6 +283,7 @@ export function useYoutubeWatchload() {
   })
 
   onScopeDispose(() => {
+    if (import.meta.client) window.removeEventListener('storage', syncPreferences)
     sessionVersion += 1
     stopAuthWatch?.()
     unsubscribeSync?.()
@@ -301,12 +310,23 @@ export function useYoutubeWatchload() {
     failedChannelIds,
     identityLoading: computed(() => identityLoading.value),
     mockMode,
-    markCachedVideoLiked: (id: string, videoId: string) => cache?.markVideoLiked(id, videoId),
+    getVerticalReference: (ids: string[], signal: AbortSignal) => client().getVerticalReference(ids, { signal }),
+    markCachedVideoLiked: (id: string, videoId: string) => {
+      if (mockMode) markMockVideoLiked(videoId)
+      return cache?.markVideoLiked(id, videoId)
+    },
     refresh,
     refreshing,
     syncState: computed(() => syncState.value),
     updateCategoryExcluded,
-    updateChannelExcluded
+    updateChannelExcluded,
+    hiddenVideoIds,
+    async setVideoHidden(id: string, hidden: boolean) {
+      const owner = accountId.value
+      if (!owner) throw new Error('Conecta la cuenta para guardar el cambio.')
+      storeHiddenVideo(owner, id, hidden)
+      hiddenVideoIds.value = readHiddenVideos(owner)
+    }
   }
 }
 

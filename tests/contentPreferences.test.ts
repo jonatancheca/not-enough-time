@@ -19,10 +19,11 @@ import {
 import type { PublishedVideo, YouTubeLiveStatus } from '../app/lib/youtubeTypes'
 
 describe('content rules', () => {
-  it('classifies the exact five-minute boundary and keeps live broadcasts exclusive', () => {
-    expect(classifyVideoContent(video('short', 'alpha', 299))).toBe('short')
-    expect(classifyVideoContent(video('long', 'alpha', 300))).toBe('long')
-    expect(classifyVideoContent(video('longer', 'alpha', 301))).toBe('long')
+  it('classifies by shape regardless of duration and keeps live broadcasts exclusive', () => {
+    expect(classifyVideoContent(video('short', 'alpha', 3600, 'none', 'vertical'))).toBe('short')
+    expect(classifyVideoContent(video('long', 'alpha', 10))).toBe('long')
+    expect(classifyVideoContent(video('square', 'alpha', 10, 'none', 'square'))).toBeNull()
+    expect(classifyVideoContent(video('unknown', 'alpha', 3600, 'none', 'unknown'))).toBeNull()
     expect(classifyVideoContent(video('live-short', 'alpha', 10, 'live'))).toBe('live')
     expect(classifyVideoContent(video('live-long', 'alpha', 7200, 'completed'))).toBe('live')
     expect(classifyVideoContent(video('upcoming', 'alpha', 0, 'upcoming'))).toBe('live')
@@ -30,7 +31,7 @@ describe('content rules', () => {
 
   it('filters whole channels and categories without changing source videos', () => {
     const source = [
-      video('alpha-short', 'alpha', 299),
+      video('alpha-short', 'alpha', 299, 'none', 'vertical'),
       video('alpha-long', 'alpha', 300),
       video('alpha-live', 'alpha', 120, 'completed'),
       video('beta-long', 'beta', 600)
@@ -75,7 +76,7 @@ describe('content rules', () => {
     )
 
     expect(filterEligibleVideos([
-      video('short', 'alpha', 299),
+      video('short', 'alpha', 299, 'none', 'vertical'),
       video('long', 'alpha', 300),
       video('live', 'alpha', 60, 'live')
     ], preferences)).toEqual([])
@@ -102,6 +103,21 @@ describe('content preference persistence', () => {
     expect(loadContentPreferences('channel-account-c', storage)).toEqual(
       createContentPreferences('channel-account-c')
     )
+  })
+
+  it('merges a legacy playback exclusion into the channel Shorts rule and allows restoring it', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(contentPreferencesStorageKey('owner'), JSON.stringify({
+      version: 1, accountId: 'owner', channelRules: { alpha: {
+        excluded: false, hideVerticals: true, excludedCategories: { short: false, long: false, live: true }
+      } }
+    }))
+    const migrated = loadContentPreferences('owner', storage)
+    expect(getChannelContentRule(migrated, 'alpha').excludedCategories).toEqual({ short: true, long: false, live: true })
+    expect(filterEligibleVideos([video('v', 'alpha', 3600, 'none', 'vertical')], migrated)).toHaveLength(0)
+    const restored = setContentCategoryExcluded(migrated, 'alpha', 'short', false)
+    expect(saveContentPreferences(restored, storage)).toBe(true)
+    expect(loadContentPreferences('owner', storage)).toEqual(restored)
   })
 
   it('does not discard rules for channels missing from a later synchronization', () => {
@@ -175,7 +191,8 @@ function video(
   id: string,
   channelId: string,
   durationSeconds: number,
-  liveStatus: YouTubeLiveStatus = 'none'
+  liveStatus: YouTubeLiveStatus = 'none',
+  orientation: PublishedVideo['orientation'] = 'horizontal'
 ): PublishedVideo {
   return {
     id,
@@ -184,6 +201,7 @@ function video(
     publishedAt: '2026-09-19T10:00:00.000Z',
     durationIso: 'PT1M',
     durationSeconds,
+    orientation,
     thumbnailUrl: `https://example.com/${id}.jpg`,
     url: `https://example.com/${id}`,
     liveStatus

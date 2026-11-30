@@ -1,10 +1,8 @@
 import type { PublishedVideo } from './youtubeTypes'
 
-export const SHORT_VIDEO_LIMIT_SECONDS = 5 * 60
-
 export const CONTENT_CATEGORIES = [
-  { key: 'short', label: 'Vídeos cortos' },
-  { key: 'long', label: 'Vídeos largos' },
+  { key: 'short', label: 'Shorts' },
+  { key: 'long', label: 'Vídeos' },
   { key: 'live', label: 'Emisiones en directo' }
 ] as const
 
@@ -84,14 +82,16 @@ export function setContentCategoryExcluded(
   })
 }
 
-export function classifyVideoContent(
-  video: Pick<PublishedVideo, 'durationSeconds' | 'liveStatus'>
-): VideoContentCategory {
-  if (video.liveStatus !== 'none') {
-    return 'live'
-  }
+export function videoOrientation(video: Pick<PublishedVideo, 'orientation' | 'isVertical'>) {
+  return video.orientation ?? (video.isVertical ? 'vertical' : 'unknown')
+}
 
-  return video.durationSeconds < SHORT_VIDEO_LIMIT_SECONDS ? 'short' : 'long'
+export function classifyVideoContent(video: PublishedVideo): VideoContentCategory | null {
+  if (video.liveStatus !== 'none') return 'live'
+  const orientation = videoOrientation(video)
+  if (orientation === 'vertical') return 'short'
+  if (orientation === 'horizontal') return 'long'
+  return null
 }
 
 export function isVideoEligible(
@@ -104,7 +104,8 @@ export function isVideoEligible(
     return true
   }
 
-  return !rule.excluded && !rule.excludedCategories[classifyVideoContent(video)]
+  const category = classifyVideoContent(video)
+  return !rule.excluded && (category === null || !rule.excludedCategories[category])
 }
 
 export function filterEligibleVideos<T extends PublishedVideo>(

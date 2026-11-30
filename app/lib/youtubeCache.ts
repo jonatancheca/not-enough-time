@@ -264,7 +264,7 @@ function parseVideo(value: unknown): PublishedVideo | null {
     !id || !channelId || !title || !publishedAt || !durationIso ||
     !Number.isFinite(value.durationSeconds) || Number(value.durationSeconds) < 0 ||
     !thumbnailUrl || !url ||
-    !['none', 'upcoming', 'live', 'completed'].includes(String(liveStatus))
+    !['none', 'upcoming', 'live', 'completed', 'broadcast'].includes(String(liveStatus))
   ) {
     return null
   }
@@ -284,6 +284,10 @@ function parseVideo(value: unknown): PublishedVideo | null {
     publishedAt,
     durationIso,
     durationSeconds: Number(value.durationSeconds),
+    ...(value.orientation === 'vertical' || value.orientation === 'horizontal'
+      || value.orientation === 'square' || value.orientation === 'unknown'
+      ? { orientation: value.orientation }
+      : {}),
     ...(typeof value.isVertical === 'boolean' ? { isVertical: value.isVertical } : {}),
     ...(typeof value.likedByMe === 'boolean' ? { likedByMe: value.likedByMe } : {}),
     thumbnailUrl,

@@ -5,24 +5,25 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días.
 
-**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. Cada lista conserva su propia página. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
+**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. El ranking incluye todas las suscripciones, permite editar las reglas en cada fila y recuerda en cada dispositivo si se deja plegado. Cada lista conserva su propia página. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
+
+En **Vídeos recientes**, «Vídeos» muestra los horizontales y es el filtro inicial. «Shorts» muestra los verticales de cualquier duración. «Todos» incluye también los cuadrados y las publicaciones de orientación desconocida. «No quiero verlo» guarda el ID por cuenta en SQLite en el servidor personal y lo oculta en recientes y en Mis Shorts. Puedes deshacer durante 10 segundos o recuperar el vídeo en «Ocultados» mientras esté dentro del periodo seleccionado.
 
 La aplicación estima el **tiempo pendiente** por canal sin consultar el historial de
-reproducción. Para cada tipo incluido (cortos, largos y directos), toma el vídeo
+reproducción. Para cada tipo incluido (Shorts, vídeos horizontales y directos), toma el vídeo
 publicado más recientemente con tu «Me gusta» en los últimos 30 días y suma la
-duración de las publicaciones posteriores del mismo tipo. En **Suscripciones y
-reglas**, abre el total de un canal para ver sus referencias. Si un tipo carece
+duración de las publicaciones posteriores del mismo tipo. En **Ranking por canal**, abre el total de un canal para ver sus referencias. Si un tipo carece
 de referencia, el panel indica «Sin referencia». Si solo algunos tipos tienen
 referencia, muestra el total parcial.
 
-**Mis verticales** reúne las publicaciones verticales de todas tus suscripciones de los últimos 30 días, incluidas las excluidas de los cálculos del panel. Usa la altura y anchura que comunica YouTube, admite cualquier duración y omite directos. La primera sesión arranca en la publicación más antigua posterior al vertical más reciente con «Me gusta». Si ninguno tiene voto, empieza por el más antiguo disponible. Después recuerda el vídeo y el segundo por cuenta. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Siguiente» y el final del vídeo avanzan la cola. «Me gusta en YouTube» registra el voto por separado. La PWA se instala desde el navegador y abre directamente el reproductor.
+**Mis Shorts** reúne las publicaciones verticales de todas tus suscripciones de los últimos 30 días, incluidas las excluidas de los cálculos del panel. La regla «Excluir Shorts» de cada canal también lo aparta de la cola. Usa la altura y anchura que comunica YouTube, admite cualquier duración y omite directos. Al entrar consulta el último «Me gusta» por fecha de voto entre los verticales disponibles de canales visibles. Con una referencia nueva, empieza en la primera publicación posterior al vídeo votado. Con la misma referencia, reanuda en el punto guardado. Sin votos ni progreso, empieza por el vertical más antiguo. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Siguiente» y el final del vídeo avanzan la cola. «Me gusta en YouTube» mantiene el vídeo en reproducción y cuenta al volver a la cola. La PWA se instala desde el navegador y abre directamente el reproductor.
 
 El proyecto se encuentra en una fase personal, limitada al responsable y a
 usuarios de prueba autorizados en Google Cloud. No se presenta como un producto
 público ni como una integración aprobada o auditada por Google o YouTube.
 
 La carga de publicación, el ranking, el tiempo pendiente estimado, los porcentajes por canal, las categorías
-por duración, el ritmo diario y la comparación con capacidad son métricas
+por orientación, el ritmo diario y la comparación con capacidad son métricas
 propias de Not Enough Time. YouTube no las proporciona, aprueba ni certifica.
 
 ## Instalación personal en homelab01
@@ -243,12 +244,13 @@ Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-p
 | --- | --- | --- | --- |
 | Access token OAuth | Solo memoria | Hasta recarga, cierre, caducidad o desconexión | Recargar, cerrar, desconectar o borrar todos los datos |
 | Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
-| Posición en la cola de verticales | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar o “Borrar todos mis datos” |
+| Identificadores de vídeos ocultados | localStorage, por cuenta | Hasta volver a mostrarlos o borrar los datos de la cuenta | «Ocultados», desconectar o «Borrar todos mis datos» |
+| Posición en la cola de Shorts | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar o “Borrar todos mis datos” |
 | Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
 | Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar, borrar todos los datos o borrar datos del sitio desde el navegador |
 
 La acción **Desconectar** revoca el permiso actual y borra la caché de YouTube
-de la cuenta conectada. También borra el progreso de verticales, las reglas por canal y la capacidad diaria
+de la cuenta conectada. También borra los ID ocultados, el progreso de Shorts, las reglas por canal y la capacidad diaria
 asociadas a los identificadores obtenidos mediante YouTube.
 
 La acción **Borrar todos mis datos** elimina todas las claves de localStorage
