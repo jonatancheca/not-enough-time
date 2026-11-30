@@ -48,6 +48,29 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
   expect(youtubeRequests).toEqual([])
 })
 
+test('keeps header actions on one row with an icon-only refresh button on portrait phones', async ({ page }) => {
+  await page.goto('./')
+  const header = page.locator('header').first()
+  const theme = header.getByRole('button', { name: /Cambiar a tema/ })
+  const shorts = header.getByRole('link', { name: 'Ver mis Shorts' })
+  const refresh = header.getByRole('button', { name: 'Actualizar', exact: true })
+  const label = refresh.getByText('Actualizar')
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(label).toHaveCSS('width', '1px')
+    await expect(refresh).toHaveCSS('width', '44px')
+    await expect(refresh).toHaveCSS('height', '44px')
+    const [themeBox, shortsBox, refreshBox] = await Promise.all([theme.boundingBox(), shorts.boundingBox(), refresh.boundingBox()])
+    expect(shortsBox!.y).toBe(themeBox!.y)
+    expect(refreshBox!.y).toBe(themeBox!.y)
+    await expect(refresh.locator('svg')).toBeInViewport()
+  }
+  for (const viewport of [{ width: 568, height: 320 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport)
+    await expect(label).toHaveCSS('position', 'static')
+  }
+})
+
 test('groups activity and daily capacity under one keyboard disclosure', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('./')

@@ -573,20 +573,20 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           </NuxtLink>
           <div
             v-if="mockMode"
-            class="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800"
+            class="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 max-sm:portrait:order-last"
           >
             Fixture de desarrollo
           </div>
           <button
             v-if="data"
             type="button"
-            class="inline-flex h-10 items-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
+            class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 max-sm:portrait:size-11 max-sm:portrait:px-0"
             :disabled="isRefreshing"
             title="Actualizar datos de YouTube"
             @click="refreshData"
           >
             <RefreshCw class="size-4" :class="{ 'animate-spin': isRefreshing }" aria-hidden="true" />
-            Actualizar
+            <span class="max-sm:portrait:sr-only">Actualizar</span>
           </button>
         </div>
       </header>
