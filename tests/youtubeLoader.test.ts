@@ -43,7 +43,7 @@ describe('YouTube snapshot loader', () => {
     expect(result.channels[1]).toMatchObject({ channelId: 'beta', error: expect.any(Error) })
   })
 
-  it('stores the dates of eligible Shorts votes with the snapshot, including confirmed empty votes', async () => {
+  it('uses the liked playlist only for Shorts with unknown ratings', async () => {
     const client = fakeClient()
     const videos = ['liked', 'unliked', 'unknown', 'wide'].map((id) => ({
       ...video(id, 'alpha'), isVertical: id !== 'wide'
@@ -53,15 +53,15 @@ describe('YouTube snapshot loader', () => {
     vi.mocked(client.listVideoDetails).mockResolvedValue(videos)
     vi.mocked(client.getVideoLikes).mockResolvedValue(new Map([['liked', true], ['unliked', false], ['wide', true]]))
     const likedAt = '2026-09-19T10:00:00.000Z'
-    vi.mocked(client.listVerticalLikes).mockResolvedValue([{ id: 'liked', likedAt }])
+    vi.mocked(client.listVerticalLikes).mockResolvedValue([{ id: 'unknown', likedAt }])
     const load = createYouTubeSnapshotLoader({ getClient: () => client, now: () => new Date('2026-09-19T12:00:00Z') })
     const signal = new AbortController().signal
     const result = await load({ accountId: 'owner', previous: null, signal })
 
-    expect(client.listVerticalLikes).toHaveBeenCalledWith(['liked', 'unknown'], { signal })
+    expect(client.listVerticalLikes).toHaveBeenCalledWith(['unknown'], { signal })
     expect(result.channels[0]).toMatchObject({ videos: [
-      { id: 'liked', verticalLikedAt: likedAt }, { id: 'unliked', verticalLikedAt: null },
-      { id: 'unknown', verticalLikedAt: null, likedByMe: false }, { id: 'wide' }
+      { id: 'liked', likedByMe: true }, { id: 'unliked', likedByMe: false },
+      { id: 'unknown', verticalLikedAt: likedAt, likedByMe: true }, { id: 'wide' }
     ] })
   })
 

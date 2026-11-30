@@ -351,6 +351,8 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
   expect(votes).toEqual(['current'])
+  await page.getByRole('link', { name: 'Volver al panel' }).click()
+  await expect(page.locator('#ranking-channel').getByRole('img', { name: /100 % visto estimado/ })).toBeVisible()
   await page.goto('./shorts/')
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'Conectar cuenta' }).click()
@@ -358,7 +360,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await expect(page.locator('#playing-title')).toHaveCount(0)
 })
 
-routedPlayerTest('personal queue replaces legacy progress with the latest eligible vote and resumes only while that vote matches', async ({ page }) => {
+routedPlayerTest('personal queue combines manual advances and likes by publication while preserving player position', async ({ page }) => {
   const now = Date.now()
   const published = (hours: number) => new Date(now - hours * 3600000).toISOString()
   const video = (id: string, hours: number, channelId = 'sub') => ({
@@ -366,11 +368,12 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
     durationIso: 'PT1M', durationSeconds: 60, url: 'https://youtu.be/' + id, thumbnailUrl: ''
   })
   const anchor = video('e2sUEzgvOxs', 48)
-  const expected = { ...video('lifvcMFafUs', 47), likedByMe: true }
+  const expected = video('lifvcMFafUs', 47)
   const olderLike = { ...video('older-like', 75), likedByMe: true }
   const skipped = video('unliked', 60)
   const saved = video('F2F0bWrZa2I', 30)
-  const videos = [olderLike, skipped, anchor, expected, saved, video('hidden', 20, 'hidden'), video('unsubscribed', 15, 'other'), video('expired', 750)]
+  const newest = video('newest', 10)
+  const videos = [olderLike, skipped, anchor, expected, saved, newest, video('hidden', 20, 'hidden'), video('unsubscribed', 15, 'other'), video('expired', 750)]
   let reference = { id: anchor.id, likedAt: published(1) }
   let likesAvailable = true
   let progress: VerticalProgress = { id: saved.id, publishedAt: saved.publishedAt, seconds: 2, finished: false }
@@ -395,8 +398,10 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
       settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
-        videos: videos.map((item) => ({ ...item, verticalLikedAt: !likesAvailable ? undefined : item.id === reference.id ? reference.likedAt : null })),
-        failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
+        videos: videos.map((item) => ({ ...item,
+          likedByMe: likesAvailable ? item.id === olderLike.id || item.id === reference.id : undefined,
+          verticalLikedAt: !likesAvailable ? undefined : item.id === reference.id ? reference.likedAt : null })),
+        failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: { sub: published(0) }, lastCompleteSyncAt: null
       },
       status: 'current', error: null
     } satisfies PersonalDashboard })
@@ -407,7 +412,8 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   })
   await visitVerticals()
   await expect(page.locator('#playing-title')).toHaveText(expected.id)
-  await expect.poll(() => progress.reference).toEqual(reference)
+  await expect.poll(() => progress.reference).toEqual({ id: anchor.id })
+  expect(progress.watchedThrough).toBeNull()
   const previous = page.getByRole('button', { name: 'Anterior' })
   const next = page.getByRole('button', { name: 'Siguiente' })
   const title = page.locator('#playing-title')
@@ -424,12 +430,18 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   await expect(title).toHaveText(expected.id)
   await next.click()
   await expect.poll(() => progress.id).toBe(saved.id)
+  expect(progress.watchedThrough).toEqual({ id: expected.id, publishedAt: expected.publishedAt })
+  await page.getByRole('link', { name: 'Volver al panel' }).click()
+  const ranking = page.locator('#ranking-sub')
+  await expect(ranking.getByRole('img', { name: /67 % visto estimado/ })).toBeVisible()
+  await ranking.getByRole('button', { name: 'Detalles estimación' }).click()
+  await expect(ranking.getByText(/2 min pendientes. Shorts vistos hasta/).locator('time')).toHaveAttribute('datetime', expected.publishedAt)
   progress.seconds = 17
   await visitVerticals()
   await expect(page.locator('#playing-title')).toHaveText(saved.id)
   await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)
   await previous.click()
-  await expect(title).toHaveText(expected.id)
+  await expect(title).toHaveText(anchor.id)
   expect(progress).toMatchObject({ id: saved.id, seconds: 17 })
   await next.click()
   await expect(title).toHaveText(saved.id)
@@ -440,10 +452,13 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   likesAvailable = true
   reference = { id: anchor.id, likedAt: published(0) }
   await visitVerticals()
-  await expect(title).toHaveText(expected.id)
+  await expect(title).toHaveText(saved.id)
   reference = { id: olderLike.id, likedAt: published(0) }
   await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
-  await expect(title).toHaveText(skipped.id)
+  await expect(title).toHaveText(saved.id)
+  reference = { id: saved.id, likedAt: published(3) }
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
+  await expect(title).toHaveText(newest.id)
 
   await test.step('vote from a player whose Google consent window has no opener', async () => {
     const tickets: string[] = []
@@ -493,9 +508,9 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
     approved = tickets[1]
     await second.close()
     await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
-    await expect(title).toHaveText(skipped.id)
-    await expect.poll(() => cached).toEqual([skipped.id])
-    expect(votes).toEqual([skipped.id])
+    await expect(title).toHaveText(newest.id)
+    await expect.poll(() => cached).toEqual([newest.id])
+    expect(votes).toEqual([newest.id])
   })
 })
 
@@ -618,6 +633,9 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await page.getByRole('link', { name: 'Volver a Mis Shorts' }).click()
   await expect(page.getByText('Canales ocultos (1)')).toHaveCount(0)
   expect(channelRules.alpha?.selectedCategories).toEqual({ short: true, long: true, live: true })
+  await expect(title).toHaveText(cachedLater.title)
+  await next.click()
+  await expect(title).toHaveText(newer.title)
   await next.click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
 })

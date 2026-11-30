@@ -28,7 +28,7 @@ import {
   type YouTubeSyncManager,
   type YouTubeSyncState
 } from '~/lib/youtubeSync'
-import { clearVerticalProgress, writeVerticalProgress } from '~/lib/verticalProgress'
+import { clearVerticalProgress, readVerticalProgress, verticalProgressKey, writeVerticalProgress } from '~/lib/verticalProgress'
 import { watchloadData } from '~/lib/watchloadData'
 import type { PersonalSettings } from '../../shared/personal'
 import type { VerticalProgress } from '~/lib/verticalQueue'
@@ -60,6 +60,7 @@ export function useYoutubeWatchload(preferCache = false) {
   const identityError = ref<YouTubeSyncError | null>(null)
   const rankingByName = ref(false)
   const hiddenVideoIds = shallowRef(new Set<string>())
+  const verticalProgress = shallowRef<VerticalProgress | null>(null)
   const preferences = ref<AccountContentPreferences | null>(null)
   const cache = import.meta.client ? createIndexedDbYouTubeCache() : null
   let syncManager: YouTubeSyncManager | null = null
@@ -71,7 +72,7 @@ export function useYoutubeWatchload(preferCache = false) {
     ? createMockYouTubeClient(new Date())
     : createYouTubeApiClient({ getAccessToken: auth.getAccessToken })
 
-  const data = computed(() => watchloadData(syncState.value?.snapshot, preferences.value))
+  const data = computed(() => watchloadData(syncState.value?.snapshot, preferences.value, verticalProgress.value, hiddenVideoIds.value))
 
   const error = computed(() => identityError.value ?? syncState.value?.error ?? null)
   const refreshing = computed(() => syncState.value?.refreshing ?? false)
@@ -113,6 +114,7 @@ export function useYoutubeWatchload(preferCache = false) {
       accountId.value = nextAccountId
       rankingByName.value = readRankingByName(nextAccountId)
       hiddenVideoIds.value = readHiddenVideos(nextAccountId)
+      verticalProgress.value = readVerticalProgress(nextAccountId)
       preferences.value = loadContentPreferences(nextAccountId)
       unsubscribeSync?.()
       const manager = ensureSyncManager()
@@ -166,6 +168,7 @@ export function useYoutubeWatchload(preferCache = false) {
     identityLoading.value = false
     identityError.value = null
     hiddenVideoIds.value = new Set()
+    verticalProgress.value = null
     preferences.value = null
   }
 
@@ -262,6 +265,9 @@ export function useYoutubeWatchload(preferCache = false) {
 
   function syncPreferences(event: StorageEvent) {
     const owner = accountId.value
+    if (owner && (event.key === null || event.key === verticalProgressKey(owner))) {
+      verticalProgress.value = readVerticalProgress(owner)
+    }
     if (owner && (event.key === null || event.key === rankingOrderKey(owner))) {
       rankingByName.value = readRankingByName(owner)
     }

@@ -37,8 +37,6 @@ export interface YouTubeUploadReference {
 export interface VerticalLike {
   id: string
   likedAt: string
-  /** A vote just sent from the player, awaiting YouTube's playlist timestamp. */
-  provisional?: true
 }
 
 export interface YouTubeRequestOptions {

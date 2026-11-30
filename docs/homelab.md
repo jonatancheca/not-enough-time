@@ -30,7 +30,7 @@ Prueba la llamada en homelab01 con:
 curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
 ```
 
-La llamada espera a que el servicio guarde el resultado en SQLite. Actualiza también la lista de Shorts y las fechas de sus votos. Devuelve la fecha de actualización y el número de canales, vídeos y Shorts. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
+La llamada espera a que el servicio guarde el resultado en SQLite. Actualiza también la lista de Shorts y sus «Me gusta». Devuelve la fecha de actualización y el número de canales, vídeos y Shorts. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
 
 Por ejemplo, esta entrada en `crontab -e` de `jona` actualiza los datos a las 06:00, hora del servidor:
 

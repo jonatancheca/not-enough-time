@@ -187,7 +187,7 @@ describe('watchload calculations', () => {
       .summary.channelRanking.find(({ channel }) => channel.id === 'beta')?.latestVideo).toBeUndefined()
   })
 
-  it('uses publication time independently by channel and category within 30 days', () => {
+  it('shares the newest liked Short across channels and keeps other formats independent', () => {
     const shorts = updateContentRule(createContentPreferences('owner'), 'beta', 'short', true)
     const preferences = updateContentRule(shorts, 'beta', 'live', true)
     const uploads = [
@@ -208,7 +208,7 @@ describe('watchload calculations', () => {
       seconds: 620,
       partial: true,
       categories: [
-        { category: 'short', seconds: 20, reference: { id: 'short-ref' } },
+        { category: 'short', seconds: 20, shortCutoff: { id: 'beta-ref' } },
         { category: 'long', seconds: 600, reference: { id: 'boundary' } },
         { category: 'live', seconds: null, ratingsUnavailable: false }
       ]
@@ -217,10 +217,24 @@ describe('watchload calculations', () => {
       seconds: 0,
       partial: false,
       categories: [
-        { category: 'short', seconds: 0, reference: { id: 'beta-ref' } },
+        { category: 'short', seconds: 0, shortCutoff: { id: 'beta-ref' } },
         { category: 'live', seconds: 0, reference: { id: 'beta-live' } }
       ]
     })
+  })
+
+  it('uses a manual mark after its Short disappears and counts same-time Shorts in queue order', () => {
+    const preferences = createContentPreferences('owner')
+    const date = isoDaysAgo(3)
+    const uploads = [
+      video('a', 'alpha', date, 90, 'none', 'vertical'),
+      video('c', 'alpha', date, 10, 'none', 'vertical'),
+      video('earlier', 'beta', isoDaysAgo(5), 60, 'none', 'vertical'),
+      { ...video('hidden', 'beta', isoDaysAgo(1), 30, 'none', 'vertical'), likedByMe: true }
+    ]
+    const estimates = buildPendingEstimates(channels, uploads, preferences, now, { id: 'b', publishedAt: date }, new Set(['hidden']))
+    expect(estimates.get('alpha')).toMatchObject({ seconds: 10, watchedPercent: 90 })
+    expect(estimates.get('beta')).toMatchObject({ seconds: 30, watchedPercent: 67 })
   })
 
   it('estimates watched time against the selected formats of the channel, independently of its publication share', () => {

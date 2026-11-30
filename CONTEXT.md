@@ -1,6 +1,6 @@
 # Not Enough Time
 
-Not Enough Time describe la presión que generan las publicaciones de los canales suscritos y la compara con el tiempo diario disponible de una persona. También estima el tiempo pendiente por canal a partir de los vídeos que la persona marca con «Me gusta».
+Not Enough Time describe la presión que generan las publicaciones de los canales suscritos y la compara con el tiempo diario disponible de una persona. Estima el tiempo pendiente a partir de los «Me gusta» y del avance en la cola de Shorts.
 
 ## Lenguaje
 
@@ -9,7 +9,7 @@ Duración total de los vídeos elegibles publicados por los canales suscritos du
 _Evitar_: Backlog, vídeos pendientes, vídeos no vistos
 
 **Último vídeo visto estimado**:
-Publicación más reciente con «Me gusta» dentro de los últimos 30 días para un canal y una categoría incluida. Los Shorts, los vídeos horizontales y los directos tienen referencias independientes.
+Para vídeos horizontales y directos, publicación más reciente con «Me gusta» dentro de los últimos 30 días del canal y formato. Los Shorts de todos los canales comparten el Short de referencia.
 _Evitar_: Último vídeo reproducido, último voto
 
 **Tiempo pendiente estimado**:
@@ -21,7 +21,7 @@ Porcentaje de la carga de publicación de los últimos 30 días que aporta el ca
 _Evitar_: Porcentaje visto, cuota de vídeos
 
 **Porcentaje visto estimado del canal**:
-Porción de la duración elegible publicada por el canal en los últimos 30 días que se estima vista según las referencias de «Me gusta». Solo se conoce cuando hay duración publicada y las referencias cubren toda esa duración.
+Porción de la duración elegible publicada por el canal en los últimos 30 días que se estima vista según las referencias de cada formato. Solo se conoce cuando hay duración publicada y las referencias cubren toda esa duración.
 _Evitar_: Cuota mensual del canal, porcentaje de vídeos reproducidos
 
 **Ritmo diario requerido**:
@@ -65,9 +65,9 @@ Publicación que la persona ha decidido apartar de «Vídeos recientes» y de la
 _Evitar_: Vídeo visto, canal excluido
 
 **Short de referencia**:
-Vídeo que recibió el «Me gusta» más reciente de la persona entre los Shorts disponibles de sus canales suscritos visibles, publicados en los últimos 30 días. Su fecha de publicación determina desde dónde continúa la cola de Shorts.
+El más reciente por orden de publicación entre el último Short que la persona dejó al pulsar «Siguiente» y los Shorts disponibles con «Me gusta». Ese Short y los anteriores en la cola cuentan como vistos para todos los canales de la cuenta.
 _Evitar_: Último vídeo visto estimado, último Short publicado
 
 **Cola de Shorts**:
-Secuencia de Shorts de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Al abrirla por primera vez con una referencia o al volver con una referencia nueva, empieza por la primera publicación posterior al Short de referencia. Si la referencia sigue siendo la misma, conserva el punto de reproducción. Al finalizar la reproducción, el Short sigue siendo el actual hasta que la persona elige avanzar. Si algunos canales fallan, la cola continúa con los vídeos disponibles. Cuando esos canales se recuperan, las publicaciones anteriores al punto guardado quedan atrás.
+Secuencia de Shorts disponibles de los canales suscritos, del más antiguo al más reciente y con un orden estable entre publicaciones simultáneas. Continúa después del Short de referencia y conserva el punto de reproducción del Short actual hasta que la persona decide avanzar.
 _Evitar_: Tiempo pendiente estimado por canal

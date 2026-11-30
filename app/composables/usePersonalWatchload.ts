@@ -6,6 +6,9 @@ import type { VerticalProgress } from '~/lib/verticalQueue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
 import type { PersonalDashboard, PersonalSession } from '../../shared/personal'
 
+// Client-side navigation can open the dashboard while the player is still saving.
+let saveQueue: Promise<unknown> = Promise.resolve()
+
 export function usePersonalWatchload(preferCache = false) {
   const session = ref<PersonalSession & { clientId?: string }>({ status: 'disconnected', accountId: null, generation: null })
   const status = ref<YouTubeAuthStatus>('disconnected')
@@ -13,6 +16,7 @@ export function usePersonalWatchload(preferCache = false) {
   const error = ref<YouTubeSyncError | null>(null)
   const syncState = shallowRef<YouTubeSyncState | null>(null)
   const settings = ref<PersonalDashboard['settings'] | null>(null)
+  const hiddenVideoIds = computed(() => new Set(settings.value?.hiddenVideoIds ?? []))
   const loading = ref(false)
   const sessionChecked = ref(false)
   const startupState = computed(() => {
@@ -21,7 +25,6 @@ export function usePersonalWatchload(preferCache = false) {
     if (error.value && (!sessionChecked.value || status.value === 'connected')) return 'error'
     return sessionChecked.value ? 'ready' : 'loading'
   })
-  let saveQueue: Promise<unknown> = Promise.resolve()
   let disposed = false
 
   const headers = () => ({ 'x-net-generation': session.value.generation ?? '' })
@@ -122,7 +125,7 @@ export function usePersonalWatchload(preferCache = false) {
     voteClientId: computed(() => session.value.clientId ?? ''),
     channelRule: (id: string) => settings.value ? getChannelContentRule(settings.value.preferences, id) : createChannelContentRule(),
     clearAllLocalData: disconnectAccount, disconnectAccount,
-    data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null)),
+    data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null, settings.value?.progress ?? null, hiddenVideoIds.value)),
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
     markCachedVideoLiked: (_owner: string, id: string, likedAt: string) => save('liked', { id, likedAt }),
@@ -137,7 +140,7 @@ export function usePersonalWatchload(preferCache = false) {
       void save('minutes', { minutes }).catch(() => {})
     },
     saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
-    hiddenVideoIds: computed(() => new Set(settings.value?.hiddenVideoIds ?? [])),
+    hiddenVideoIds,
     async setVideoHidden(id: string, hidden: boolean) {
       const generation = session.value.generation
       await save('hidden-video', { id, hidden })

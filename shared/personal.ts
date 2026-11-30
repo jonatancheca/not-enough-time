@@ -1,14 +1,15 @@
-import type { VerticalLike } from '../app/lib/youtubeTypes'
+import type { PublishedVideo } from '../app/lib/youtubeTypes'
 import type { AccountContentPreferences } from '../app/lib/contentRules'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 import type { YouTubeSyncErrorKind, YouTubeSyncStatus } from '../app/lib/youtubeSync'
 
-export interface VerticalProgress {
-  id: string
-  publishedAt: string
+export type ShortPublication = Pick<PublishedVideo, 'id' | 'publishedAt'>
+
+export interface VerticalProgress extends ShortPublication {
   seconds: number
   finished: boolean
-  reference?: VerticalLike | null
+  reference?: { id: string } | null
+  watchedThrough?: ShortPublication | null
 }
 
 export interface PersonalSession {

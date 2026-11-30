@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getVerticalVideos, matchingVerticalProgress, pendingVerticals } from '../app/lib/verticalQueue'
+import { cachedVerticalReference, getVerticalVideos, mergeVerticalProgress, pendingVerticals } from '../app/lib/verticalQueue'
 import type { PublishedVideo } from '../app/lib/youtubeTypes'
 
 const now = new Date('2026-11-30T12:00:00Z')
@@ -20,30 +20,33 @@ describe('vertical queue', () => {
       video('unknown', 1, { isVertical: undefined }), video('ended-live', 1, { liveStatus: 'completed' }),
       video('outside', 31), video('future', -1)
     ], now)
-    expect(pendingVerticals(ordered, null, { id: 'reference', likedAt: now.toISOString() }).map((v) => v.id)).toEqual(['next', 'newest'])
+    expect(pendingVerticals(ordered, null, cachedVerticalReference(ordered)!).map((v) => v.id)).toEqual(['same-time', 'next', 'newest'])
   })
 
-  it('opens the next publication after the latest vote despite legacy or differently anchored progress', () => {
-    const reference = { id: 'e2sUEzgvOxs', likedAt: now.toISOString() }
+  it('keeps legacy playback separate from an explicit advance', () => {
+    const reference = video('e2sUEzgvOxs', 4)
     const savedVideo = video('F2F0bWrZa2I', 1)
     const ordered = getVerticalVideos([savedVideo, video('lifvcMFafUs', 3), video(reference.id, 4)], now)
     const legacy = { id: savedVideo.id, publishedAt: savedVideo.publishedAt, seconds: 2, finished: false }
-    for (const saved of [legacy, { ...legacy, reference: { ...reference, likedAt: '2026-11-29T12:00:00.000Z' } }]) {
-      expect(pendingVerticals(ordered, matchingVerticalProgress(saved, reference), reference)[0]?.id).toBe('lifvcMFafUs')
-    }
-    expect(matchingVerticalProgress({ ...legacy, reference }, reference)?.seconds).toBe(2)
-    expect(matchingVerticalProgress(legacy, null)).toBe(legacy)
+    expect(pendingVerticals(ordered, legacy, reference)[0]?.id).toBe('lifvcMFafUs')
+    expect(pendingVerticals(ordered, { ...legacy, reference }, reference)[0]?.id).toBe(savedVideo.id)
+    const resumed = mergeVerticalProgress({ ...legacy, reference }, { ...legacy, reference, seconds: 5 })
+    expect(pendingVerticals(ordered, resumed, reference)[0]?.id).toBe(savedVideo.id)
+    const openedAfterHiding = { ...legacy, reference, watchedThrough: null }
+    expect(pendingVerticals(ordered, openedAfterHiding, reference)[0]?.id).toBe('lifvcMFafUs')
+    expect(pendingVerticals(ordered, { ...legacy, finished: true }, reference)).toEqual([])
   })
 
-  it('reconciles an in-player vote with its confirmed time and restarts for a later re-vote', () => {
-    const reference = { id: 'liked', likedAt: '2026-11-30T12:00:02.000Z' }
-    const saved = { id: 'advanced', publishedAt: now.toISOString(), seconds: 17, finished: false,
-      reference: { ...reference, provisional: true as const } }
-    const confirmed = { ...reference, likedAt: '2026-11-30T12:00:00.000Z' }
-    expect(matchingVerticalProgress(saved, confirmed)).toBe(saved)
-    expect(matchingVerticalProgress({ ...saved, reference }, confirmed)).toBeNull()
-    expect(matchingVerticalProgress(saved, { ...confirmed, likedAt: '2026-11-30T13:00:00.000Z' })).toBeNull()
-    expect(matchingVerticalProgress(saved, { ...confirmed, id: 'other' })).toBeNull()
+  it('chooses by publication even when the most recent vote is on an older Short', () => {
+    const older = video('old', 8, { likedByMe: true, verticalLikedAt: now.toISOString() })
+    const manual = video('manual', 5)
+    const newer = video('new', 3, { likedByMe: true, verticalLikedAt: video('vote', 2).publishedAt })
+    const next = video('next', 1)
+    const ordered = getVerticalVideos([newer, next, manual, older], now)
+    const saved = mergeVerticalProgress({ ...manual, finished: true, seconds: 0 }, { ...next, finished: false, seconds: 5 })
+    expect(cachedVerticalReference(ordered)).toBe(newer)
+    expect(pendingVerticals(ordered, saved, newer)).toEqual([next])
+    expect(pendingVerticals(ordered, saved, older)).toEqual([newer, next])
   })
 
   it('resumes a liked current video, then preserves pending videos with the same timestamp', () => {

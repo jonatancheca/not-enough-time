@@ -36,7 +36,7 @@ useSeoMeta({
             </h2>
             <p class="mt-3">
               Not Enough Time es una aplicación personal, disponible {{ personal ? 'solo para su responsable' : 'para su responsable y usuarios de prueba autorizados' }}. Mide la carga de publicación y estima el tiempo pendiente
-              por canal y tipo de vídeo a partir de tus «Me gusta», sin consultar el historial de reproducción.
+              por canal y tipo de vídeo a partir de tus «Me gusta» y de tu avance en Mis Shorts, sin consultar el historial de reproducción de YouTube.
               Este aviso no supone que Google o YouTube hayan aprobado un lanzamiento público ni
               certificado el cumplimiento de sus políticas.
             </p>
@@ -78,7 +78,7 @@ useSeoMeta({
             <p class="mt-3">
               Al votar en Mis Shorts o guardar en una lista desde Vídeos recientes, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto o añadir el vídeo a la lista elegida en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
-              El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual y avanza en la cola cuando pulsas «Siguiente».
+              El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual. Al pulsar «Siguiente», guarda el identificador y la fecha de publicación del Short que dejas para estimar qué Shorts has visto.
             </p>
             <p v-if="personal" class="mt-3">
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.

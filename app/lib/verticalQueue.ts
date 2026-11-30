@@ -1,12 +1,12 @@
 import { videoOrientation } from './contentRules'
 import { isWithinWindow, WATCHLOAD_WINDOWS } from './watchload'
-import type { PublishedVideo, VerticalLike } from './youtubeTypes'
+import type { PublishedVideo } from './youtubeTypes'
 
-import type { VerticalProgress } from '../../shared/personal'
+import type { ShortPublication, VerticalProgress } from '../../shared/personal'
 
 export type { VerticalProgress } from '../../shared/personal'
 
-function comparePublication(a: Pick<PublishedVideo, 'id' | 'publishedAt'>, b: Pick<PublishedVideo, 'id' | 'publishedAt'>) {
+export function comparePublication(a: ShortPublication, b: ShortPublication) {
   return Date.parse(a.publishedAt) - Date.parse(b.publishedAt) || a.id.localeCompare(b.id, 'en')
 }
 
@@ -15,32 +15,42 @@ export function getVerticalVideos(videos: PublishedVideo[], now: Date) {
     && isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS.month)).sort(comparePublication)
 }
 
-export function cachedVerticalReference(videos: PublishedVideo[]): VerticalLike | null | undefined {
-  let latest: VerticalLike | null = null
-  for (const video of videos) {
-    if (video.verticalLikedAt === undefined) return undefined
-    if (video.verticalLikedAt && (!latest || video.verticalLikedAt > latest.likedAt)) {
-      latest = { id: video.id, likedAt: video.verticalLikedAt }
-    }
-  }
-  return latest
+export function laterPublication(a: ShortPublication | null, b: ShortPublication | null) {
+  return a && (!b || comparePublication(a, b) > 0) ? a : b
 }
 
-export function matchingVerticalProgress(progress: VerticalProgress | null, reference: VerticalLike | null) {
-  const saved = progress?.reference
-  if (saved?.id !== reference?.id) return null
-  if (saved?.likedAt === reference?.likedAt) return progress
-  // YouTube timestamps a vote when it is processed, before the player receives confirmation.
-  if (saved?.provisional && reference && Math.abs(Date.parse(saved.likedAt) - Date.parse(reference.likedAt)) <= 60_000) return progress
-  return null
+export function latestLikedShort(ordered: PublishedVideo[]) {
+  return ordered.findLast((video) => video.likedByMe ?? Boolean(video.verticalLikedAt)) ?? null
 }
 
-export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalProgress | null, reference: VerticalLike | null) {
-  if (progress) {
-    const saved = ordered.findIndex((video) => video.id === progress.id)
-    if (saved >= 0) return ordered.slice(saved + Number(progress.finished))
-    return ordered.filter((video) => comparePublication(video, progress) > 0)
+export function cachedVerticalReference(ordered: PublishedVideo[]) {
+  const liked = latestLikedShort(ordered)
+  if (ordered.some((video) => video.likedByMe === undefined && video.verticalLikedAt === undefined
+    && (!liked || comparePublication(video, liked) > 0))) return undefined
+  return liked
+}
+
+export function manualShortMark(progress: VerticalProgress | null) {
+  if (!progress) return null
+  // A finished checkpoint in older accounts records an explicit press of Next.
+  const completed = progress.finished ? { id: progress.id, publishedAt: progress.publishedAt } : null
+  return laterPublication(progress.watchedThrough ?? null, completed)
+}
+
+export function mergeVerticalProgress(previous: VerticalProgress | null, next: VerticalProgress): VerticalProgress {
+  const watchedThrough = laterPublication(manualShortMark(previous), manualShortMark(next))
+  const keepsLegacyPosition = !watchedThrough && previous?.watchedThrough === undefined && previous?.id === next.id
+    && previous.reference?.id === next.reference?.id
+  return { ...next, watchedThrough: keepsLegacyPosition ? undefined : watchedThrough }
+}
+
+export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalProgress | null, liked: ShortPublication | null) {
+  const manual = manualShortMark(progress)
+  const cutoff = laterPublication(manual, liked)
+  const pending = cutoff ? ordered.filter((video) => comparePublication(video, cutoff) > 0) : ordered
+  if (progress && progress.watchedThrough === undefined && !progress.finished && progress.reference?.id === liked?.id) {
+    // Older accounts only had a playback position; keep it until they change Shorts.
+    return pending.filter((video) => comparePublication(video, progress) >= 0)
   }
-  const anchor = ordered.find((video) => video.id === reference?.id)
-  return anchor ? ordered.filter((video) => Date.parse(video.publishedAt) > Date.parse(anchor.publishedAt)) : ordered
+  return pending
 }

@@ -4,11 +4,12 @@ import { includesCategory, onlyShorts } from '~/lib/contentRules'
 import { formatInteger } from '~/lib/watchload'
 import { createYouTubeActions } from '~/lib/youtubeVote'
 import {
-  cachedVerticalReference, getVerticalVideos, matchingVerticalProgress, pendingVerticals,
+  cachedVerticalReference, getVerticalVideos, laterPublication, latestLikedShort, manualShortMark, mergeVerticalProgress, pendingVerticals,
   type VerticalProgress
 } from '~/lib/verticalQueue'
 import { readVerticalProgress, verticalProgressKey } from '~/lib/verticalProgress'
-import type { PublishedVideo, VerticalLike } from '~/lib/youtubeTypes'
+import type { PublishedVideo } from '~/lib/youtubeTypes'
+import type { ShortPublication } from '../../shared/personal'
 
 useSeoMeta({ title: 'Mis Shorts · Not Enough Time' })
 const { startupState, auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, voteClientId, requestVoteToken, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload(true)
@@ -16,7 +17,7 @@ const connected = computed(() => mockMode || auth.status.value === 'connected')
 const snapshot = computed(() => syncState.value?.snapshot)
 const progress = shallowRef<VerticalProgress | null>(null)
 // A vote takes effect once playback advances past it, or when the queue is reopened.
-const entryReference = shallowRef<VerticalLike | null>()
+const entryReference = shallowRef<ShortPublication | null>()
 const referenceError = ref('')
 const stage = ref<HTMLElement | null>(null)
 const emptyQueue = ref<HTMLElement | null>(null)
@@ -31,7 +32,6 @@ const voteError = ref('')
 const cancelConsent = shallowRef<(() => void) | null>(null)
 const likedHere = ref(new Set<string>())
 let voter: ReturnType<typeof createYouTubeActions> | undefined
-let nextVote: { reference: VerticalLike, publishedAt: string } | undefined
 let upgradingCache = false
 
 watch([accountId, connected], ([id, available]) => {
@@ -46,7 +46,6 @@ watch([accountId, connected], ([id, available]) => {
   history.value = []
   review.value = null
   autoplay.value = false
-  nextVote = undefined
   upgradingCache = false
   entryReference.value = undefined
   referenceError.value = ''
@@ -74,35 +73,40 @@ watch([legacyCache, publicationsReady, cachedReference, refreshing], ([old, avai
       upgradingCache = true
       void refresh()
     } else if (!busy && available) {
-      referenceError.value = 'No se pudo consultar tu último «Me gusta». Pulsa Actualizar para reintentar.'
+      referenceError.value = 'No se pudieron consultar tus «Me gusta». Pulsa Actualizar para reintentar.'
     }
     return
   }
-  if (available && entryReference.value === undefined && videos.value.length) {
+  const lostReference = entryReference.value && !videos.value.some((video) => video.id === entryReference.value?.id)
+  if (available && videos.value.length && (entryReference.value === undefined || lostReference)) {
     entryReference.value = reference
     referenceError.value = ''
   }
 }, { immediate: true })
 
 async function refreshQueue() {
+  const previous = laterPublication(manualShortMark(progress.value), entryReference.value ?? null)
   await refresh()
+  if (error.value && error.value.kind !== 'partial_channel') return
+  if (personal && profile.value?.progress) progress.value = mergeVerticalProgress(progress.value, profile.value.progress)
   const reference = cachedReference.value
-  if (reference === undefined || (error.value && error.value.kind !== 'partial_channel')) return
-  if (reference?.id !== entryReference.value?.id || reference?.likedAt !== entryReference.value?.likedAt) {
+  if (reference === undefined) return
+  if (laterPublication(manualShortMark(progress.value), reference)?.id !== previous?.id) {
     history.value = []
     review.value = null
   }
-  nextVote = undefined
   entryReference.value = reference
   referenceError.value = ''
 }
 
-const playbackReference = computed(() => entryReference.value === undefined && referenceError.value
-  ? progress.value?.reference
-  : entryReference.value)
+const playbackReference = computed(() => {
+  if (entryReference.value !== undefined || !referenceError.value) return entryReference.value
+  const saved = videos.value.find((video) => video.id === progress.value?.reference?.id)
+  const known = laterPublication(saved ?? null, latestLikedShort(videos.value))
+  return progress.value || known ? known : undefined
+})
 const ready = computed(() => publicationsReady.value && (!videos.value.length || playbackReference.value !== undefined))
-const resume = computed(() => matchingVerticalProgress(progress.value, playbackReference.value ?? null))
-const pending = computed(() => ready.value ? pendingVerticals(videos.value, resume.value, playbackReference.value ?? null) : [])
+const pending = computed(() => ready.value ? pendingVerticals(videos.value, progress.value, playbackReference.value ?? null) : [])
 const current = computed(() => {
   if (!ready.value) return undefined
   const previousId = review.value === null ? undefined : history.value[review.value]
@@ -110,7 +114,7 @@ const current = computed(() => {
 })
 const channel = computed(() => snapshot.value?.subscriptions.find((item) => item.id === current.value?.channelId))
 function hasLike(video: PublishedVideo) {
-  return video.likedByMe === true || likedHere.value.has(video.id) || playbackReference.value?.id === video.id
+  return (video.likedByMe ?? Boolean(video.verticalLikedAt)) || likedHere.value.has(video.id) || playbackReference.value?.id === video.id
 }
 const liked = computed(() => current.value && hasLike(current.value))
 const historyPosition = computed(() => review.value ?? history.value.length)
@@ -150,8 +154,8 @@ async function hideChannel(channelId: string) {
 
 function storeProgress(next: VerticalProgress) {
   if (!accountId.value || !connected.value) return
-  progress.value = next
-  void saveProgress(next).then(() => {
+  progress.value = mergeVerticalProgress(progress.value, next)
+  void saveProgress(progress.value).then(() => {
     storageFailed.value = false
   }, () => {
     storageFailed.value = true
@@ -159,26 +163,20 @@ function storeProgress(next: VerticalProgress) {
 }
 
 function checkpoint(video: PublishedVideo, seconds: number, finished = false) {
-  if (nextVote && Date.parse(video.publishedAt) > Date.parse(nextVote.publishedAt)) {
-    entryReference.value = nextVote.reference
-    nextVote = undefined
-  }
-  const reference = playbackReference.value ?? null
-  const saved = progress.value?.reference
-  const keepProvisional = saved?.provisional && saved.id === reference?.id && saved.likedAt === reference.likedAt
-  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference: keepProvisional ? saved : reference })
+  const reference = playbackReference.value ? { id: playbackReference.value.id } : null
+  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference })
 }
 
 watch(() => current.value?.id, () => {
   voteError.value = ''
   const video = current.value
-  if (video && review.value === null && resume.value?.id !== video.id) checkpoint(video, 0)
+  if (video && review.value === null && progress.value?.id !== video.id) checkpoint(video, 0)
 })
 
 function savePosition(id: string, seconds: number) {
   const video = current.value
-  if (review.value !== null || !video || video.id !== id || resume.value?.finished
-    || resume.value?.seconds === seconds) return
+  if (review.value !== null || !video || video.id !== id || progress.value?.finished
+    || progress.value?.seconds === seconds) return
   checkpoint(video, seconds)
 }
 
@@ -187,6 +185,10 @@ function next() {
   if (!video) return
   autoplay.value = true
   if (review.value !== null) {
+    if (progress.value) {
+      const watchedThrough = laterPublication(manualShortMark(progress.value), { id: video.id, publishedAt: video.publishedAt })
+      storeProgress({ ...progress.value, watchedThrough })
+    }
     review.value = review.value + 1 < history.value.length ? review.value + 1 : null
     return
   }
@@ -224,13 +226,7 @@ async function like() {
     if (session !== voter) return
     likedHere.value.add(video.id)
     const likedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString()
-    nextVote = { reference: { id: video.id, likedAt, provisional: true }, publishedAt: video.publishedAt }
     await markCachedVideoLiked(owner, video.id, likedAt)
-    // Playback can advance while Google confirms the vote.
-    const active = current.value
-    if (session === voter && review.value === null && active && progress.value?.id === active.id && active.id !== video.id) {
-      checkpoint(active, progress.value.seconds, progress.value.finished)
-    }
   } catch (cause) {
     if (session === voter && current.value?.id === video.id) {
       voteError.value = likedHere.value.has(video.id)
@@ -266,7 +262,7 @@ onBeforeUnmount(() => {
     <section v-if="current" ref="stage" tabindex="-1" aria-labelledby="playing-title" class="playback-screen">
       <VerticalPlayer
         :key="accountId ?? undefined" :video="current"
-        :start="resume?.id === current.id ? resume.seconds : 0" :autoplay="autoplay"
+        :start="progress?.id === current.id ? progress.seconds : 0" :autoplay="autoplay"
         @position="savePosition"
       />
       <div class="playback-controls">

@@ -6,6 +6,7 @@ import { changeChannelRule, createChannelContentRule, type ChannelContentRule, t
 import type { YouTubeCacheSnapshot, YouTubeCacheStore } from '../../app/lib/youtubeCache'
 import { YOUTUBE_CACHE_RETENTION_MS } from '../../app/lib/youtubeCache'
 import type { PersonalSettings, VerticalProgress } from '../../shared/personal'
+import { mergeVerticalProgress } from '../../app/lib/verticalQueue'
 
 export interface Connection {
   owner: string
@@ -90,6 +91,22 @@ export function personalSettings(db: DatabaseSync, connection: Connection): Pers
     minutes: connection.minutes,
     rankingByName: Boolean(connection.rankingByName),
     progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
+  }
+}
+
+export function saveVerticalProgress(db: DatabaseSync, generation: string, next: VerticalProgress) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const current = readConnection(db)
+    if (current?.generation === generation) {
+      const previous: VerticalProgress | null = current.progress ? JSON.parse(current.progress) : null
+      const merged = mergeVerticalProgress(previous, next)
+      db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(merged), generation)
+    }
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
   }
 }
 

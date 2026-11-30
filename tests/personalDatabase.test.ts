@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, setVideoHidden } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, saveVerticalProgress, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 
 describe('personal SQLite storage', () => {
@@ -45,6 +45,8 @@ describe('personal SQLite storage', () => {
         minutes: 45, rankingByName: false, progress, preferences: { channelRules: { subscription: { selectedCategories: { short: true } } } }
       })
       expect(personalSettings(db, c).preferences.channelRules.playback?.selectedCategories).toEqual({ short: false, long: true, live: true })
+      saveVerticalProgress(db, c.generation, { ...progress, finished: true })
+      saveVerticalProgress(db, c.generation, { ...progress, id: 'stale', publishedAt: '2026-11-29T12:00:00Z' })
       expect(saveChannelRule(db, c.owner, 'subscription', 'hideShorts', true)).toMatchObject({ excluded: true })
       expect(saveChannelRule(db, c.owner, 'subscription', 'excluded', false)).toEqual({
         excluded: false, selectedCategories: { short: true, long: false, live: false }
@@ -57,6 +59,7 @@ describe('personal SQLite storage', () => {
       setVideoHidden(db, c.owner, 'video-2', false)
       db.close()
       db = openPersonalDatabase(filename)
+      expect(personalSettings(db, readConnection(db)!).progress?.watchedThrough).toEqual({ id: progress.id, publishedAt: progress.publishedAt })
       expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       const cache = personalCache(db, c)
       const snapshot: YouTubeCacheSnapshot = { version: 1, accountId: c.owner, subscriptions: [], videos: [],

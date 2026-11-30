@@ -1,6 +1,6 @@
 import { finishPersonalVoteConsent, startPersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
-import { readConnection, personalSettings, saveChannelRule, setVideoHidden } from '../../utils/personalDatabase'
+import { readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -73,10 +73,14 @@ export default defineEventHandler(async (event) => {
       if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))
         || !Number.isFinite(body.seconds) || body.seconds < 0 || typeof body.finished !== 'boolean') throw invalid()
       const ref = body.reference
-      if (ref != null && (!validId(ref.id) || typeof ref.likedAt !== 'string' || !Number.isFinite(Date.parse(ref.likedAt)))) throw invalid()
-      const reference = ref ? { id: ref.id, likedAt: new Date(ref.likedAt).toISOString(), ...(ref.provisional === true && { provisional: true }) } : null
-      const progress = { id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished, reference }
-      db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(progress), c.generation)
+      if (ref != null && !validId(ref.id)) throw invalid()
+      const mark = body.watchedThrough
+      if (mark != null && (!validId(mark.id) || typeof mark.publishedAt !== 'string' || !Number.isFinite(Date.parse(mark.publishedAt)))) throw invalid()
+      saveVerticalProgress(db, c.generation, {
+        id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished,
+        reference: ref ? { id: ref.id } : null,
+        watchedThrough: mark ? { id: mark.id, publishedAt: new Date(mark.publishedAt).toISOString() } : null
+      })
       break
     }
     case 'liked': {

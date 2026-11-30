@@ -71,7 +71,7 @@ useSeoMeta({
               comparación con capacidad son métricas calculadas por Not Enough Time. No son datos,
               recomendaciones ni certificaciones proporcionados o aprobados por YouTube. La
               aplicación estima el tiempo pendiente a partir de tus «Me gusta» y de la fecha de
-              publicación de los vídeos de los últimos 30 días. El historial de reproducción queda fuera del cálculo.
+              publicación de los vídeos de los últimos 30 días. Para los Shorts también cuenta tu avance con «Siguiente». El historial de reproducción de YouTube queda fuera del cálculo.
             </p>
           </section>
 

@@ -8,12 +8,15 @@ import {
   type VideoContentCategory
 } from './contentRules'
 import { isWithinWindow, sumSeconds, WATCHLOAD_WINDOWS } from './watchload'
+import { comparePublication, getVerticalVideos, laterPublication, latestLikedShort } from './verticalQueue'
+import type { ShortPublication } from '../../shared/personal'
 import type { PublishedVideo, SubscribedChannel } from './youtubeTypes'
 
 interface CategoryEstimate {
   category: VideoContentCategory
   label: string
   reference?: PublishedVideo
+  shortCutoff?: ShortPublication
   seconds: number | null
   ratingsUnavailable: boolean
 }
@@ -29,7 +32,9 @@ export function buildPendingEstimates(
   channels: SubscribedChannel[],
   eligibleVideos: PublishedVideo[],
   preferences: AccountContentPreferences,
-  now: Date
+  now: Date,
+  watchedThrough: ShortPublication | null = null,
+  hiddenVideoIds: ReadonlySet<string> = new Set()
 ): Map<string, ChannelPendingEstimate> {
   const videosByChannel = new Map<string, PublishedVideo[]>()
   for (const video of eligibleVideos) {
@@ -40,6 +45,10 @@ export function buildPendingEstimates(
     }
   }
 
+  const subscribed = new Set(channels.map((channel) => channel.id))
+  const shorts = getVerticalVideos(eligibleVideos, now).filter((video) => subscribed.has(video.channelId)
+    && !hiddenVideoIds.has(video.id) && includesCategory(preferences.channelRules[video.channelId], 'short'))
+  const shortCutoff = laterPublication(watchedThrough, latestLikedShort(shorts))
   const estimates = new Map<string, ChannelPendingEstimate>()
   for (const channel of channels) {
     const rule = getChannelContentRule(preferences, channel.id)
@@ -53,7 +62,14 @@ export function buildPendingEstimates(
     let coveredSeconds = 0
     const categories = enabled.map(({ key, label }) => {
       const matching = videos.filter((video) => classifyVideoContent(video) === key)
-      const reference = matching.find((video) => video.likedByMe === true)
+      if (key === 'short' && matching.length && shortCutoff) {
+        const later = matching.filter((video) => comparePublication(video, shortCutoff) > 0)
+        const ratingsUnavailable = !watchedThrough && later.some((video) => video.likedByMe === undefined && video.verticalLikedAt === undefined)
+        const seconds = ratingsUnavailable ? null : sumSeconds(later)
+        if (seconds !== null) coveredSeconds += sumSeconds(matching)
+        return { category: key, label, shortCutoff, seconds, ratingsUnavailable }
+      }
+      const reference = key === 'short' ? undefined : matching.find((video) => video.likedByMe === true)
       const referenceTime = reference ? Date.parse(reference.publishedAt) : -Infinity
       const later = matching.filter((video) => Date.parse(video.publishedAt) > referenceTime)
       const ratingsUnavailable = later.some((video) => video.likedByMe === undefined)

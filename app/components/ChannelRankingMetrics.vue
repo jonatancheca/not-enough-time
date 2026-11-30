@@ -77,7 +77,11 @@ function pendingDuration(seconds: number): string {
     <dl class="mt-2 grid gap-3 border-t border-slate-200 py-3 sm:grid-cols-3">
       <div v-for="type in visibleEstimate.categories" :key="type.category" class="min-w-0">
         <dt class="font-semibold text-slate-800">{{ type.label }}</dt>
-        <dd v-if="type.reference && type.seconds !== null" class="mt-1 text-slate-700">
+        <dd v-if="type.shortCutoff && type.seconds !== null" class="mt-1 text-slate-700">
+          {{ pendingDuration(type.seconds) }} pendientes. Shorts vistos hasta el
+          <time :datetime="type.shortCutoff.publishedAt">{{ new Date(type.shortCutoff.publishedAt).toLocaleString('es-ES') }}</time>.
+        </dd>
+        <dd v-else-if="type.reference && type.seconds !== null" class="mt-1 text-slate-700">
           {{ pendingDuration(type.seconds) }} pendientes. Último vídeo visto estimado:
           <a :href="type.reference.url" class="inline-block min-h-6 min-w-6 break-words font-medium text-red-800 underline">
             {{ type.reference.title }}

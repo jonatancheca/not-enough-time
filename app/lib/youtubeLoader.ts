@@ -1,7 +1,7 @@
 import { normalizeYouTubeSyncError, type YouTubeSnapshotLoader } from './youtubeSync'
 import type { YouTubeClient } from './youtubeTypes'
 import { WATCHLOAD_WINDOWS } from './watchload'
-import { getVerticalVideos } from './verticalQueue'
+import { cachedVerticalReference, getVerticalVideos } from './verticalQueue'
 
 const LOAD_CONCURRENCY = 4
 
@@ -72,10 +72,7 @@ export function createYouTubeSnapshotLoader(
     }
 
     const verticals = getVerticalVideos(videos, now())
-    const candidates = verticals.filter((video) => video.likedByMe !== false)
-    for (const video of verticals) {
-      if (video.likedByMe === false) video.verticalLikedAt = null
-    }
+    const candidates = verticals.filter((video) => video.likedByMe === undefined)
     if (candidates.length) {
       try {
         const votes = await client.listVerticalLikes(candidates.map((video) => video.id), { signal })
@@ -88,7 +85,7 @@ export function createYouTubeSnapshotLoader(
         const { kind } = normalizeYouTubeSyncError(error)
         const savedQueue = previous && getVerticalVideos(previous.videos, now())
         if (signal.aborted || kind === 'token_expired' || kind === 'permission_revoked'
-          || (savedQueue?.length && savedQueue.every((video) => video.verticalLikedAt !== undefined))) throw error
+          || (savedQueue?.length && cachedVerticalReference(savedQueue) !== undefined)) throw error
         // On first sync the dashboard can still show publications while Shorts offers a retry.
       }
     }
