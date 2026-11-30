@@ -29,7 +29,7 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
         name: 'Horas publicadas por tus suscripciones'
       })).toBeVisible()
       await expect(page.getByRole('heading', {
-        name: 'Acceso de solo lectura a YouTube'
+        name: 'Conexión con YouTube'
       })).toBeVisible()
       await expect(page.getByRole('heading', {
         name: 'Uso personal y usuarios de prueba autorizados'
@@ -142,6 +142,134 @@ test('terms are generated, public and linked to governing policies', async ({ pa
       expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth + 1)
     })
   }
+})
+
+test('the Premium trial switches embeds and accepts shared links without OAuth', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route('https://accounts.google.com/**', (route) =>
+    route.fulfill({ body: '', contentType: 'text/javascript' }))
+  await page.route('https://www.youtube.com/embed/**', (route) =>
+    route.fulfill({ body: '<html lang="es"><title>Reproductor de prueba</title></html>', contentType: 'text/html' }))
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Probar YouTube Premium' }).click()
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(basePath)}prueba-premium/$`))
+  expect((await page.reload())?.ok()).toBe(true)
+
+  const player = page.locator('iframe[title^="Reproductor de YouTube"]')
+  const previous = page.getByRole('button', { name: 'Anterior' })
+  const next = page.getByRole('button', { name: 'Siguiente' })
+  const input = page.getByLabel('Probar otro vídeo o Short')
+  const load = page.getByRole('button', { name: 'Cargar vídeo' })
+  const expectVideo = (id: string) => expect(player)
+    .toHaveAttribute('src', `https://www.youtube.com/embed/${id}?playsinline=1`)
+
+  await expect(previous).toBeDisabled()
+  await expectVideo('MFzDaBzBlL0')
+  await next.click()
+  await expectVideo('FKsghZt8bLs')
+  await expect(next).toBeDisabled()
+  await previous.click()
+  await expectVideo('MFzDaBzBlL0')
+
+  await input.fill('https://example.org/watch?v=AbCd1234_Xy')
+  await load.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expectVideo('MFzDaBzBlL0')
+
+  await input.fill('https://m.youtube.com/shorts/AbCd1234_Xy?si=test')
+  await load.click()
+  await expectVideo('AbCd1234_Xy')
+  await expect(page.getByRole('link', { name: /Ver en YouTube/ }))
+    .toHaveAttribute('href', 'https://www.youtube.com/watch?v=AbCd1234_Xy')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await input.fill('https://youtu.be/MFzDaBzBlL0?si=test')
+  await load.click()
+  await expect(previous).toBeDisabled()
+  await expectVideo('MFzDaBzBlL0')
+  await expect(page.getByRole('heading', { name: /1 de 3/ })).toBeVisible()
+})
+
+test('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
+  const votes: string[] = []
+  const ids = ['older', 'reference', 'current', 'later', 'horizontal']
+  const date = (id: string) => new Date(Date.now() - (5 - ids.indexOf(id)) * 86400000).toISOString()
+  await page.route('**/verticales/', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace('googleClientId:""', 'googleClientId:"fixture.apps.googleusercontent.com"')
+    await route.fulfill({ response, body })
+  })
+  await page.route('https://accounts.google.com/gsi/client', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `let votesRequested = 0;
+      window.google = { accounts: { oauth2: { initTokenClient(config) {
+        return { requestAccessToken() {
+          const vote = config.scope.endsWith('/youtube.force-ssl');
+          if (vote && ++votesRequested === 1) return config.callback({error: 'access_denied'});
+          config.callback({access_token: vote ? 'vote-fixture' : 'read-fixture', expires_in: 3600, scope: config.scope});
+        }};
+      } } } };`
+  }))
+  await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const endpoint = url.pathname.split('/').at(-1)
+    let items: unknown[] = []
+    if (endpoint === 'channels') {
+      items = url.searchParams.has('mine') ? [{ id: 'owner' }] : [{ id: 'channel', contentDetails: { relatedPlaylists: { uploads: 'uploads' } } }]
+    } else if (endpoint === 'subscriptions') {
+      items = [{ snippet: { resourceId: { channelId: 'channel' }, title: 'Canal', thumbnails: { default: { url: 'https://example.org/avatar' } } } }]
+    } else if (endpoint === 'playlistItems') {
+      items = ids.map((id) => ({ contentDetails: { videoId: id, videoPublishedAt: date(id) } }))
+    } else if (endpoint === 'videos') {
+      items = ids.map((id) => ({
+        id, snippet: { channelId: 'channel', title: id, publishedAt: date(id), thumbnails: { default: { url: 'https://example.org/video' } } },
+        contentDetails: { duration: 'PT8M' }, player: { embedWidth: id === 'horizontal' ? '1280' : '405', embedHeight: '720' }
+      }))
+    } else if (endpoint === 'getRating') {
+      items = ids.map((id) => ({ videoId: id, rating: ['reference', 'horizontal'].includes(id) ? 'like' : 'none' }))
+    } else if (endpoint === 'rate') {
+      expect(request.method()).toBe('POST')
+      expect(request.headers().authorization).toBe('Bearer vote-fixture')
+      votes.push(url.searchParams.get('id')!)
+      await route.fulfill({ status: 204 })
+      return
+    }
+    await route.fulfill({ json: { items } })
+  })
+  await page.goto('./verticales/')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Conectar cuenta' }).click()
+  await expect(page.locator('#playing-title')).toHaveText('current')
+  const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
+  await like.click()
+  await expect(page.getByRole('alert')).toContainText('Google no concedió')
+  expect(votes).toEqual([])
+  await like.click()
+  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(page.locator('#playing-title')).toHaveText('later')
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+  expect(votes).toEqual(['current'])
+})
+
+test('installed app opens the vertical queue inside the Pages scope', async ({ page, request }) => {
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
+  await page.goto('./verticales/')
+  await expect(page.getByRole('heading', { name: 'Mis verticales' })).toBeVisible()
+  const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href')
+  expect(manifestPath).toBe(`${basePath}manifest.webmanifest`)
+  const response = await request.get(manifestPath!)
+  expect(response.headers()['content-type']).toContain('application/manifest+json')
+  const manifest = await response.json()
+  expect(manifest).toMatchObject({ id: basePath, scope: basePath, start_url: `${basePath}verticales/`, display: 'standalone' })
+  expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512'])
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true)
+  const session = await page.context().newCDPSession(page)
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
+  const { installabilityErrors } = await session.send('Page.getInstallabilityErrors')
+  expect(installabilityErrors).toEqual([])
 })
 
 function normalizeBasePath(value: string): string {

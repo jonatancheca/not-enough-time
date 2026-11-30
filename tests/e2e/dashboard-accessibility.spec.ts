@@ -66,6 +66,57 @@ test('channel rules recalculate the pending estimate and cached likes survive re
   await expect(disclosure).toHaveCount(0)
 })
 
+test('vertical queue resumes the same second, votes independently and advances on end', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({
+    contentType: 'text/html', body: '<html lang="es"><title>Vídeo</title></html>'
+  }))
+  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.YT = { Player: class {
+      constructor(frame, { events }) {
+        this.videoId = new URL(frame.src).pathname.split('/').pop()
+        queueMicrotask(() => events.onReady())
+        this.listener = event => events.onStateChange({ data: event.detail })
+        window.addEventListener('fixture-player-state', this.listener)
+      }
+      getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.videoId }
+      loadVideoById({ videoId }) { this.videoId = videoId }
+      cueVideoById({ videoId }) { this.videoId = videoId }
+      getCurrentTime() { return 17 }
+      destroy() { window.removeEventListener('fixture-player-state', this.listener) }
+    } }; window.onYouTubeIframeAPIReady()`
+  }))
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Ver mis verticales' }).click()
+  const title = page.locator('#playing-title')
+  await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
+  await expectNoHorizontalOverflow(page)
+  await page.getByRole('button', { name: 'Me gusta en YouTube' }).click()
+  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
+  const playerState = (code: number) => page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent('fixture-player-state', { detail }))
+  }, code)
+  await playerState(1)
+  await playerState(2)
+  await page.reload()
+  await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /start=17/)
+  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
+  await playerState(0)
+  await expect(title).toHaveText('Por qué el océano cambia el clima de una ciudad')
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+})
+
 test('period and incremental list work fully from keyboard with useful focus and announcements', async ({ page }) => {
   await page.setViewportSize({ height: 800, width: 1280 })
   await page.goto('./', { waitUntil: 'domcontentloaded' })
@@ -107,4 +158,55 @@ test('period and incremental list work fully from keyboard with useful focus and
   await expect(page.locator('#video-list-status')).toHaveText(
     'Mostrando 10 de 16 vídeos de los últimos 30 días.'
   )
+})
+
+test('paginates subscriptions and stays on the current page when editing a rule', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.locator('#channel-dev-pragmatico')).toBeVisible()
+  const pager = page.getByRole('navigation', { name: 'Paginación de canales' })
+  await expect(pager).toHaveCount(0)
+
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('not-enough-time')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction('youtube-api-snapshots', 'readwrite')
+      const store = tx.objectStore('youtube-api-snapshots')
+      const get = store.get('mock-youtube-account')
+      get.onsuccess = () => {
+        const snapshot = get.result
+        for (let i = snapshot.subscriptions.length; i < 12; i++) {
+          snapshot.subscriptions.push({ ...snapshot.subscriptions[0], id: `test-${i}`, title: `Canal ${i}` })
+        }
+        store.put(snapshot)
+      }
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onabort = () => {
+        db.close()
+        reject(tx.error)
+      }
+    }
+  }))
+  await page.reload()
+  const channels = page.locator('article[id^="channel-"]')
+  const previous = pager.getByRole('button', { name: 'Anterior' })
+  const next = pager.getByRole('button', { name: 'Siguiente' })
+  await expect(channels).toHaveCount(10)
+  await expect(previous).toBeDisabled()
+  await next.focus()
+  await page.keyboard.press('Enter')
+  await expect(channels).toHaveCount(2)
+  await expect(channels.first()).toBeFocused()
+  await expect(next).toBeDisabled()
+  await channels.first().getByRole('checkbox').first().check()
+  await expect(pager.getByRole('status')).toHaveText('Página 2 de 2')
+  await previous.click()
+  await expect(channels).toHaveCount(10)
+  await expect(pager.getByRole('status')).toHaveText('Página 1 de 2')
+  await next.click()
+  await expect(channels.first().getByRole('checkbox').first()).toBeChecked()
 })

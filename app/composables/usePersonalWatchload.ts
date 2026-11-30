@@ -1,0 +1,126 @@
+import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
+import { createChannelContentRule, getChannelContentRule, setChannelExcluded, setContentCategoryExcluded, type VideoContentCategory } from '~/lib/contentRules'
+import { watchloadData } from '~/lib/watchloadData'
+import type { VerticalProgress } from '~/lib/verticalQueue'
+import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
+import type { PersonalDashboard, PersonalSession } from '../../shared/personal'
+
+export function usePersonalWatchload() {
+  const session = ref<PersonalSession & { clientId?: string }>({ status: 'disconnected', accountId: null, generation: null })
+  const status = ref<YouTubeAuthStatus>('disconnected')
+  const authError = ref<string | null>(null)
+  const error = ref<YouTubeSyncError | null>(null)
+  const syncState = shallowRef<YouTubeSyncState | null>(null)
+  const settings = ref<PersonalDashboard['settings'] | null>(null)
+  const loading = ref(false)
+  let saveQueue: Promise<unknown> = Promise.resolve()
+  let disposed = false
+
+  const headers = () => ({ 'x-net-generation': session.value.generation ?? '' })
+  async function inspect() {
+    const result = await $fetch<PersonalSession & { clientId: string }>('/api/personal/session')
+    session.value = result
+    status.value = result.status
+    if (status.value !== 'connected') {
+      settings.value = null
+      syncState.value = null
+    }
+  }
+
+  async function dashboard(force = false) {
+    if (loading.value) return
+    loading.value = true
+    if (force) authError.value = null
+    error.value = null
+    try {
+      await saveQueue
+      await inspect()
+      if (status.value !== 'connected' || !session.value.accountId) return
+      const result = await $fetch<PersonalDashboard>(force ? '/api/personal/refresh' : '/api/personal/dashboard', {
+        method: force ? 'POST' : 'GET', headers: headers()
+      })
+      if (disposed) return
+      settings.value = result.settings
+      error.value = result.error ? new YouTubeSyncError(result.error.message, result.error) : null
+      syncState.value = {
+        accountId: result.settings.preferences.accountId, snapshot: result.snapshot, status: result.status,
+        stale: result.status === 'stale', partial: result.status === 'partial', refreshing: false, error: error.value
+      }
+    } catch {
+      authError.value = 'No se pudo cargar la conexión. Vuelve a abrir la aplicación o pulsa Actualizar.'
+      error.value = new YouTubeSyncError(authError.value, { kind: 'network' })
+      await inspect().catch(() => {})
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function connect() {
+    authError.value = null
+    try {
+      const result = await $fetch<{ url: string }>('/api/personal/connect', { method: 'POST' })
+      window.location.assign(result.url)
+    } catch {
+      authError.value = 'No se pudo iniciar la autorización de Google.'
+    }
+  }
+  async function disconnectAccount() {
+    try {
+      await saveQueue
+      await $fetch('/api/personal/disconnect', { method: 'POST', headers: headers() })
+      await inspect()
+      error.value = null
+    } catch {
+      authError.value = 'No se pudo desconectar YouTube. Vuelve a intentarlo.'
+    }
+  }
+
+  function save(action: 'minutes' | 'progress' | 'rule' | 'liked', body: Record<string, unknown>) {
+    const requestHeaders = headers()
+    const saved = saveQueue.then(() => $fetch('/api/personal/' + action, {
+      method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
+    }))
+    saveQueue = saved.catch(() => {
+      error.value = new YouTubeSyncError('No se pudo guardar el cambio en el servidor. Pulsa Actualizar y vuelve a intentarlo.', { kind: 'network' })
+    })
+    return saved
+  }
+
+  function updateRule(channel: string, field: 'excluded' | VideoContentCategory, value: boolean) {
+    const profile = settings.value
+    if (!profile) return
+    profile.preferences = field === 'excluded'
+      ? setChannelExcluded(profile.preferences, channel, value)
+      : setContentCategoryExcluded(profile.preferences, channel, field, value)
+    void save('rule', { channel, field, value }).catch(() => {})
+  }
+  onMounted(() => {
+    const issue = new URLSearchParams(window.location.search).get('youtube')
+    if (issue) authError.value = issue === 'account' ? 'Selecciona la misma cuenta de YouTube.' : 'Google no concedió el acceso.'
+    void dashboard()
+  })
+  onScopeDispose(() => {
+    disposed = true
+  })
+
+  return {
+    personal: true,
+    profile: settings,
+    accountId: computed(() => settings.value?.preferences.accountId ?? null),
+    auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
+    voteClientId: computed(() => session.value.clientId ?? ''),
+    channelRule: (id: string) => settings.value ? getChannelContentRule(settings.value.preferences, id) : createChannelContentRule(),
+    clearAllLocalData: disconnectAccount, disconnectAccount,
+    data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null)),
+    error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
+    identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
+    markCachedVideoLiked: (_owner: string, id: string) => save('liked', { id }),
+    saveMinutes: (minutes: number) => {
+      if (settings.value) settings.value.minutes = minutes
+      void save('minutes', { minutes }).catch(() => {})
+    },
+    saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
+    updateChannelExcluded: (id: string, value: boolean) => updateRule(id, 'excluded', value),
+    updateCategoryExcluded: (id: string, category: VideoContentCategory, value: boolean) => updateRule(id, category, value)
+  }
+}

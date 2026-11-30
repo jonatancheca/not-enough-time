@@ -31,6 +31,7 @@ export interface IndexedDbYouTubeCacheOptions {
 }
 
 export interface IndexedDbYouTubeCacheStore extends YouTubeCacheStore {
+  markVideoLiked(accountId: string, videoId: string): Promise<void>
   close(): void
 }
 
@@ -100,6 +101,23 @@ export function createIndexedDbYouTubeCache(
     await done
   }
 
+  async function markVideoLiked(accountId: string, videoId: string) {
+    const database = await openDatabase()
+    const transaction = database.transaction(SNAPSHOT_STORE, 'readwrite')
+    const done = transactionDone(transaction)
+    const store = transaction.objectStore(SNAPSHOT_STORE)
+    const request = store.get(accountId)
+    request.onsuccess = () => {
+      const snapshot = parseSnapshot(request.result, accountId)
+      const video = snapshot?.videos.find((item) => item.id === videoId)
+      if (snapshot && video) {
+        video.likedByMe = true
+        store.put(snapshot)
+      }
+    }
+    await done
+  }
+
   async function deleteSnapshot(accountId: string): Promise<void> {
     assertAccountId(accountId)
     const database = await openDatabase()
@@ -149,6 +167,7 @@ export function createIndexedDbYouTubeCache(
     get,
     put,
     delete: deleteSnapshot,
+    markVideoLiked,
     purgeExpired,
     close() {
       void databasePromise?.then((database) => database.close())
@@ -265,6 +284,7 @@ function parseVideo(value: unknown): PublishedVideo | null {
     publishedAt,
     durationIso,
     durationSeconds: Number(value.durationSeconds),
+    ...(typeof value.isVertical === 'boolean' ? { isVertical: value.isVertical } : {}),
     ...(typeof value.likedByMe === 'boolean' ? { likedByMe: value.likedByMe } : {}),
     thumbnailUrl,
     url,

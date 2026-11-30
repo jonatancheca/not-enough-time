@@ -196,6 +196,30 @@ describe('YouTube Data API client', () => {
     expect(videos[2].liveStatus).toBe('upcoming')
   })
 
+  it('requests scaled player dimensions and accepts only strictly portrait players', async () => {
+    const shapes = [{ embedWidth: '405', embedHeight: '720' }, { embedWidth: 720, embedHeight: 720 },
+      { embedWidth: 1280, embedHeight: 720 }, {}, { embedWidth: 0, embedHeight: 720 }]
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const query = new URL(String(input)).searchParams
+      expect(query.get('part')?.split(',')).toContain('player')
+      expect(query.has('maxHeight')).toBe(true)
+      return jsonResponse({ items: shapes.map((player, i) => ({ ...videoItem(String(i)), player })) })
+    })
+    const videos = await createClient(fetcher).listVideoDetails(shapes.map((_, i) => String(i)))
+    expect(videos.map((video) => video.isVertical)).toEqual([true, false, false, false, false])
+  })
+
+  it('sends one explicit YouTube vote and accepts the empty success response', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
+    await createClient(fetcher).likeVideo('vertical')
+    const [input, init] = fetcher.mock.calls[0]!
+    const url = new URL(String(input))
+    expect(init?.method).toBe('POST')
+    expect(url.pathname).toBe('/youtube/v3/videos/rate')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ id: 'vertical', rating: 'like' })
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer memory-token')
+  })
+
   it('reads account likes in deduplicated batches and keeps missing ratings unknown', async () => {
     const ids = Array.from({ length: 51 }, (_, index) => `video-${index}`)
     const batches: string[][] = []

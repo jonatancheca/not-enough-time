@@ -69,6 +69,8 @@ simple suficiente para autorizar su lanzamiento público.
 
 ## Retención, revocación y borrado
 
+La siguiente tabla recoge la revisión original de la edición estática. En el despliegue personal, SQLite almacena el token de renovación cifrado, las reglas, la capacidad diaria, el progreso y la caché. El token de lectura temporal reside en el servidor y el de voto en la pestaña. Desconectar borra los datos de la cuenta. Si Google invalida el token de renovación, el servidor elimina esa credencial y la caché al detectarlo y conserva los ajustes para la misma cuenta. [Despliegue personal](../homelab.md).
+
 | Clase de dato | Implementación y límite | Dictamen |
 | --- | --- | --- |
 | Access token | Solo en memoria; desaparece al recargar o cerrar. Se revoca al desconectar. | Cumple el diseño de mínima persistencia. |
@@ -79,21 +81,16 @@ simple suficiente para autorizar su lanzamiento público.
 | Revocación detectada desde Google | Error de permiso dispara borrado de caché y datos locales vinculados a la cuenta. | Evita conservar datos después de detectar retirada de autorización. |
 | Borrar todos mis datos | Elimina el namespace local de la aplicación, caché y autorización. | Proporciona mecanismo visible de borrado. |
 
-Los datos permanecen en el navegador, pero el almacenamiento local sigue
-sujeto a las políticas. El carácter frontend-only no elimina obligaciones de
-retención, revocación o borrado.
+Los requisitos de retención, revocación y borrado se aplican tanto al almacenamiento del navegador como al del servidor.
 
 ## OAuth, audiencia y dominio
 
 La fase actual debe usar Google Auth Platform en estado **Testing** y permitir
 solo cuentas añadidas explícitamente como test users. La aplicación solicita
-únicamente `https://www.googleapis.com/auth/youtube.readonly` y mantiene el
-token en memoria.
+`youtube.readonly` para consultar datos y `youtube.force-ssl` de forma incremental cuando se pulsa «Me gusta en YouTube». El progreso se guarda por cuenta en SQLite en el servidor personal y en localStorage en la edición estática.
 
 La aplicación exige aceptación explícita del aviso de privacidad y de los
-términos antes de iniciar OAuth. Sin `NUXT_PUBLIC_GOOGLE_CLIENT_ID`, el botón de
-conexión permanece deshabilitado. La configuración actual no habilita acceso
-público.
+términos antes de iniciar OAuth. El servidor personal carga el cliente OAuth desde su configuración privada. La edición estática usa `NUXT_PUBLIC_GOOGLE_CLIENT_ID`.
 
 Antes de un lanzamiento público deben completarse, como mínimo:
 
@@ -121,8 +118,8 @@ La interfaz y la documentación deben mantener visibles estos puntos:
 
 - la aplicación usa YouTube API Services;
 - el historial de reproducción no se consulta;
-- el token no se guarda de forma persistente;
-- la caché y los datos vinculados se borran al retirar consentimiento;
+- el servidor personal guarda el token de renovación cifrado en SQLite y el navegador conserva el token de voto durante la sesión;
+- los controles de desconexión y borrado explican qué datos se eliminan en cada edición;
 - el usuario puede revocar acceso desde la aplicación y desde su cuenta Google;
 - la privacidad enlaza la Política de privacidad de Google;
 - los términos enlazan los Términos del Servicio de YouTube y declaran que el

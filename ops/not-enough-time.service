@@ -1,0 +1,20 @@
+[Unit]
+Description=Not Enough Time
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/not-enough-time/current
+EnvironmentFile=%h/.config/not-enough-time/service.env
+Environment=NITRO_HOST=127.0.0.1
+Environment=NITRO_PORT=3070
+Environment=NUXT_PUBLIC_PERSONAL_SERVER=true
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node server/index.mjs
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

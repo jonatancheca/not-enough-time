@@ -3,6 +3,8 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   css: ['~/assets/css/main.css'],
   devtools: { enabled: true },
+  devServer: { port: 3070 },
+  nitro: { prerender: { routes: ['/manifest.webmanifest', ...(process.argv.includes('github_pages') ? ['/verticales/'] : [])] } },
   eslint: {
     config: {
       stylistic: true
@@ -11,6 +13,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       googleClientId: '',
+      personalServer: false,
       useYoutubeMock: false
     }
   },

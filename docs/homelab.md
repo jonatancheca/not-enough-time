@@ -1,0 +1,21 @@
+# Not Enough Time en homelab01
+
+El servicio Nuxt se ejecuta con Node 24 como unidad de usuario de systemd en `127.0.0.1:3070`. Cloudflare Tunnel conecta ese puerto con `notenoughtime.jonatancheca.com`. La aplicación Access usa la política reutilizable `only me`. El origen verifica la firma del JWT, su emisor, audiencia y correo.
+
+## SQLite y credenciales
+
+La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, exclusiones por canal y categoría, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
+
+El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.config/not-enough-time/token.key`. El token de acceso de lectura permanece en la memoria del servidor. Al pulsar «Me gusta en YouTube», el navegador solicita el permiso adicional para registrar el voto y conserva ese token de acceso temporal en la memoria de la pestaña. Desconectar revoca el permiso y elimina los datos de esa conexión de la aplicación.
+
+En el cliente OAuth **Web application** de Google, registra el origen `https://notenoughtime.jonatancheca.com` para el voto y el URI de retorno exacto `https://notenoughtime.jonatancheca.com/api/personal/callback` para la lectura persistente. Guarda los campos `client_id` y `client_secret` del cliente como objeto JSON en `~/.config/not-enough-time/google.json` con permisos 0600. El servidor lee este archivo al conectar. Si Google exige autorización de nuevo, conecta la misma cuenta.
+
+## Instalar una versión
+
+1. En un directorio nuevo, instala las dependencias con `corepack pnpm install --frozen-lockfile` y compila con `corepack pnpm build`. El resultado es `.output/`.
+2. Ejecuta `node ops/prepare-storage.mjs` con el usuario del servicio. Conserva la clave de cifrado junto a las copias de seguridad de SQLite.
+3. Apunta `~/.local/share/not-enough-time/current` al directorio de salida de la versión elegida. Instala `ops/not-enough-time.service` en `~/.config/systemd/user/`.
+4. En `~/.config/not-enough-time/service.env`, define `NET_ORIGIN` con el origen HTTPS, `NET_ACCESS_ISSUER` con el origen HTTPS del equipo Cloudflare, `NET_ACCESS_AUD` con la audiencia de la aplicación y `NET_OWNER_EMAIL` con el correo autorizado.
+5. Ejecuta `systemctl --user daemon-reload` y `systemctl --user enable --now not-enough-time`. Después de cambiar la versión, ejecuta `systemctl --user restart not-enough-time`.
+
+Para volver a una versión anterior, apunta `current` a su directorio de salida y reinicia la unidad. La base y la configuración pertenecen a la instalación y se conservan entre versiones.

@@ -91,6 +91,7 @@ export interface YouTubeSyncState {
 export interface YouTubeSyncManager {
   open(accountId: string): Promise<YouTubeSyncState>
   refresh(accountId: string): Promise<YouTubeSyncState>
+  whenIdle(accountId: string): Promise<YouTubeSyncState>
   disconnect(accountId: string): Promise<void>
   getState(accountId: string): YouTubeSyncState
   subscribe(accountId: string, listener: (state: YouTubeSyncState) => void): () => void
@@ -355,6 +356,7 @@ export function createYouTubeSyncManager(options: YouTubeSyncManagerOptions): Yo
   return {
     open,
     refresh,
+    whenIdle: (accountId) => activeSyncs.get(accountId)?.promise ?? Promise.resolve(getState(accountId)),
     disconnect,
     getState,
     subscribe(accountId, listener) {

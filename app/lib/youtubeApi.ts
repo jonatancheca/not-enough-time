@@ -56,15 +56,18 @@ interface UploadPlaylist {
   playlistId: string
 }
 
-export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient {
+export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient & {
+  likeVideo(videoId: string, options?: YouTubeRequestOptions): Promise<void>
+} {
   const fetcher = options.fetcher ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
 
-  async function request(
+  async function send(
+    method: 'GET' | 'POST',
     resource: string,
     query: Record<string, string>,
     requestOptions?: YouTubeRequestOptions
-  ): Promise<YouTubeListResponse> {
+  ): Promise<Response> {
     throwIfAborted(requestOptions?.signal)
 
     const accessToken = options.getAccessToken()
@@ -85,7 +88,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
     try {
       response = await fetcher(url, {
-        method: 'GET',
+        method,
         mode: 'cors',
         headers: {
           Accept: 'application/json',
@@ -106,11 +109,23 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
     throwIfAborted(requestOptions?.signal)
 
-    const body = await readJson(response, requestOptions?.signal)
-
     if (!response.ok) {
-      throw createResponseError(response.status, body)
+      throw createResponseError(response.status, await readJson(response, requestOptions?.signal))
     }
+    return response
+  }
+
+  async function likeVideo(videoId: string, requestOptions?: YouTubeRequestOptions) {
+    await send('POST', 'videos/rate', { id: videoId, rating: 'like' }, requestOptions)
+  }
+
+  async function request(
+    resource: string,
+    query: Record<string, string>,
+    requestOptions?: YouTubeRequestOptions
+  ): Promise<YouTubeListResponse> {
+    const response = await send('GET', resource, query, requestOptions)
+    const body = await readJson(response, requestOptions?.signal)
 
     if (!isRecord(body) || !Array.isArray(body.items)) {
       throw new YouTubeApiError('YouTube devolvió una respuesta no válida.', {
@@ -297,7 +312,8 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
     for (const videoBatch of batches(uniqueNonEmpty(videoIds), MAX_BATCH_SIZE)) {
       const response = await request('videos', {
-        part: 'snippet,contentDetails,liveStreamingDetails',
+        part: 'snippet,contentDetails,liveStreamingDetails,player',
+        maxHeight: '720',
         id: videoBatch.join(','),
         maxResults: String(MAX_BATCH_SIZE)
       }, requestOptions)
@@ -321,6 +337,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
   return {
     getMyChannelId,
+    likeVideo,
     listMySubscriptions,
     listRecentUploads,
     getVideoLikes,
@@ -419,6 +436,9 @@ function normalizeVideo(value: unknown): PublishedVideo | null {
     return null
   }
 
+  const player = isRecord(value.player) ? value.player : undefined
+  const height = Number(player?.embedHeight)
+  const width = Number(player?.embedWidth)
   const liveStreamingDetails = isRecord(value.liveStreamingDetails)
     ? value.liveStreamingDetails
     : undefined
@@ -437,6 +457,7 @@ function normalizeVideo(value: unknown): PublishedVideo | null {
     publishedAt,
     durationIso,
     durationSeconds,
+    isVertical: Number.isFinite(height) && width > 0 && height > width,
     thumbnailUrl: imageUrl,
     url: `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`,
     liveStatus,

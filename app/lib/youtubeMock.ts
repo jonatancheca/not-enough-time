@@ -253,6 +253,7 @@ function buildVideos(now: Date): PublishedVideo[] {
     publishedAt: toRelativeIso(now, seed.daysAgo, seed.hoursAgo),
     durationIso: seed.durationIso,
     durationSeconds: parseYouTubeDurationToSeconds(seed.durationIso),
+    isVertical: ['science-solar', 'games-prototype', 'kitchen-rice', 'science-ocean-thermal'].includes(seed.id),
     thumbnailUrl: seed.thumbnailUrl,
     url: `https://www.youtube.com/watch?v=${seed.id}`,
     liveStatus: 'none'

@@ -5,6 +5,7 @@ import { extname, resolve, sep } from 'node:path'
 
 const artifactRoot = resolve(process.cwd(), '.output/public')
 const basePath = normalizeBasePath(process.env.PAGES_BASE_PATH ?? '/not-enough-time/')
+const host = process.env.PAGES_HOST ?? '127.0.0.1'
 const port = Number.parseInt(process.env.PORT ?? '4173', 10)
 const mimeTypes = {
   '.css': 'text/css; charset=utf-8',
@@ -15,6 +16,7 @@ const mimeTypes = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.webp': 'image/webp'
 }
 
@@ -57,8 +59,8 @@ const server = createServer(async (request, response) => {
   }
 })
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`Pages artifact: http://127.0.0.1:${port}${basePath}`)
+server.listen(port, host, () => {
+  console.log(`Pages artifact: http://${host}:${port}${basePath}`)
 })
 
 function normalizeBasePath(value) {

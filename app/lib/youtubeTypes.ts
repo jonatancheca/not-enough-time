@@ -14,6 +14,7 @@ export interface PublishedVideo {
   durationSeconds: number
   thumbnailUrl: string
   url: string
+  isVertical?: boolean
   likedByMe?: boolean
   liveStatus: YouTubeLiveStatus
   scheduledStartTime?: string

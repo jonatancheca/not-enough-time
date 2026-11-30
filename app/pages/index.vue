@@ -21,7 +21,6 @@ import {
   compareDailyCapacity,
   loadDailyCapacityMinutes,
   normalizeDailyCapacityMinutes,
-  saveDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
 import type { PublishedVideo, SubscribedChannel } from '~/lib/youtubeTypes'
@@ -36,6 +35,9 @@ const {
   failedChannelIds,
   identityLoading,
   mockMode,
+  personal,
+  profile,
+  saveMinutes,
   refresh,
   refreshing,
   syncState,
@@ -53,7 +55,8 @@ const hasHydrated = ref(false)
 const selectedWindow = ref<'day' | 'week' | 'month'>('month')
 const capacityMinutes = ref(0)
 const videoLimit = ref(10)
-const channelLimit = ref(10)
+const channelsPerPage = 10
+const channelPage = ref(1)
 const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
 
@@ -139,13 +142,11 @@ const videoListStatus = computed(() => visibleVideos.value.length === 0
   ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
   : `Mostrando ${displayedVideos.value.length} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
 )
-const displayedChannels = computed(() => data.value?.subscriptions.slice(0, channelLimit.value) ?? [])
-const hasMoreChannels = computed(() =>
-  displayedChannels.value.length < (data.value?.subscriptions.length ?? 0)
-)
-const channelListStatus = computed(() =>
-  `Mostrando ${displayedChannels.value.length} de ${formatChannelCount(data.value?.subscriptions.length ?? 0)}.`
-)
+const channelPageCount = computed(() => Math.ceil((data.value?.subscriptions.length ?? 0) / channelsPerPage))
+const displayedChannels = computed(() => {
+  const start = (channelPage.value - 1) * channelsPerPage
+  return data.value?.subscriptions.slice(start, start + channelsPerPage) ?? []
+})
 const failedChannelNames = computed(() => {
   const failedIds = new Set(failedChannelIds.value)
   return data.value?.subscriptions
@@ -301,9 +302,7 @@ function updateCapacity(event: Event) {
   capacityMinutes.value = normalizedMinutes
   input.value = String(normalizedMinutes)
 
-  if (data.value?.accountId) {
-    saveDailyCapacityMinutes(data.value.accountId, normalizedMinutes)
-  }
+  if (data.value?.accountId) saveMinutes(normalizedMinutes)
 }
 
 function refreshData() {
@@ -317,11 +316,11 @@ async function loadMoreVideos() {
   document.getElementById(`video-${firstNewVideo?.id}`)?.focus()
 }
 
-async function loadMoreChannels() {
-  const firstNewChannel = data.value?.subscriptions[displayedChannels.value.length]
-  channelLimit.value += 10
+async function goToChannelPage(page: number) {
+  channelPage.value = Math.min(channelPageCount.value, Math.max(1, page))
   await nextTick()
-  document.getElementById(`channel-${firstNewChannel?.id}`)?.focus()
+  const firstChannel = displayedChannels.value[0]
+  if (firstChannel) document.getElementById(`channel-${firstChannel.id}`)?.focus()
 }
 
 async function handleDisconnect() {
@@ -335,12 +334,12 @@ async function handleDisconnect() {
 }
 
 async function handleClearAllData() {
-  if (!window.confirm('Se borrarán preferencias, capacidad y caché local. También se desconectará YouTube.')) {
+  if (!window.confirm('Se borrarán tus reglas, minutos diarios, progreso y caché. También se desconectará YouTube.')) {
     return
   }
 
   await clearAllLocalData()
-  capacityMinutes.value = 0
+  if (!data.value) capacityMinutes.value = 0
 }
 
 function blockingErrorMessage(kind?: string): string {
@@ -362,12 +361,17 @@ onMounted(() => {
 watch(
   () => data.value?.accountId,
   (accountId) => {
-    if (accountId) {
+    channelPage.value = 1
+    if (accountId && !personal) {
       capacityMinutes.value = loadDailyCapacityMinutes(accountId)
     }
   },
   { immediate: true }
 )
+
+watch(() => profile.value?.minutes, (minutes) => {
+  if (personal) capacityMinutes.value = minutes ?? 0
+})
 
 watch(
   [selectedWindow, () => data.value?.videos],
@@ -376,12 +380,9 @@ watch(
   }
 )
 
-watch(
-  () => data.value?.subscriptions,
-  () => {
-    channelLimit.value = 10
-  }
-)
+watch(channelPageCount, (count) => {
+  channelPage.value = Math.max(1, Math.min(channelPage.value, count))
+})
 </script>
 
 <template>
@@ -401,6 +402,20 @@ watch(
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
+          <NuxtLink
+            to="/verticales/"
+            class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800"
+          >
+            <PlayCircle class="size-4" aria-hidden="true" />
+            Ver mis verticales
+          </NuxtLink>
+          <NuxtLink
+            to="/prueba-premium/"
+            class="inline-flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-100"
+          >
+            <PlayCircle class="size-4" aria-hidden="true" />
+            Probar YouTube Premium
+          </NuxtLink>
           <div
             v-if="mockMode"
             class="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800"
@@ -426,7 +441,7 @@ watch(
         aria-labelledby="access-status-title"
       >
         <h2 id="access-status-title" class="font-semibold">
-          Uso personal y usuarios de prueba autorizados
+          {{ personal ? 'Uso personal' : 'Uso personal y usuarios de prueba autorizados' }}
         </h2>
         <p class="mt-2">
           Lanzamiento público bloqueado. Solicitud de Compliance Audit preparada, pero no enviada.
@@ -449,6 +464,7 @@ watch(
 
       <YoutubeConnectionPanel
         v-if="!mockMode"
+        :personal="personal"
         :account-id="data?.accountId ?? null"
         :auth-error="authError"
         :auth-status="authStatus"
@@ -461,6 +477,8 @@ watch(
         @show-help="showConnectionHelp = true"
       />
 
+      <p v-if="personal && authStatus === 'connected' && authError" role="alert" class="text-sm text-red-800">{{ authError }}</p>
+      <p v-if="personal && error && !syncState?.error" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
       <StateNotice
         :notice="stateNotice"
         :refreshing="isRefreshing"
@@ -572,7 +590,7 @@ watch(
                 <span class="text-sm font-medium text-slate-500">min/día</span>
               </div>
               <p id="daily-capacity-help" class="mt-2 text-xs text-slate-500">
-                Se guarda en este navegador para esta cuenta.
+                {{ personal ? 'Se comparte entre tus dispositivos.' : 'Se guarda en este navegador para esta cuenta.' }}
               </p>
             </div>
             <dl class="mt-5 grid grid-cols-2 gap-3">
@@ -626,7 +644,7 @@ watch(
                 con tu «Me gusta». Cambiar las reglas recalcula el total al instante.
               </p>
             </div>
-            <span class="text-sm text-slate-500">{{ data.subscriptions.length }} canales</span>
+            <span class="text-sm text-slate-500">{{ formatChannelCount(data.subscriptions.length) }}</span>
           </div>
 
           <div v-if="data.subscriptions.length" class="divide-y divide-slate-100">
@@ -681,23 +699,29 @@ watch(
             No hay suscripciones que configurar.
           </div>
 
-          <p class="sr-only" aria-live="polite" aria-atomic="true">
-            {{ channelListStatus }}
-          </p>
-
-          <div class="flex flex-col gap-3 border-t border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-3 border-t border-slate-200 p-5 sm:flex-row sm:items-center">
+            <nav v-if="channelPageCount > 1" aria-label="Paginación de canales" class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold enabled:hover:bg-slate-50 disabled:opacity-50"
+                :disabled="channelPage === 1"
+                @click="goToChannelPage(channelPage - 1)"
+              >
+                Anterior
+              </button>
+              <span role="status" class="text-sm text-slate-700">Página {{ channelPage }} de {{ channelPageCount }}</span>
+              <button
+                type="button"
+                class="h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold enabled:hover:bg-slate-50 disabled:opacity-50"
+                :disabled="channelPage === channelPageCount"
+                @click="goToChannelPage(channelPage + 1)"
+              >
+                Siguiente
+              </button>
+            </nav>
             <button
-              v-if="hasMoreChannels"
               type="button"
-              class="h-10 rounded-md border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              @click="loadMoreChannels"
-            >
-              Mostrar 10 canales más
-            </button>
-            <span v-else />
-            <button
-              type="button"
-              class="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
+              class="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 sm:ml-auto bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
               @click="handleClearAllData"
             >
               <Database class="size-4" aria-hidden="true" />

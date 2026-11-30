@@ -1,7 +1,8 @@
 <script setup lang="ts">
+const personal = useRuntimeConfig().public.personalServer === true || String(useRuntimeConfig().public.personalServer) === 'true'
 useSeoMeta({
   title: 'Aviso de privacidad · Not Enough Time',
-  description: 'Datos que Not Enough Time consulta, conserva localmente y permite borrar.'
+  description: 'Qué datos de YouTube consulta la aplicación, cómo guarda tu conexión y cómo borrar tus datos.'
 })
 </script>
 
@@ -24,7 +25,7 @@ useSeoMeta({
             Aviso de privacidad
           </h1>
           <p class="mt-3 text-sm text-slate-500">
-            Última actualización: 19 de septiembre de 2026.
+            Última actualización: 30 de noviembre de 2026.
           </p>
         </header>
 
@@ -34,8 +35,7 @@ useSeoMeta({
               Alcance
             </h2>
             <p class="mt-3">
-              Not Enough Time es una aplicación personal, disponible solo para su responsable y
-              usuarios de prueba autorizados. Mide la carga de publicación y estima el tiempo pendiente
+              Not Enough Time es una aplicación personal, disponible {{ personal ? 'solo para su responsable' : 'para su responsable y usuarios de prueba autorizados' }}. Mide la carga de publicación y estima el tiempo pendiente
               por canal y tipo de vídeo a partir de tus «Me gusta», sin consultar el historial de reproducción.
               Este aviso no supone que Google o YouTube hayan aprobado un lanzamiento público ni
               certificado el cumplimiento de sus políticas.
@@ -66,27 +66,33 @@ useSeoMeta({
               Acceso a Google y YouTube
             </h2>
             <p class="mt-3">
-              La conexión solicita únicamente el permiso de solo lectura
+              Para consultar tus suscripciones, vídeos y «Me gusta», la conexión inicial solicita el permiso
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">https://www.googleapis.com/auth/youtube.readonly</code>.
-              El navegador usa Google Identity Services para obtener un access token temporal y
-              llama directamente a YouTube Data API. La aplicación no tiene backend propio.
             </p>
             <p class="mt-3">
               Se consultan el identificador del canal asociado a la cuenta, sus suscripciones y
               metadatos de publicaciones necesarios para calcular la carga: identificadores,
               títulos, canales, miniaturas, fechas, duraciones y estado de emisiones en directo.
-              También se consulta si has marcado cada vídeo reciente con «Me gusta».
+              También se consulta la orientación de los vídeos cuando está disponible. El reproductor oficial usa la sesión de YouTube del navegador.
             </p>
             <p class="mt-3">
-              El access token existe solo en memoria. No se guarda en localStorage, IndexedDB ni
-              GitHub Pages y desaparece al recargar, desconectar o cerrar la pestaña. La aplicación
-              no usa client secret, refresh token ni una API key privada.
+              Al pulsar «Me gusta en YouTube» en Mis verticales, la aplicación solicita el permiso adicional
+              <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> y lo usa para registrar tu voto en YouTube.
+              El token de voto es temporal y se conserva en la memoria de la pestaña. Pasar al siguiente vídeo o terminar de verlo actualiza tu posición en la cola.
+            </p>
+            <p v-if="personal" class="mt-3">
+              El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.
+              Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube.
+            </p>
+            <p v-else class="mt-3">
+              En la edición estática, el navegador consulta YouTube con un token de lectura temporal.
+              Al recargar o cerrar la pestaña tendrás que volver a conectar la cuenta.
             </p>
           </section>
 
           <section aria-labelledby="privacy-storage">
             <h2 id="privacy-storage" class="text-xl font-semibold text-slate-950">
-              Datos guardados en este navegador
+              {{ personal ? 'Datos guardados en tu servidor' : 'Datos guardados en este navegador' }}
             </h2>
             <div
               class="mt-4 overflow-x-auto rounded-sm"
@@ -104,26 +110,32 @@ useSeoMeta({
                 </thead>
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Reglas por canal y capacidad diaria, asociadas a la cuenta</td>
-                    <td class="px-3 py-3">localStorage; mientras se mantenga el consentimiento</td>
+                    <td class="px-3 py-3">Reglas por canal, capacidad diaria y posición en la cola de verticales por cuenta</td>
+                    <td class="px-3 py-3">{{ personal ? 'SQLite en homelab01. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>
                   <tr class="border-b border-slate-200">
                     <td class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</td>
                     <td class="px-3 py-3">
-                      IndexedDB; fresca durante 1 hora y eliminada al alcanzar 30 días sin renovar
+                      {{ personal ? 'SQLite en homelab01.' : 'IndexedDB de este navegador.' }} La caché se considera actual durante una hora y caduca a los 30 días sin actualizarse.
                     </td>
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>
-                  <tr>
-                    <td class="px-3 py-3">Access token de Google</td>
-                    <td class="px-3 py-3">Memoria de la pestaña; nunca almacenamiento persistente</td>
+                  <tr v-if="personal">
+                    <td class="px-3 py-3">Token de renovación de Google</td>
+                    <td class="px-3 py-3">Cifrado en SQLite mientras la conexión siga autorizada</td>
+                    <td class="px-3 py-3">Desconectar o «Borrar todos mis datos»</td>
+                  </tr>
+                  <tr v-else>
+                    <td class="px-3 py-3">Token de lectura de Google</td>
+                    <td class="px-3 py-3">Memoria de la pestaña durante la sesión</td>
                     <td class="px-3 py-3">Recargar, cerrar, desconectar o borrar todos los datos</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p class="mt-4">
+            <p v-if="personal" class="mt-4">Tus dispositivos acceden a los mismos datos a través de Cloudflare Access. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
+            <p v-else class="mt-4">
               Los datos permanecen en el dispositivo y perfil de navegador donde se usó la
               aplicación. Google y YouTube procesan las solicitudes conforme a sus propias
               condiciones y políticas.
@@ -137,14 +149,15 @@ useSeoMeta({
             <ul class="mt-3 list-disc space-y-2 pl-6">
               <li>
                 <strong>Desconectar</strong> revoca el permiso actual, elimina la caché de YouTube
-                y borra las reglas y capacidad asociadas a la cuenta conectada.
+                y borra las reglas, la capacidad y el progreso de la cuenta conectada.
               </li>
-              <li>
+              <li v-if="personal"><strong>Borrar todos mis datos</strong> revoca la conexión y borra las reglas, los minutos, el progreso y la caché de la aplicación en homelab01.</li>
+              <li v-else>
                 <strong>Borrar todos mis datos</strong> elimina las claves del namespace
                 <code class="rounded bg-slate-100 px-1 py-0.5 text-sm">not-enough-time:</code>,
                 borra la caché de la cuenta conectada y desconecta YouTube.
               </li>
-              <li>
+              <li v-if="!personal">
                 Los controles del navegador para borrar los datos del sitio eliminan cualquier
                 almacenamiento local restante de este origen.
               </li>
@@ -156,7 +169,7 @@ useSeoMeta({
                   rel="noreferrer"
                   class="inline-flex min-h-6 max-w-full flex-wrap items-center py-1 font-semibold text-red-700 underline underline-offset-4"
                 >configuración de seguridad de Google<span class="sr-only"> (se abre en una pestaña nueva)</span></a>.
-                La aplicación elimina los datos vinculados cuando detecta la revocación.
+                {{ personal ? 'Al detectar que Google ha invalidado el permiso, se eliminan la credencial y la caché. Puedes reconectar la misma cuenta o borrar los ajustes al desconectar.' : 'La aplicación elimina los datos vinculados cuando detecta la revocación.' }}
               </li>
             </ul>
           </section>
@@ -165,7 +178,8 @@ useSeoMeta({
             <h2 id="privacy-limits" class="text-xl font-semibold text-slate-950">
               Limitaciones
             </h2>
-            <p class="mt-3">
+            <p v-if="personal" class="mt-3">La conexión puede requerir consentimiento de nuevo si Google invalida la autorización. Las publicaciones se actualizan al usar la aplicación.</p>
+            <p v-else class="mt-3">
               No existe sincronización entre dispositivos, autorización persistente ni
               actualización en segundo plano. Cada navegador conserva su propia configuración y
               Google puede exigir una nueva autorización cuando el token caduque o se recargue la

@@ -7,6 +7,9 @@ import {
   viewports
 } from './accessibility-helpers'
 
+// These tests intercept the HTML response to simulate the two OAuth configurations.
+test.use({ serviceWorkers: 'block' })
+
 test.beforeEach(async ({ page }) => {
   await blockExternalTestRequests(page)
 })

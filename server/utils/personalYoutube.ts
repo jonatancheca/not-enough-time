@@ -1,0 +1,153 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { H3Event } from 'h3'
+import { createYouTubeApiClient } from '../../app/lib/youtubeApi'
+import { createYouTubeSnapshotLoader } from '../../app/lib/youtubeLoader'
+import { createYouTubeSyncManager, type YouTubeSyncManager } from '../../app/lib/youtubeSync'
+import { YOUTUBE_READONLY_SCOPE } from '../../app/lib/youtubeAuth'
+import { openPersonalDatabase, openToken, personalCache, readConnection, sealToken, type Connection } from './personalDatabase'
+
+const configDir = () => process.env.NET_CONFIG_DIR || join(homedir(), '.config/not-enough-time')
+let database: ReturnType<typeof openPersonalDatabase>
+export function personalDb() {
+  database ??= openPersonalDatabase(process.env.NET_DATABASE || join(homedir(), '.local/share/not-enough-time/personal.sqlite3'))
+  return database
+}
+
+function key() {
+  const value = Buffer.from(readFileSync(join(configDir(), 'token.key'), 'utf8').trim(), 'base64')
+  if (value.length !== 32) throw new Error('Clave de cifrado no válida')
+  return value
+}
+
+export function personalGoogle() {
+  const path = join(configDir(), 'google.json')
+  if (!existsSync(path) || !existsSync(join(configDir(), 'token.key'))) return null
+  const value = JSON.parse(readFileSync(path, 'utf8'))
+  if (typeof value.client_id !== 'string' || typeof value.client_secret !== 'string') return null
+  return { client_id: value.client_id as string, client_secret: value.client_secret as string }
+}
+
+const redirectUri = () => new URL('/api/personal/callback', process.env.NET_ORIGIN).href
+const stateCookie = 'net_oauth_state'
+const stateOptions = () => ({
+  path: '/api/personal/callback', httpOnly: true, secure: process.env.NET_ORIGIN?.startsWith('https:'),
+  sameSite: 'lax' as const, maxAge: 600
+})
+
+export function personalAuthorization(event: H3Event) {
+  const google = personalGoogle()
+  if (!google) throw createError({ statusCode: 503, statusMessage: 'Google OAuth pending configuration' })
+  const verifier = randomBytes(32).toString('base64url')
+  const state = randomBytes(32).toString('base64url')
+  setCookie(event, stateCookie, state + '.' + verifier, stateOptions())
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
+  url.search = new URLSearchParams({
+    client_id: google.client_id, redirect_uri: redirectUri(), response_type: 'code',
+    scope: YOUTUBE_READONLY_SCOPE, access_type: 'offline', prompt: 'consent',
+    state, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url')
+  }).toString()
+  return { url: url.href }
+}
+
+interface TokenReply { access_token?: string, expires_in?: number, refresh_token?: string, error?: string, scope?: string }
+async function exchange(fields: Record<string, string>) {
+  const google = personalGoogle()
+  if (!google) throw createError({ statusCode: 503 })
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', body: new URLSearchParams({ ...google, ...fields }), signal: AbortSignal.timeout(15000)
+  })
+  const result: TokenReply = await response.json()
+  if (!response.ok || !result.access_token) {
+    throw createError({ statusCode: result.error === 'invalid_grant' ? 401 : 502, statusMessage: 'Google authorization failed' })
+  }
+  return { access: result.access_token, refresh: result.refresh_token, expires: Date.now() + Number(result.expires_in ?? 3600) * 1000 }
+}
+
+export async function personalCallback(event: H3Event) {
+  const query = getQuery(event)
+  const [state, verifier] = (getCookie(event, stateCookie) ?? '').split('.')
+  deleteCookie(event, stateCookie, { path: stateOptions().path })
+  if (!state || !verifier || typeof query.state !== 'string' || Buffer.byteLength(query.state) !== Buffer.byteLength(state)
+    || !timingSafeEqual(Buffer.from(query.state), Buffer.from(state))) throw createError({ statusCode: 400, statusMessage: 'Invalid OAuth state' })
+  if (typeof query.code !== 'string') return sendRedirect(event, '/?youtube=denied', 303)
+  const db = personalDb()
+  const before = readConnection(db)
+  const token = await exchange({ grant_type: 'authorization_code', code: query.code, redirect_uri: redirectUri(), code_verifier: verifier })
+  const owner = await createYouTubeApiClient({ getAccessToken: () => token.access }).getMyChannelId()
+  const current = readConnection(db)
+  if (before?.generation !== current?.generation || (current && current.owner !== owner)) {
+    return sendRedirect(event, '/?youtube=account', 303)
+  }
+  const encrypted = token.refresh ? sealToken(token.refresh, key()) : current?.credential
+  if (!encrypted) throw createError({ statusCode: 409, statusMessage: 'Google did not grant offline access' })
+  const generation = randomUUID()
+  db.prepare(`INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)
+    ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation,credential=excluded.credential`)
+    .run(owner, generation, encrypted)
+  access = { generation, value: token.access, expires: token.expires }
+  return sendRedirect(event, '/', 303)
+}
+
+let access: { generation: string, value: string, expires: number } | undefined
+let refreshing: { generation: string, promise: Promise<string> } | undefined
+async function accessToken(c: Connection): Promise<string> {
+  if (access?.generation === c.generation && access.expires > Date.now() + 30000) return access.value
+  if (!c.credential) throw createError({ statusCode: 401 })
+  if (refreshing?.generation === c.generation) return refreshing.promise
+  const promise = exchange({ grant_type: 'refresh_token', refresh_token: openToken(c.credential, key()) })
+    .then((token) => {
+      if (readConnection(personalDb())?.generation !== c.generation) throw createError({ statusCode: 409 })
+      if (token.refresh) personalDb().prepare('UPDATE connection SET credential=? WHERE generation=?').run(sealToken(token.refresh, key()), c.generation)
+      access = { generation: c.generation, value: token.access, expires: token.expires }
+      return token.access
+    })
+    .catch((error) => {
+      if (error.statusCode === 401) {
+        personalDb().prepare('UPDATE connection SET credential=NULL WHERE generation=?').run(c.generation)
+        personalDb().prepare('DELETE FROM cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)').run(c.owner, c.generation)
+      }
+      throw error
+    })
+    .finally(() => { if (refreshing?.generation === c.generation) refreshing = undefined })
+  refreshing = { generation: c.generation, promise }
+  return promise
+}
+
+let sync: { generation: string, manager: YouTubeSyncManager } | undefined
+export async function personalSnapshot(c: Connection, force: boolean) {
+  if (sync?.generation !== c.generation) {
+    const load = createYouTubeSnapshotLoader({ getClient: () => createYouTubeApiClient({
+      getAccessToken: () => access?.generation === c.generation ? access.value : null
+    }) })
+    const manager = createYouTubeSyncManager({
+      store: personalCache(personalDb(), c),
+      load: async (context) => {
+        const current = readConnection(personalDb())
+        if (current?.generation !== c.generation) throw createError({ statusCode: 409 })
+        await accessToken(current)
+        return load(context)
+      }
+    })
+    sync = { generation: c.generation, manager }
+  }
+  const manager = sync.manager
+  if (force) return manager.refresh(c.owner)
+  await manager.open(c.owner)
+  return manager.whenIdle(c.owner)
+}
+
+export async function clearPersonalConnection(c: Connection) {
+  if (c.credential) {
+    const response = await fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST', body: new URLSearchParams({ token: openToken(c.credential, key()) }), signal: AbortSignal.timeout(15000)
+    })
+    if (!response.ok && response.status !== 400) throw createError({ statusCode: 502, statusMessage: 'Google revocation failed' })
+  }
+  if (sync?.generation === c.generation) await sync.manager.disconnect(c.owner)
+  personalDb().prepare('DELETE FROM connection WHERE generation=?').run(c.generation)
+  if (access?.generation === c.generation) access = undefined
+  if (sync?.generation === c.generation) sync = undefined
+}

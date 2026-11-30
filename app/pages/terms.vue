@@ -24,7 +24,7 @@ useSeoMeta({
             Términos de uso
           </h1>
           <p class="mt-3 text-sm text-slate-500">
-            Última actualización: 19 de septiembre de 2026.
+            Última actualización: 30 de noviembre de 2026.
           </p>
         </header>
 
@@ -34,8 +34,7 @@ useSeoMeta({
               Fase personal y de pruebas
             </h2>
             <p class="mt-3">
-              Not Enough Time está disponible exclusivamente para su responsable y usuarios de
-              prueba autorizados en Google Cloud. No está abierto al público. Su solicitud de
+              La instancia privada de Not Enough Time está reservada a su responsable. La edición de pruebas admite las cuentas autorizadas en Google Cloud. No está abierto al público. Su solicitud de
               Compliance Audit está preparada, pero no enviada, y Google o YouTube no han
               aprobado ni certificado esta aplicación.
             </p>
@@ -56,7 +55,9 @@ useSeoMeta({
               Google y YouTube procesan sus datos conforme a sus propios términos y políticas.
             </p>
             <p class="mt-3">
-              Solo se solicita acceso de lectura. No intentes eludir límites, restricciones,
+              Al conectar tu cuenta, autorizas la consulta de tus suscripciones, vídeos y «Me gusta».
+              Si pulsas «Me gusta en YouTube» en Mis verticales, puedes autorizar a la aplicación a registrar ese voto en tu cuenta.
+              No intentes eludir límites, restricciones,
               medidas de seguridad o cuotas de Google o YouTube mediante esta aplicación.
             </p>
           </section>

@@ -1,0 +1,103 @@
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import type { ChannelContentRule } from '../../app/lib/contentRules'
+import type { YouTubeCacheSnapshot, YouTubeCacheStore } from '../../app/lib/youtubeCache'
+import { YOUTUBE_CACHE_RETENTION_MS } from '../../app/lib/youtubeCache'
+import type { PersonalSettings, VerticalProgress } from '../../shared/personal'
+
+export interface Connection {
+  owner: string
+  generation: string
+  credential: string | null
+  minutes: number
+  progress: string | null
+}
+
+export function sealToken(value: string, key: Buffer) {
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, nonce)
+  const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
+  return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString('base64')
+}
+
+export function openToken(value: string, key: Buffer) {
+  const bytes = Buffer.from(value, 'base64')
+  const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
+  cipher.setAuthTag(bytes.subarray(12, 28))
+  return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8')
+}
+
+export function openPersonalDatabase(filename: string) {
+  const appId = 0x4e455431
+  const existing = existsSync(filename)
+  mkdirSync(dirname(resolve(filename)), { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(filename)
+  try {
+    if (existing && db.prepare('PRAGMA application_id').get()?.application_id !== appId) {
+      throw new Error('El archivo SQLite existente no pertenece a Not Enough Time.')
+    }
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;')
+    db.exec('BEGIN IMMEDIATE')
+    db.exec(`PRAGMA application_id=${appId};
+      CREATE TABLE IF NOT EXISTS connection (
+        singleton INTEGER PRIMARY KEY CHECK(singleton = 1), owner TEXT NOT NULL UNIQUE,
+        generation TEXT NOT NULL UNIQUE, credential TEXT, minutes INTEGER NOT NULL DEFAULT 0, progress TEXT
+      );
+      CREATE TABLE IF NOT EXISTS channel_rule (
+        owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
+        channel TEXT NOT NULL, excluded INTEGER NOT NULL DEFAULT 0,
+        short INTEGER NOT NULL DEFAULT 0, long INTEGER NOT NULL DEFAULT 0, live INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(owner, channel)
+      );
+      CREATE TABLE IF NOT EXISTS cache (
+        owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
+        updated INTEGER NOT NULL, snapshot TEXT NOT NULL
+      );
+      COMMIT;`)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  return db
+}
+
+export function readConnection(db: DatabaseSync): Connection | undefined {
+  return db.prepare('SELECT owner, generation, credential, minutes, progress FROM connection').get() as unknown as Connection | undefined
+}
+
+export function personalSettings(db: DatabaseSync, connection: Connection): PersonalSettings {
+  const rows = db.prepare('SELECT * FROM channel_rule WHERE owner=?').all(connection.owner)
+  const channelRules: Record<string, ChannelContentRule> = Object.fromEntries(rows.map((row) => [row.channel, {
+    excluded: Boolean(row.excluded),
+    excludedCategories: { short: Boolean(row.short), long: Boolean(row.long), live: Boolean(row.live) }
+  }]))
+  return {
+    preferences: { accountId: connection.owner, channelRules },
+    minutes: connection.minutes,
+    progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
+  }
+}
+
+export function personalCache(db: DatabaseSync, connection: Connection): YouTubeCacheStore {
+  return {
+    async get(owner) {
+      const row = db.prepare('SELECT snapshot FROM cache WHERE owner=?').get(owner)
+      return row ? JSON.parse(String(row.snapshot)) as YouTubeCacheSnapshot : null
+    },
+    async put(snapshot) {
+      db.prepare(`INSERT INTO cache(owner, updated, snapshot)
+        SELECT owner, ?, ? FROM connection WHERE owner=? AND generation=? AND credential IS NOT NULL
+        ON CONFLICT(owner) DO UPDATE SET updated=excluded.updated,snapshot=excluded.snapshot`)
+        .run(Date.parse(snapshot.updatedAt), JSON.stringify(snapshot), snapshot.accountId, connection.generation)
+    },
+    async delete(owner) {
+      db.prepare('DELETE FROM cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)')
+        .run(owner, connection.generation)
+    },
+    async purgeExpired(now = new Date()) {
+      return Number(db.prepare('DELETE FROM cache WHERE updated <= ?').run(now.getTime() - YOUTUBE_CACHE_RETENTION_MS).changes)
+    }
+  }
+}

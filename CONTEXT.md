@@ -40,6 +40,10 @@ _Evitar_: Filtro de canal, filtro global
 Vídeo que no es una emisión en directo y dura menos de cinco minutos.
 _Evitar_: Short, YouTube Short
 
+**Short de YouTube**:
+Publicación que YouTube presenta en su formato Shorts. Un enlace compartido desde Shorts permite elegir un ejemplo de este formato para la prueba de reproducción.
+_Evitar_: Vídeo corto
+
 **Vídeo largo**:
 Vídeo que no es una emisión en directo y dura cinco minutos o más.
 _Evitar_: Vídeo normal, vídeo estándar
@@ -47,3 +51,11 @@ _Evitar_: Vídeo normal, vídeo estándar
 **Emisión en directo**:
 Vídeo que YouTube identifica como emisión próxima, activa o finalizada; nunca se clasifica además como vídeo corto o largo.
 _Evitar_: Stream, vídeo largo
+
+**Vídeo vertical**:
+Publicación cuya imagen es más alta que ancha. La duración por sí sola no determina la orientación.
+_Evitar_: Short de YouTube, vídeo corto
+
+**Cola de verticales**:
+Secuencia de vídeos verticales de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Su punto de partida es la primera publicación posterior al vídeo vertical de referencia con «Me gusta» del conjunto de suscripciones.
+_Evitar_: Tiempo pendiente estimado por canal

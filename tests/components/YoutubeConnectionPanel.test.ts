@@ -33,6 +33,18 @@ describe('YouTube connection panel', () => {
     expect(wrapper.get('a[href="/terms/"]').text()).toBe('términos de uso')
   })
 
+  it('explains optional voting and the storage used by each edition', async () => {
+    const wrapper = mount(YoutubeConnectionPanel, { global, props: { ...baseProps, personal: true } })
+
+    expect(wrapper.get('h2').text()).toBe('Conexión con YouTube')
+    expect(wrapper.text()).toContain('registrar tu voto en YouTube')
+    expect(wrapper.text()).toContain('token de renovación cifrado en SQLite')
+
+    await wrapper.setProps({ personal: false })
+    expect(wrapper.text()).toContain('token de lectura caduca')
+    expect(wrapper.text()).not.toContain('SQLite')
+  })
+
   it('keeps missing public OAuth configuration safe and actionable', () => {
     const wrapper = mount(YoutubeConnectionPanel, {
       global,

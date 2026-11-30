@@ -26,9 +26,13 @@ import {
   type YouTubeSyncManager,
   type YouTubeSyncState
 } from '~/lib/youtubeSync'
-import { buildPendingEstimates } from '~/lib/pendingEstimate'
-import { buildEligibleWatchload } from '~/lib/watchload'
-import { clearDailyCapacityMinutes } from '~/lib/viewingCapacity'
+import { clearVerticalProgress, writeVerticalProgress } from '~/lib/verticalQueue'
+import { watchloadData } from '~/lib/watchloadData'
+import type { PersonalSettings } from '../../shared/personal'
+import type { VerticalProgress } from '~/lib/verticalQueue'
+import type { buildPendingEstimates } from '~/lib/pendingEstimate'
+import type { buildEligibleWatchload } from '~/lib/watchload'
+import { clearDailyCapacityMinutes, saveDailyCapacityMinutes } from '~/lib/viewingCapacity'
 
 export const MOCK_YOUTUBE_ACCOUNT_ID = 'mock-youtube-account'
 
@@ -44,6 +48,7 @@ export interface YouTubeWatchloadData {
 
 export function useYoutubeWatchload() {
   const config = useRuntimeConfig()
+  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload()
   const auth = useYoutubeAuth()
   const mockMode = import.meta.dev && isExplicitTrue(config.public.useYoutubeMock)
   const accountId = ref<string | null>(null)
@@ -61,34 +66,7 @@ export function useYoutubeWatchload() {
     ? createMockYouTubeClient(new Date())
     : createYouTubeApiClient({ getAccessToken: auth.getAccessToken })
 
-  const data = computed<YouTubeWatchloadData | null>(() => {
-    const snapshot = syncState.value?.snapshot
-    const currentPreferences = preferences.value
-
-    if (!snapshot || !currentPreferences) {
-      return null
-    }
-
-    const now = new Date()
-    const eligible = buildEligibleWatchload(
-      snapshot.subscriptions,
-      snapshot.videos,
-      currentPreferences,
-      now
-    )
-
-    return {
-      accountId: snapshot.accountId,
-      generatedAt: snapshot.updatedAt,
-      subscriptions: snapshot.subscriptions,
-      videos: eligible.videos.toSorted(
-        (left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
-      ),
-      pendingByChannel: buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now),
-      rawVideoCount: snapshot.videos.length,
-      summary: eligible.summary
-    }
-  })
+  const data = computed(() => watchloadData(syncState.value?.snapshot, preferences.value))
 
   const error = computed(() => identityError.value ?? syncState.value?.error ?? null)
   const refreshing = computed(() => syncState.value?.refreshing ?? false)
@@ -201,6 +179,7 @@ export function useYoutubeWatchload() {
       return
     }
 
+    clearVerticalProgress(targetAccountId)
     clearContentPreferences(targetAccountId)
     clearDailyCapacityMinutes(targetAccountId)
   }
@@ -303,6 +282,15 @@ export function useYoutubeWatchload() {
   })
 
   return {
+    personal: false,
+    profile: ref<PersonalSettings | null>(null),
+    voteClientId: computed(() => String(config.public.googleClientId)),
+    saveMinutes: (minutes: number) => {
+      if (accountId.value) saveDailyCapacityMinutes(accountId.value, minutes)
+    },
+    saveProgress: async (progress: VerticalProgress) => {
+      if (!accountId.value || !writeVerticalProgress(accountId.value, progress)) throw new Error('No se pudo guardar la posición.')
+    },
     accountId: computed(() => accountId.value),
     auth,
     channelRule,
@@ -313,6 +301,7 @@ export function useYoutubeWatchload() {
     failedChannelIds,
     identityLoading: computed(() => identityLoading.value),
     mockMode,
+    markCachedVideoLiked: (id: string, videoId: string) => cache?.markVideoLiked(id, videoId),
     refresh,
     refreshing,
     syncState: computed(() => syncState.value),

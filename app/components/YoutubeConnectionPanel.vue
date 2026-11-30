@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
 
 const props = defineProps<{
+  personal?: boolean
   accountId: string | null
   authError: string | null
   authStatus: YouTubeAuthStatus
@@ -23,7 +24,7 @@ const statusLabels: Record<YouTubeAuthStatus, string> = {
   disconnected: 'Desconectado',
   requesting: 'Solicitando permiso',
   connected: 'Conectado',
-  expired: 'Token caducado',
+  expired: 'Autorización caducada',
   denied: 'Permiso denegado',
   revoked: 'Permiso revocado',
   missing_configuration: 'Configuración ausente'
@@ -49,7 +50,7 @@ const acceptedTerms = ref(false)
         <div class="flex flex-wrap items-center gap-2">
           <KeyRound class="size-5 text-red-600" aria-hidden="true" />
           <h2 id="youtube-authorization-title" class="font-semibold text-slate-950">
-            Acceso de solo lectura a YouTube
+            Conexión con YouTube
           </h2>
           <span
             class="rounded-md bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700"
@@ -59,21 +60,21 @@ const acceptedTerms = ref(false)
           </span>
         </div>
         <p class="mt-2 text-sm text-slate-600">
-          Not Enough Time consulta tus suscripciones y la duración de sus publicaciones recientes.
-          Usa tus «Me gusta» para estimar el tiempo pendiente por canal y tipo de vídeo.
+          Al conectar tu cuenta, autorizas a Not Enough Time a consultar tus suscripciones, sus vídeos y tus «Me gusta»
+          para calcular cuánto tiempo tienes pendiente por canal.
         </p>
         <ul class="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
-          <li class="rounded-md bg-slate-50 p-3">Permiso solicitado: solo lectura de YouTube.</li>
-          <li class="rounded-md bg-slate-50 p-3">Token solo en memoria; desaparece al recargar.</li>
-          <li class="rounded-md bg-slate-50 p-3">Preferencias guardadas solo en este navegador.</li>
-          <li class="rounded-md bg-slate-50 p-3">Uso personal y con usuarios de prueba autorizados.</li>
+          <li class="rounded-md bg-slate-50 p-3">Si pulsas «Me gusta en YouTube» en Mis verticales, la app pide permiso para registrar tu voto en YouTube.</li>
+          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda el token de renovación cifrado en SQLite para mantener la conexión al cerrar la web.' : 'En la edición estática, el token de lectura caduca o se descarta al cerrar o recargar la pestaña.' }}</li>
+          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'Tus reglas por canal, minutos diarios y progreso se comparten entre tus dispositivos.' : 'Tus reglas por canal, minutos diarios y progreso se guardan en este navegador.' }}</li>
+          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'Acceso limitado a tu identidad de Cloudflare.' : 'Uso personal y con usuarios de prueba autorizados.' }}</li>
         </ul>
         <p
           v-if="authStatus === 'missing_configuration'"
           class="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900"
           role="status"
         >
-          Falta configurar el Google OAuth Client ID para este sitio.
+          {{ personal ? 'Falta configurar el cliente OAuth en homelab01.' : 'Falta configurar el Google OAuth Client ID para este sitio.' }}
         </p>
         <p v-if="authError" class="mt-2 text-sm font-medium text-red-700" role="alert">
           {{ authError }}
@@ -154,7 +155,7 @@ const acceptedTerms = ref(false)
     <div class="min-w-0">
       <p class="font-semibold text-emerald-900">Cuenta de YouTube conectada</p>
       <p class="mt-1 text-sm text-emerald-800">
-        Permiso de solo lectura. Identidad: {{ accountId ?? 'cargando' }}.
+        Canal de YouTube: {{ accountId ?? 'cargando…' }}
       </p>
     </div>
     <div class="flex flex-wrap gap-2">

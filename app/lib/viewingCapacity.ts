@@ -1,7 +1,9 @@
 import { APP_STORAGE_PREFIX, type LocalStorageLike } from './contentPreferences'
 
+import { MAX_DAILY_CAPACITY_MINUTES } from './capacityLimit'
+
 export const DAILY_CAPACITY_STORAGE_VERSION = 1
-export const MAX_DAILY_CAPACITY_MINUTES = Math.floor(Number.MAX_SAFE_INTEGER / 60)
+export { MAX_DAILY_CAPACITY_MINUTES }
 
 const DAILY_CAPACITY_KEY_PREFIX = `${APP_STORAGE_PREFIX}daily-capacity:`
 

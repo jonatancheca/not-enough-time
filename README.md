@@ -13,6 +13,8 @@ reglas**, abre el total de un canal para ver sus referencias. Si un tipo carece
 de referencia, el panel indica «Sin referencia». Si solo algunos tipos tienen
 referencia, muestra el total parcial.
 
+**Mis verticales** reúne las publicaciones verticales de todas tus suscripciones de los últimos 30 días, incluidas las excluidas de los cálculos del panel. Usa la altura y anchura que comunica YouTube, admite cualquier duración y omite directos. La primera sesión arranca en la publicación más antigua posterior al vertical más reciente con «Me gusta». Si ninguno tiene voto, empieza por el más antiguo disponible. Después recuerda el vídeo y el segundo por cuenta. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Siguiente» y el final del vídeo avanzan la cola. «Me gusta en YouTube» registra el voto por separado. La PWA se instala desde el navegador y abre directamente el reproductor.
+
 El proyecto se encuentra en una fase personal, limitada al responsable y a
 usuarios de prueba autorizados en Google Cloud. No se presenta como un producto
 público ni como una integración aprobada o auditada por Google o YouTube.
@@ -21,7 +23,13 @@ La carga de publicación, el ranking, el tiempo pendiente estimado, los porcenta
 por duración, el ritmo diario y la comparación con capacidad son métricas
 propias de Not Enough Time. YouTube no las proporciona, aprueba ni certifica.
 
-## Arquitectura y lenguaje del dominio
+## Instalación personal en homelab01
+
+El despliegue privado usa Nuxt, una base SQLite exclusiva y Cloudflare Access. Comparte reglas, minutos y progreso entre dispositivos y renueva la conexión de YouTube desde el servidor. La guía incluye el servicio systemd, las rutas de los datos y la configuración OAuth. [Despliegue personal](./docs/homelab.md).
+
+Las instrucciones siguientes describen la edición estática y su almacenamiento en el navegador.
+
+## Arquitectura y lenguaje del dominio de la edición estática
 
 Es una aplicación Nuxt estática desplegada en GitHub Pages. La autorización se
 realiza en el navegador mediante el token model de Google Identity Services y
@@ -62,10 +70,11 @@ En **Google Auth Platform** del mismo proyecto:
    datos que solicite Google.
 2. En **Audience**, usa el estado **Testing** para esta fase personal y añade
    explícitamente cada cuenta que vaya a probar la aplicación.
-3. En **Data Access**, añade solo el scope de lectura de YouTube:
+3. En **Data Access**, añade el permiso de lectura y el permiso opcional que Google solicita al votar:
 
    ```text
    https://www.googleapis.com/auth/youtube.readonly
+   https://www.googleapis.com/auth/youtube.force-ssl
    ```
 
 4. No publiques la aplicación para una audiencia general como parte de esta
@@ -85,7 +94,7 @@ equivalen a una verificación para lanzamiento público.
 3. Añade estos **Authorized JavaScript origins**:
 
    ```text
-   http://localhost:3000
+   http://localhost:3070
    https://jonatancheca.github.io
    ```
 
@@ -127,8 +136,32 @@ pnpm install
 pnpm dev
 ```
 
-Abre `http://localhost:3000`. La cuenta debe figurar como usuario de prueba del
+Abre `http://localhost:3070`. La cuenta debe figurar como usuario de prueba del
 proyecto de Google Cloud.
+
+### Probar YouTube Premium en Android
+
+Desde la portada, abre **Probar YouTube Premium**. La página incluye un vídeo y un
+Short, admite enlaces propios y funciona sin configurar OAuth. Abre la prueba en
+Chrome con tu sesión de YouTube Premium y repite el mismo vídeo en incógnito.
+Si ambas reproducciones carecen de anuncios, el resultado es inconcluyente.
+
+En la prueba con Firefox de escritorio, «Ver más tarde» abrió una ventana en
+blanco. Desactivar la protección antirrastreo solo para el sitio de la prueba
+resolvió el problema. La reproducción sin anuncios en Android sigue pendiente de
+comprobación.
+
+Para probar desde la misma Wi-Fi con la versión estática, genera el sitio y
+sirve el resultado en la dirección local del PC. Ejemplo para PowerShell:
+
+```powershell
+$env:NUXT_APP_BASE_URL = '/not-enough-time/'
+pnpm generate
+$env:PAGES_HOST = '192.168.1.20' # Sustituye esta IP por la del PC
+node scripts/serve-pages-artifact.mjs
+```
+
+En el móvil, abre la dirección que aparece en la terminal y pulsa **Probar YouTube Premium**.
 
 Comprobaciones disponibles:
 
@@ -201,17 +234,18 @@ dominio de Google OAuth.
 
 Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-pages).
 
-## Datos locales y borrado
+## Datos locales y borrado en la edición estática
 
 | Dato | Almacenamiento | Duración | Cómo se borra |
 | --- | --- | --- | --- |
 | Access token OAuth | Solo memoria | Hasta recarga, cierre, caducidad o desconexión | Recargar, cerrar, desconectar o borrar todos los datos |
 | Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
+| Posición en la cola de verticales | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar o “Borrar todos mis datos” |
 | Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
 | Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar, borrar todos los datos o borrar datos del sitio desde el navegador |
 
 La acción **Desconectar** revoca el permiso actual y borra la caché de YouTube
-de la cuenta conectada. También borra las reglas por canal y la capacidad diaria
+de la cuenta conectada. También borra el progreso de verticales, las reglas por canal y la capacidad diaria
 asociadas a los identificadores obtenidos mediante YouTube.
 
 La acción **Borrar todos mis datos** elimina todas las claves de localStorage
@@ -219,12 +253,11 @@ del namespace `not-enough-time:`, borra la caché de la cuenta conectada y
 desconecta YouTube. Los controles del navegador para borrar datos del sitio
 eliminan cualquier almacenamiento local restante del origen.
 
-La aplicación no guarda client secrets, API keys privadas, access tokens ni
-refresh tokens. Consulta el [aviso de privacidad](https://jonatancheca.github.io/not-enough-time/privacy/)
+La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://jonatancheca.github.io/not-enough-time/privacy/)
 para ver los datos consultados y los enlaces a las políticas de Google y
 YouTube.
 
-## Limitaciones deliberadas
+## Limitaciones de la edición estática
 
 - Sin sincronización de preferencias o caché entre dispositivos o navegadores.
 - Sin refresh de datos ni autorización en segundo plano.

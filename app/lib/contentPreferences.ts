@@ -135,7 +135,7 @@ export function clearAllAppLocalData(
   }
 }
 
-function getBrowserLocalStorage(): LocalStorageLike | null {
+export function getBrowserLocalStorage(): LocalStorageLike | null {
   if (typeof window === 'undefined') {
     return null
   }
