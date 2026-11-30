@@ -757,20 +757,17 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   </div>
                 </div>
               </div>
-              <div class="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center">
-                <p class="text-xl font-semibold text-slate-950">{{ formatHours(entry.monthSeconds) }}</p>
-                <p class="text-sm text-slate-500">{{ formatPercent(entry.monthPercent) }} del mes</p>
-              </div>
-              <ChannelRuleControls
-                :key="ruleRevision"
-                class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
-                :disabled="savingRules.has(entry.channel.id) || isRefreshing"
-                @rule-change="(field, value) => changeRule(entry.channel.id, () => updateRule(entry.channel.id, field, value))"
-              />
-              <ChannelPendingTime
-                v-if="data.pendingByChannel.has(entry.channel.id) && syncState?.snapshot?.channelUpdatedAt[entry.channel.id]"
-                class="sm:col-span-2" :estimate="data.pendingByChannel.get(entry.channel.id)!"
-              />
+              <ChannelRankingMetrics
+                :published-hours="formatHours(entry.monthSeconds)" :month-share="formatPercent(entry.monthPercent)"
+                :estimate="syncState?.snapshot?.channelUpdatedAt[entry.channel.id] ? data.pendingByChannel.get(entry.channel.id) : undefined"
+              >
+                <ChannelRuleControls
+                  :key="ruleRevision"
+                  class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
+                  :disabled="savingRules.has(entry.channel.id) || isRefreshing"
+                  @rule-change="(field, value) => changeRule(entry.channel.id, () => updateRule(entry.channel.id, field, value))"
+                />
+              </ChannelRankingMetrics>
             </article>
           </div>
           <ListPagination

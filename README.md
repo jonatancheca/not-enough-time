@@ -12,7 +12,7 @@ En **Vídeos recientes**, «Vídeos» muestra los horizontales y es el filtro in
 La aplicación estima el **tiempo pendiente** por canal sin consultar el historial de
 reproducción. Para cada tipo incluido (Shorts, vídeos horizontales y directos), toma el vídeo
 publicado más recientemente con tu «Me gusta» en los últimos 30 días y suma la
-duración de las publicaciones posteriores del mismo tipo. En **Ranking por canal**, abre el total de un canal para ver sus referencias. Si un tipo carece
+duración de las publicaciones posteriores del mismo tipo. En **Ranking por canal**, pulsa «Detalles estimación» a la izquierda de las horas publicadas para ver el pendiente y sus referencias por formato. Vuelve a pulsarlo para ocultarlos. Si un tipo carece
 de referencia, el panel indica «Sin referencia». Si solo algunos tipos tienen
 referencia, muestra el total parcial.
 
