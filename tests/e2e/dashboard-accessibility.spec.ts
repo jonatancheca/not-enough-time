@@ -154,7 +154,7 @@ test('channel rules recalculate the pending estimate and cached likes survive re
   await page.goto('./')
   const channel = page.locator('#ranking-dev-pragmatico')
   const toggle = channel.getByRole('button', { name: 'Detalles estimación' })
-  const tooltip = channel.getByRole('tooltip')
+  const tooltip = channel.getByRole('tooltip', { name: 'Detalles estimación' })
   const total = channel.getByText(/Pendiente estimado en los últimos 30 días/)
   const published = channel.getByText(/^[\d.,]+ h$/)
   const otherChannel = page.locator('#ranking-historia-visual')
@@ -210,18 +210,38 @@ test('channel rules recalculate the pending estimate and cached likes survive re
   await expect(channel.getByRole('checkbox', { name: /Ver shorts de/ })).not.toBeChecked()
 })
 
-test('recalculates monthly shares across channels when only Shorts are selected', async ({ page }) => {
-  await page.goto('./')
-  const indie = page.locator('#ranking-indie-games-lab')
-  const history = page.locator('#ranking-historia-visual')
-  await expect(indie.getByText('20 % del tiempo publicado entre tus canales')).toBeVisible()
-  await expect(history.getByText('24 % del tiempo publicado entre tus canales')).toBeVisible()
+test.describe('Channel hours tooltip', () => {
+  test.use({ hasTouch: true })
 
-  await indie.getByRole('checkbox', { name: /Ver shorts de/ }).check()
+  test('recalculates monthly shares across channels when only Shorts are selected', async ({ page }) => {
+    await page.goto('./')
+    const indie = page.locator('#ranking-indie-games-lab')
+    const history = page.locator('#ranking-historia-visual')
+    const indieHours = indie.getByRole('button', { name: / h$/ })
+    const historyHours = history.getByRole('button', { name: / h$/ })
+    const share = indie.getByText('20 % del tiempo publicado entre tus canales')
+    await expect(share).toBeHidden()
+    await indieHours.hover()
+    await expect(share).toBeVisible()
+    await share.hover()
+    await expect(share).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(share).toBeHidden()
+    await history.getByRole('button', { name: 'Detalles estimación' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(historyHours).toBeFocused()
+    await expect(history.getByText('24 % del tiempo publicado entre tus canales')).toBeVisible()
 
-  await expect(indie.getByText('12 % del tiempo publicado entre tus canales')).toBeVisible()
-  await expect(indie.getByText('1 vídeo', { exact: true })).toBeVisible()
-  await expect(history.getByText('27 % del tiempo publicado entre tus canales')).toBeVisible()
+    await indie.getByRole('checkbox', { name: /Ver shorts de/ }).check()
+
+    await page.setViewportSize({ width: 320, height: 800 })
+    await indieHours.tap()
+    await expect(indie.getByText('12 % del tiempo publicado entre tus canales')).toBeVisible()
+    await expect(indie.getByText('1 vídeo', { exact: true })).toBeVisible()
+    await expectNoHorizontalOverflow(page)
+    await historyHours.tap()
+    await expect(history.getByText('27 % del tiempo publicado entre tus canales')).toBeVisible()
+  })
 })
 
 test('changes the latest publication as channel and format exclusions are toggled', async ({ page }) => {
