@@ -273,7 +273,7 @@ test.describe('Short publication time', () => {
   })
 })
 
-test('vertical queue resumes the same second, votes independently and advances on end', async ({ page }) => {
+test('vertical queue resumes the same second, votes independently and waits for manual advance', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({
     contentType: 'text/html', body: '<html lang="es"><title>Vídeo</title></html>'
@@ -324,9 +324,15 @@ test('vertical queue resumes the same second, votes independently and advances o
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
   await expect(page.locator('iframe[data-fixture-ready]')).toBeVisible()
+  await playerState(1)
   await playerState(0)
-  await expect(title).toHaveText('Por qué el océano cambia el clima de una ciudad')
+  await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
   await page.reload()
+  await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
+  await expect(page.locator('iframe[data-fixture-ready]')).toHaveAttribute('src', /start=17/)
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await playerState(1)
+  await playerState(0)
   await expect(title).toHaveText('Por qué el océano cambia el clima de una ciudad')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()

@@ -182,15 +182,15 @@ function savePosition(id: string, seconds: number) {
   checkpoint(video, seconds)
 }
 
-function next(id: string) {
+function next() {
   const video = current.value
-  if (!video || video.id !== id) return
+  if (!video) return
   autoplay.value = true
   if (review.value !== null) {
     review.value = review.value + 1 < history.value.length ? review.value + 1 : null
     return
   }
-  history.value.push(id)
+  history.value.push(video.id)
   checkpoint(video, 0, true)
 }
 
@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
       <VerticalPlayer
         :key="accountId ?? undefined" :video="current"
         :start="resume?.id === current.id ? resume.seconds : 0" :autoplay="autoplay"
-        @position="savePosition" @ended="next"
+        @position="savePosition"
       />
       <div class="playback-controls">
         <div class="mx-auto grid max-w-lg grid-cols-3 gap-2">
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
             <ThumbsUp class="size-4 shrink-0" aria-hidden="true" />
             <span>{{ liked ? 'Te gusta' : voteBusy ? 'Votando…' : 'Me gusta' }}<span class="sr-only"> en YouTube</span></span>
           </button>
-          <button class="play-button primary" type="button" @click="next(current.id)">
+          <button class="play-button primary" type="button" @click="next">
             Siguiente <SkipForward class="size-4 shrink-0" aria-hidden="true" />
           </button>
         </div>

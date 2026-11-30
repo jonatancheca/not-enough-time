@@ -78,7 +78,7 @@ useSeoMeta({
             <p class="mt-3">
               Al votar en Mis Shorts o guardar en una lista desde Vídeos recientes, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto o añadir el vídeo a la lista elegida en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
-              El token de escritura es temporal y se conserva en la memoria de la pestaña. Pasar al siguiente vídeo o terminar de verlo actualiza tu posición en la cola.
+              El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual y avanza en la cola cuando pulsas «Siguiente».
             </p>
             <p v-if="personal" class="mt-3">
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.

@@ -69,5 +69,5 @@ Vídeo que recibió el «Me gusta» más reciente de la persona entre los Shorts
 _Evitar_: Último vídeo visto estimado, último Short publicado
 
 **Cola de Shorts**:
-Secuencia de Shorts de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Al abrirla por primera vez con una referencia o al volver con una referencia nueva, empieza por la primera publicación posterior al Short de referencia. Si la referencia sigue siendo la misma, conserva el punto de reproducción. Si algunos canales fallan, la cola continúa con los vídeos disponibles. Cuando esos canales se recuperan, las publicaciones anteriores al punto guardado quedan atrás.
+Secuencia de Shorts de los canales suscritos, ordenados por fecha de publicación del más antiguo al más reciente. Al abrirla por primera vez con una referencia o al volver con una referencia nueva, empieza por la primera publicación posterior al Short de referencia. Si la referencia sigue siendo la misma, conserva el punto de reproducción. Al finalizar la reproducción, el Short sigue siendo el actual hasta que la persona elige avanzar. Si algunos canales fallan, la cola continúa con los vídeos disponibles. Cuando esos canales se recuperan, las publicaciones anteriores al punto guardado quedan atrás.
 _Evitar_: Tiempo pendiente estimado por canal

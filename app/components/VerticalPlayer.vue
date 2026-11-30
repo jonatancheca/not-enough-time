@@ -5,7 +5,6 @@ import type { PublishedVideo } from '~/lib/youtubeTypes'
 const props = defineProps<{ video: PublishedVideo, start: number, autoplay: boolean }>()
 const emit = defineEmits<{
   position: [id: string, seconds: number]
-  ended: [id: string]
 }>()
 const frame = ref<HTMLIFrameElement | null>(null)
 const error = ref('')
@@ -80,11 +79,8 @@ onMounted(async () => {
             started = true
             error.value = ''
           }
-          if (data === 2) save()
-          if (data === 0) {
-            started = false
-            emit('ended', props.video.id)
-          }
+          if (data === 2 || data === 0) save()
+          if (data === 0) started = false
         },
         onError() {
           if (active) error.value = 'Este vídeo no se puede reproducir aquí. Puedes abrirlo en YouTube o pasar al siguiente.'
