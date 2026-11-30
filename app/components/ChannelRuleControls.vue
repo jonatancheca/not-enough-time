@@ -2,14 +2,22 @@
 import { CircleX, RotateCcw } from '@lucide/vue'
 import { CONTENT_CATEGORIES, showsAllCategories, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 
-defineProps<{ channelTitle: string, rule: ChannelContentRule }>()
+defineProps<{ channelTitle: string, rule: ChannelContentRule, confirmAll?: boolean }>()
 const emit = defineEmits<{ ruleChange: [field: ChannelRuleField, value: boolean] }>()
 </script>
 
 <template>
   <fieldset class="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
     <legend class="sr-only">Qué ver de {{ channelTitle }}</legend>
-    <label class="col-span-2 flex min-w-0 md:col-span-1 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700">
+    <button
+      v-if="confirmAll" type="button"
+      class="col-span-2 inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 px-2 font-semibold text-slate-700 hover:bg-slate-50 md:col-span-1"
+      :aria-label="`Confirmar ver todos los formatos de ${channelTitle}`"
+      @click="emit('ruleChange', 'all', true)"
+    >
+      Confirmar ver todos
+    </button>
+    <label v-else class="col-span-2 flex min-w-0 md:col-span-1 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700">
       <input
         type="checkbox" class="size-6 shrink-0 accent-red-600"
         :aria-label="`Ver todos los formatos de ${channelTitle}`"

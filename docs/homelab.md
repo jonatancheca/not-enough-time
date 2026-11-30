@@ -4,11 +4,11 @@ El servicio Nuxt se ejecuta con Node 24 como unidad de usuario de systemd en `12
 
 ## SQLite y credenciales
 
-La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden del ranking, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
+La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden de los canales, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
 
-El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.config/not-enough-time/token.key`. El token de acceso de lectura permanece en la memoria del servidor. Al pulsar «Me gusta en YouTube», el navegador solicita el permiso adicional para registrar el voto y conserva ese token de acceso temporal en la memoria de la pestaña. Desconectar revoca el permiso y elimina los datos de esa conexión de la aplicación.
+El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.config/not-enough-time/token.key`. El token de acceso de lectura permanece en la memoria del servidor. Cuando votas o guardas un vídeo en una playlist, el navegador solicita el permiso de escritura y conserva el token temporal en la memoria de la pestaña. Desconectar revoca el permiso y elimina los datos de esa conexión de la aplicación.
 
-En el cliente OAuth **Web application** de Google, registra el origen `https://notenoughtime.jonatancheca.com` para el voto y el URI de retorno exacto `https://notenoughtime.jonatancheca.com/api/personal/callback` para la lectura persistente. Guarda los campos `client_id` y `client_secret` del cliente como objeto JSON en `~/.config/not-enough-time/google.json` con permisos 0600. El servidor lee este archivo al conectar. Si Google exige autorización de nuevo, conecta la misma cuenta.
+En el cliente OAuth **Web application** de Google, registra el origen `https://notenoughtime.jonatancheca.com` para las acciones de escritura y el URI de retorno exacto `https://notenoughtime.jonatancheca.com/api/personal/callback` para la lectura persistente. Guarda los campos `client_id` y `client_secret` del cliente como objeto JSON en `~/.config/not-enough-time/google.json` con permisos 0600. El servidor lee este archivo al conectar. Si Google exige autorización de nuevo, conecta la misma cuenta.
 
 ## Instalar una versión
 
@@ -30,7 +30,7 @@ Prueba la llamada en homelab01 con:
 curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
 ```
 
-La llamada espera a que el servicio guarde el resultado en SQLite. Devuelve la fecha de actualización y el número de canales y vídeos. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
+La llamada espera a que el servicio guarde el resultado en SQLite. Actualiza también la lista de Shorts y las fechas de sus votos. Devuelve la fecha de actualización y el número de canales, vídeos y Shorts. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
 
 Por ejemplo, esta entrada en `crontab -e` de `jona` actualiza los datos a las 06:00, hora del servidor:
 

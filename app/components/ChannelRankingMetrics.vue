@@ -2,7 +2,7 @@
 import { Info } from '@lucide/vue'
 import { computed, ref, useId } from 'vue'
 import type { ChannelPendingEstimate } from '~/lib/pendingEstimate'
-import { formatDuration } from '~/lib/watchload'
+import { formatDuration, formatInteger } from '~/lib/watchload'
 
 const props = defineProps<{
   publishedHours: string
@@ -55,7 +55,7 @@ function pendingDuration(seconds: number): string {
     <div class="text-right text-sm text-slate-600">
       <p>{{ monthShare }} del tiempo publicado entre tus canales</p>
       <p v-if="estimate && estimate.watchedPercent !== null" class="mt-1 font-medium">
-        {{ estimate.watchedPercent }} % visto estimado del canal
+        {{ formatInteger(estimate.watchedPercent) }} % visto estimado del canal
       </p>
     </div>
   </div>

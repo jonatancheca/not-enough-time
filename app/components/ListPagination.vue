@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatInteger } from '~/lib/watchload'
+
 defineProps<{
   label: string
   page: number
@@ -19,7 +21,7 @@ const emit = defineEmits<{ change: [page: number] }>()
     >
       Anterior
     </button>
-    <span :role="silent ? undefined : 'status'" class="text-sm text-slate-700">Página {{ page }} de {{ pageCount }}</span>
+    <span :role="silent ? undefined : 'status'" class="text-sm text-slate-700">Página {{ formatInteger(page) }} de {{ formatInteger(pageCount) }}</span>
     <button
       type="button"
       class="h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold enabled:hover:bg-slate-50 disabled:opacity-50"

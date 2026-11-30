@@ -20,6 +20,7 @@ export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined,
     accountId: snapshot.accountId,
     generatedAt: snapshot.updatedAt,
     subscriptions: snapshot.subscriptions,
+    configuredChannelIds: new Set(Object.keys(currentPreferences.channelRules)),
     videos: eligible.videos.toSorted(
       (left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)
     ),

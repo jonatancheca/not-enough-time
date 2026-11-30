@@ -16,7 +16,7 @@ import {
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import type { StateNoticeContent } from '~/components/StateNotice.vue'
 import { selectWatchloadViewState } from '~/lib/watchloadView'
-import { compareChannelNames, formatDuration, formatHours, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
+import { compareChannelNames, formatDuration, formatHours, formatInteger, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
 import {
   compareDailyCapacity,
   loadDailyCapacityMinutes,
@@ -72,6 +72,8 @@ const includeLikedVideos = ref(false)
 const { open: rankingOpen, remember: rememberRanking } = useStoredDisclosure('ranking-open')
 const { open: recentVideosOpen, remember: rememberRecentVideos } = useStoredDisclosure('recent-videos-open')
 const rankingFilter = ref('')
+const newChannelsOnly = ref(false)
+const newChannelsButton = ref<HTMLButtonElement | null>(null)
 const savingRankingOrder = ref(false)
 const rankingOrderBusy = computed(() => savingRankingOrder.value || (personal && refreshing.value))
 const savingVideos = ref(new Set<string>())
@@ -186,13 +188,14 @@ function normalizeChannelName(value: string) {
 const filteredRanking = computed(() => {
   const entries = data.value?.summary.channelRanking ?? []
   const query = normalizeChannelName(rankingFilter.value)
-  const matches = query ? entries.filter(({ channel }) => normalizeChannelName(channel.title).includes(query)) : entries
+  const matches = entries.filter(({ channel }) => (!newChannelsOnly.value || !data.value?.configuredChannelIds.has(channel.id))
+    && (!query || normalizeChannelName(channel.title).includes(query)))
   return rankingByName.value ? matches.toSorted(compareChannelNames) : matches
 })
 const ranking = useListPagination(() => filteredRanking.value, (entry) => `ranking-${entry.channel.id}`)
 const videoListStatus = computed(() => visibleVideos.value.length === 0
   ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
-  : `Mostrando ${videos.offset + 1}–${videos.offset + videos.items.length} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
+  : `Mostrando ${formatInteger(videos.offset + 1)}–${formatInteger(videos.offset + videos.items.length)} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
 )
 const failedChannelNames = computed(() => {
   const failedIds = new Set(failedChannelIds.value)
@@ -215,7 +218,7 @@ const stateNotice = computed<StateNoticeContent | null>(() => {
       tone: 'amber',
       title: 'Resultado parcial',
       detail: names
-        ? `Faltan ${failedChannelNames.value.length} canales: ${names}. El resto de datos sigue disponible.`
+        ? `Faltan ${formatInteger(failedChannelNames.value.length)} canales: ${names}. El resto de datos sigue disponible.`
         : 'Faltan algunos canales. El resto de datos sigue disponible.'
     }
   }
@@ -313,17 +316,15 @@ function formatPublishedAt(dateIso: string): string {
 }
 
 function formatPercent(value: number): string {
-  return `${new Intl.NumberFormat('es-ES', {
-    maximumFractionDigits: 0
-  }).format(value)} %`
+  return `${formatInteger(value)} %`
 }
 
 function formatVideoCount(value: number): string {
-  return `${value} ${value === 1 ? 'vídeo' : 'vídeos'}`
+  return `${formatInteger(value)} ${value === 1 ? 'vídeo' : 'vídeos'}`
 }
 
 function formatChannelCount(value: number): string {
-  return `${value} ${value === 1 ? 'canal' : 'canales'}`
+  return `${formatInteger(value)} ${value === 1 ? 'canal' : 'canales'}`
 }
 
 function formatDifference(seconds: number): string {
@@ -352,7 +353,7 @@ async function toggleRankingOrder() {
   try {
     await setRankingByName(!rankingByName.value)
   } catch {
-    actionError.value = 'No se pudo guardar el orden del ranking. Vuelve a intentarlo.'
+    actionError.value = 'No se pudo guardar el orden de los canales. Vuelve a intentarlo.'
   } finally {
     savingRankingOrder.value = false
   }
@@ -399,6 +400,7 @@ watch(
     selectedFormat.value = 'horizontal'
     includeLikedVideos.value = false
     upgradedAccount = undefined
+    newChannelsOnly.value = false
     rankingFilter.value = ''
     ranking.page = 1
     videos.page = 1
@@ -426,10 +428,9 @@ async function openChannelInRanking(channelId: string) {
   if (!entry) return
 
   rankingOpen.value = true
-  if (rankingFilter.value && !filteredRanking.value.includes(entry)) {
-    rankingFilter.value = ''
-    await nextTick()
-  }
+  if (newChannelsOnly.value && data.value?.configuredChannelIds.has(channelId)) newChannelsOnly.value = false
+  if (!normalizeChannelName(entry.channel.title).includes(normalizeChannelName(rankingFilter.value))) rankingFilter.value = ''
+  await nextTick()
   await ranking.goToItem(entry)
 }
 
@@ -511,10 +512,17 @@ async function changeVideoVisibility(id: string, title: string, hidden: boolean,
 
 async function changeRule(id: string, save: () => void | Promise<void>) {
   if (savingRules.value.has(id)) return
+  const rowIndex = newChannelsOnly.value ? ranking.items.findIndex(({ channel }) => channel.id === id) : -1
   savingRules.value.add(id)
   actionError.value = ''
   try {
     await save()
+    await nextTick()
+    if (rowIndex >= 0 && newChannelsOnly.value && document.activeElement === document.body) {
+      const row = ranking.items[Math.min(rowIndex, ranking.items.length - 1)]
+      const target = row ? document.getElementById(`ranking-${row.channel.id}`) : newChannelsButton.value
+      target?.focus()
+    }
   } catch {
     ruleRevision.value++
     actionError.value = 'No se pudo guardar la regla del canal. Vuelve a intentarlo.'
@@ -523,7 +531,7 @@ async function changeRule(id: string, save: () => void | Promise<void>) {
   }
 }
 
-watch([rankingFilter, rankingByName], () => {
+watch([rankingFilter, rankingByName, newChannelsOnly], () => {
   ranking.page = 1
 })
 
@@ -628,8 +636,8 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 <TrendingUp class="size-5 text-emerald-500" aria-hidden="true" />
                 Capacidad diaria
               </h3>
-              <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.25fr]">
-                <div class="min-w-0">
+              <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div class="min-w-0 rounded-md border border-slate-200 p-4">
                   <label for="daily-capacity" class="text-sm font-medium text-slate-700">
                     Minutos disponibles al día
                   </label>
@@ -650,21 +658,21 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   <p id="daily-capacity-help" class="mt-2 text-xs text-slate-500">
                     {{ personal ? 'Se guarda en el servidor de esta instalación.' : 'Se guarda en este navegador para esta cuenta.' }}
                   </p>
+                  <dl class="mt-4 grid gap-2 border-t border-slate-200 pt-3 text-sm">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <dt class="text-slate-600">Canales activos</dt>
+                      <dd class="font-semibold tabular-nums text-slate-950">
+                        {{ formatInteger(data.summary.channelBreakdown.length) }}
+                      </dd>
+                    </div>
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <dt class="text-slate-600">Vídeo medio</dt>
+                      <dd class="font-semibold tabular-nums text-slate-950">
+                        {{ formatDuration(averageVideoDuration) }}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
-                <dl class="grid grid-cols-2 gap-2">
-                  <div class="rounded-md bg-slate-50 p-3">
-                    <dt class="text-sm text-slate-500">Canales activos</dt>
-                    <dd class="mt-2 text-2xl font-semibold text-slate-950">
-                      {{ data.summary.channelBreakdown.length }}
-                    </dd>
-                  </div>
-                  <div class="rounded-md bg-slate-50 p-3">
-                    <dt class="text-sm text-slate-500">Video medio</dt>
-                    <dd class="mt-2 text-2xl font-semibold text-slate-950">
-                      {{ formatDuration(averageVideoDuration) }}
-                    </dd>
-                  </div>
-                </dl>
                 <div class="rounded-md bg-slate-950 p-4 text-white">
                   <div class="flex items-center gap-2">
                     <Gauge class="size-5 text-amber-300" aria-hidden="true" />
@@ -677,7 +685,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     Basado en {{ formatHours(data.summary.monthSeconds) }} publicadas durante los últimos 30 días.
                   </p>
                 </div>
-                <div class="rounded-md border p-4" :class="capacityStatusClass" aria-live="polite">
+                <div class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClass" aria-live="polite">
                   <p class="text-sm font-semibold">{{ capacityStatusLabel }}</p>
                   <p class="mt-2 text-xl font-semibold">{{ capacityDifferenceMessage }}</p>
                   <p class="mt-1 text-sm">
@@ -722,7 +730,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           <summary class="cursor-pointer list-none rounded-md p-5">
             <h2 class="flex items-center gap-2 text-lg font-semibold text-slate-950">
               <Trophy class="size-5 shrink-0 text-amber-500" aria-hidden="true" />
-              Ranking por canal
+              Canales
               <ChevronDown class="ml-auto size-5 transition-transform group-open:rotate-180" aria-hidden="true" />
             </h2>
           </summary>
@@ -732,7 +740,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           </div>
           <div class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-3">
             <ListPagination
-              label="Paginación superior del ranking por canal"
+              label="Paginación superior de canales"
               :page="ranking.page"
               :page-count="ranking.pageCount"
               silent
@@ -748,6 +756,14 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               <component :is="rankingByName ? ArrowDownAZ : Trophy" class="size-4 shrink-0" aria-hidden="true" />
               {{ rankingByName ? 'ordenado por nombre' : 'ordenado por ranking' }}
             </button>
+            <button
+              ref="newChannelsButton" type="button" :aria-pressed="newChannelsOnly"
+              class="h-10 rounded-md border px-3 text-sm font-semibold"
+              :class="newChannelsOnly ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
+              @click="newChannelsOnly = !newChannelsOnly"
+            >
+              Nuevos
+            </button>
             <label class="ml-auto w-full text-sm sm:w-56">
               <span class="sr-only">Filtrar por nombre del canal</span>
               <input
@@ -760,8 +776,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           </div>
           <p role="status" class="px-5 text-sm text-slate-600">
             <span class="sr-only">{{ rankingByName ? 'Canales ordenados por nombre.' : 'Canales ordenados por ranking.' }}</span>
-            <span v-if="rankingFilter.trim()" class="block py-2">
-              {{ filteredRanking.length ? formatChannelCount(filteredRanking.length) : 'Ningún canal coincide con la búsqueda.' }}
+            <span v-if="rankingFilter.trim() || newChannelsOnly" class="block py-2">
+              <template v-if="filteredRanking.length">{{ formatChannelCount(filteredRanking.length) }}</template>
+              <template v-else-if="newChannelsOnly && !rankingFilter.trim()">No quedan canales sin configurar.</template>
+              <template v-else>Ningún canal coincide con la búsqueda.</template>
             </span>
           </p>
           <div class="divide-y divide-slate-100">
@@ -809,7 +827,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 :estimate="syncState?.snapshot?.channelUpdatedAt[entry.channel.id] ? data.pendingByChannel.get(entry.channel.id) : undefined"
               >
                 <ChannelRuleControls
-                  :key="ruleRevision"
+                  :key="ruleRevision" :confirm-all="newChannelsOnly"
                   class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
                   :disabled="savingRules.has(entry.channel.id) || isRefreshing"
                   @rule-change="(field, value) => changeRule(entry.channel.id, () => updateRule(entry.channel.id, field, value))"
@@ -818,7 +836,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </article>
           </div>
           <ListPagination
-            label="Paginación del ranking por canal"
+            label="Paginación de canales"
             :page="ranking.page"
             :page-count="ranking.pageCount"
             class="border-t border-slate-200 p-5"
@@ -939,11 +957,11 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                       <button
                         type="button"
                         class="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1 font-semibold text-slate-700 hover:text-red-700 hover:underline"
-                        :aria-label="`Ver en el ranking a ${channelFor(video)?.title}`"
+                        :aria-label="`Ver en Canales a ${channelFor(video)?.title}`"
                         @click="openChannelInRanking(video.channelId)"
                       >
                         <Trophy class="size-4" aria-hidden="true" />
-                        Ver en el ranking
+                        Ver en Canales
                       </button>
                     </div>
                   </div>

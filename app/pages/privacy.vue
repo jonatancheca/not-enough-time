@@ -110,7 +110,7 @@ useSeoMeta({
                 </thead>
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Orden del ranking, reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</td>
+                    <td class="px-3 py-3">Orden de los canales, reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</td>
                     <td class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
                     <td class="px-3 py-3">Desconectar</td>
                   </tr>
@@ -149,7 +149,7 @@ useSeoMeta({
             <ul class="mt-3 list-disc space-y-2 pl-6">
               <li>
                 <strong>Desconectar</strong> revoca el permiso actual, elimina la caché de YouTube
-                y borra el orden del ranking, las reglas, la capacidad y el progreso de la cuenta conectada.
+                y borra el orden de los canales, las reglas, la capacidad y el progreso de la cuenta conectada.
               </li>
               <li v-if="!personal">
                 Los controles del navegador para borrar los datos del sitio eliminan cualquier
