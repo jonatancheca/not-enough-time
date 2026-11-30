@@ -81,7 +81,7 @@ En **Google Auth Platform** del mismo proyecto:
    datos que solicite Google.
 2. En **Audience**, usa el estado **Testing** para esta fase personal y añade
    explícitamente cada cuenta que vaya a probar la aplicación.
-3. En **Data Access**, añade el permiso de lectura y el permiso opcional que Google solicita al votar:
+3. En **Data Access**, añade el permiso de lectura y el permiso opcional que Google solicita al votar o guardar un vídeo en una lista:
 
    ```text
    https://www.googleapis.com/auth/youtube.readonly

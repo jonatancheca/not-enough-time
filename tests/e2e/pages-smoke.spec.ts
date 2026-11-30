@@ -187,6 +187,80 @@ test('terms are generated, public and linked to governing policies', async ({ pa
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
+routedPlayerTest('recent videos stay visible until the chosen playlist and hidden state are saved', async ({ page }) => {
+  const hidden: string[] = []
+  const saved: string[] = []
+  const now = new Date().toISOString()
+  const titles = ['Podcasts', 'watch later - propia']
+  let playlistAvailable = false
+  let hideAvailable = false
+  await page.route('**/terms/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+  })
+  await page.route('https://accounts.google.com/gsi/client', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.google = { accounts: { oauth2: { initTokenClient(config) {
+      return { requestAccessToken() { config.callback({ access_token: 'fixture', expires_in: 3600, scope: config.scope }) } }
+    } } } }`
+  }))
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'test', clientId: 'fixture' }
+  }))
+  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
+    json: {
+      settings: { rankingByName: false, hiddenVideoIds: hidden, preferences: { accountId: 'owner', channelRules: {} }, minutes: 0, progress: null },
+      snapshot: {
+        version: 1, accountId: 'owner', subscriptions: [{ id: 'sub', title: 'Canal', avatarUrl: '', url: '' }],
+        videos: ['first', 'second'].map((id) => ({
+          id, title: id, channelId: 'sub', orientation: 'horizontal', durationIso: 'PT1M', durationSeconds: 60,
+          publishedAt: now, liveStatus: 'none', thumbnailUrl: '', url: 'https://youtu.be/' + id
+        })),
+        failedChannelIds: [], updatedAt: now, channelUpdatedAt: {}, lastCompleteSyncAt: now
+      }, status: 'current', error: null
+    } satisfies PersonalDashboard
+  }))
+  await page.route('**/api/personal/hidden-video', async (route) => {
+    if (!hideAvailable) return route.fulfill({ status: 503 })
+    hidden.push(route.request().postDataJSON().id)
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'owner' }] } })
+    if (url.pathname.endsWith('/playlists')) {
+      const items = playlistAvailable ? titles.map((title) => ({ id: title, snippet: { title } })) : []
+      return route.fulfill({ json: { items } })
+    }
+    if (route.request().method() === 'POST') {
+      const { playlistId, resourceId } = route.request().postDataJSON().snippet
+      saved.push(playlistId + '/' + resourceId.videoId)
+      return route.fulfill({ json: { id: 'inserted' } })
+    }
+    const key = url.searchParams.get('playlistId') + '/' + url.searchParams.get('videoId')
+    return route.fulfill({ json: { items: saved.includes(key) ? [{ id: 'inserted' }] : [] } })
+  })
+  await page.goto('./terms/')
+  await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
+  const first = page.locator('#video-first')
+  const podcasts = first.getByRole('button', { name: '+ Podcasts', exact: true })
+  await podcasts.click()
+  await expect(page.getByRole('alert')).toContainText('No se encontró la lista')
+  await expect(first).toBeVisible()
+  expect(hidden).toEqual([])
+  playlistAvailable = true
+  await podcasts.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'no se pudo ocultar' })).toBeVisible()
+  await expect(first).toBeVisible()
+  hideAvailable = true
+  await podcasts.press('Enter')
+  await expect(first).toHaveCount(0)
+  await page.locator('#video-second').getByRole('button', { name: '+ watch later - propia', exact: true }).click()
+  await expect(page.locator('#video-second')).toHaveCount(0)
+  expect(saved).toEqual(['Podcasts/first', 'watch later - propia/second'])
+  expect(hidden).toEqual(['first', 'second'])
+})
+
 routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
   const votes: string[] = []
   const ids = ['older', 'reference', 'current', 'later', 'horizontal']

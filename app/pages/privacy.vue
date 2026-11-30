@@ -76,9 +76,9 @@ useSeoMeta({
               También se consulta la orientación de los vídeos cuando está disponible. El reproductor oficial usa la sesión de YouTube del navegador.
             </p>
             <p class="mt-3">
-              Al pulsar «Me gusta en YouTube» en Mis Shorts, la aplicación solicita el permiso adicional
-              <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> y lo usa para registrar tu voto en YouTube.
-              El token de voto es temporal y se conserva en la memoria de la pestaña. Pasar al siguiente vídeo o terminar de verlo actualiza tu posición en la cola.
+              Al votar en Mis Shorts o guardar en una lista desde Vídeos recientes, la aplicación solicita el permiso adicional
+              <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto o añadir el vídeo a la lista elegida en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
+              El token de escritura es temporal y se conserva en la memoria de la pestaña. Pasar al siguiente vídeo o terminar de verlo actualiza tu posición en la cola.
             </p>
             <p v-if="personal" class="mt-3">
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.

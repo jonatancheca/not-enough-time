@@ -35,7 +35,7 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
       await expect(periods.getByRole('button', { name: '30 días' })).toHaveAttribute('aria-pressed', 'true')
       await expect(periods.getByRole('button', { name: '7 días' })).toHaveAttribute('aria-pressed', 'false')
       await expect(page.getByRole('link', {
-        name: /Ver Arquitectura limpia en un proyecto Nuxt real de Dev Pragmático en YouTube \(se abre en una pestaña nueva\)/
+        name: /Ver en YouTube: Arquitectura limpia en un proyecto Nuxt real de Dev Pragmático \(se abre en una pestaña nueva\)/
       })).toBeVisible()
 
       await page.getByText('Actividad y capacidad diaria', { exact: true }).click()
@@ -597,7 +597,7 @@ test('remembers the ranking disclosure and hides or restores videos across both 
   const row = page.locator('#video-games-prototype')
   const hide = row.getByRole('button', { name: 'No quiero verlo' })
   await expect(hide).toHaveCSS('text-decoration-line', 'underline')
-  const youtube = row.getByRole('link', { name: /en YouTube/ })
+  const youtube = row.getByRole('link', { name: /^Ver en YouTube/ })
   await page.setViewportSize({ width: 1280, height: 800 })
   const desktopDate = (await row.locator('time').boundingBox())!
   const desktopHide = (await hide.boundingBox())!
@@ -614,8 +614,9 @@ test('remembers the ranking disclosure and hides or restores videos across both 
     expect(duration.x).toBeGreaterThanOrEqual(date.x + date.width)
     expect(Math.abs(duration.y + duration.height / 2 - date.y - date.height / 2)).toBeLessThan(2)
     expect(left.y).toBeGreaterThanOrEqual(channel.y + channel.height)
-    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width)
-    expect(left.y).toBe(right.y)
+    const podcasts = (await row.getByRole('button', { name: '+ Podcasts', exact: true }).boundingBox())!
+    expect(podcasts.x).toBeGreaterThanOrEqual(left.x + left.width)
+    expect(right.y).toBeGreaterThanOrEqual(left.y + left.height)
     await expect(youtube.locator('svg')).toBeVisible()
   }
   await hide.press('Enter')

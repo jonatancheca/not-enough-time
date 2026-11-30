@@ -23,6 +23,8 @@ import {
   normalizeDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
+import type { VideoPlaylist } from '~/lib/youtubeApi'
+import { createYouTubeActions } from '~/lib/youtubeVote'
 import { matchesChannelRule } from '~/lib/contentRules'
 import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from '~/lib/contentPreferences'
 import type { PublishedVideo, SubscribedChannel } from '~/lib/youtubeTypes'
@@ -46,6 +48,7 @@ const {
   syncState,
   hiddenVideoIds,
   setVideoHidden,
+  voteClientId,
   updateRule
 } = useYoutubeWatchload()
 const {
@@ -71,6 +74,10 @@ const rankingFilter = ref('')
 const savingRankingOrder = ref(false)
 const rankingOrderBusy = computed(() => savingRankingOrder.value || (personal && refreshing.value))
 const savingVideos = ref(new Set<string>())
+const videoPlaylists: VideoPlaylist[] = ['Podcasts', 'watch later - propia']
+const savingPlaylist = ref(false)
+const playlistMessage = ref('')
+let youtubeActions: ReturnType<typeof createYouTubeActions> | undefined
 const savingRules = ref(new Set<string>())
 const ruleRevision = ref(0)
 const actionError = ref('')
@@ -387,6 +394,9 @@ watch(
   () => data.value?.accountId,
   (accountId) => {
     clearUndos()
+    youtubeActions?.close()
+    youtubeActions = undefined
+    playlistMessage.value = ''
     actionError.value = ''
     selectedFormat.value = 'horizontal'
     includeLikedVideos.value = false
@@ -455,25 +465,48 @@ function clearUndos() {
 }
 onScopeDispose(() => {
   hasHydrated.value = false
+  youtubeActions?.close()
   clearUndos()
 })
 
-async function changeVideoVisibility(id: string, title: string, hidden: boolean) {
-  if (savingVideos.value.has(id)) return
+async function changeVideoVisibility(id: string, title: string, hidden: boolean, playlist?: VideoPlaylist) {
+  if (savingVideos.value.has(id) || (playlist && savingPlaylist.value)) return
   const owner = data.value?.accountId
+  if (!owner) return
+  let addedToPlaylist = false
+  if (playlist) savingPlaylist.value = true
+  playlistMessage.value = ''
   savingVideos.value.add(id)
   actionError.value = ''
   try {
+    if (playlist) {
+      if (!mockMode) {
+        youtubeActions ??= createYouTubeActions(voteClientId.value)
+        await youtubeActions.addToPlaylist(owner, playlist, id)
+      }
+      addedToPlaylist = true
+      if (data.value?.accountId !== owner || !hasHydrated.value) return
+    }
     await setVideoHidden(id, hidden)
-    if (!owner || data.value?.accountId !== owner || !hasHydrated.value) return
+    if (data.value?.accountId !== owner || !hasHydrated.value) return
     dismissUndo(id)
-    if (hidden) {
+    if (playlist) {
+      playlistMessage.value = `«${title}» guardado en «${playlist}» y ocultado de recientes.`
+    } else if (hidden) {
       undoVideos.value.set(id, title)
       undoTimers.set(id, setTimeout(() => dismissUndo(id), 10_000))
     }
-  } catch {
-    actionError.value = 'No se pudo guardar el cambio del vídeo. Vuelve a intentarlo.'
+  } catch (cause) {
+    if (data.value?.accountId !== owner || !hasHydrated.value) return
+    if (playlist) {
+      actionError.value = addedToPlaylist
+        ? `El vídeo está en «${playlist}», pero no se pudo ocultar. Vuelve a intentarlo.`
+        : cause instanceof Error ? cause.message : `No se pudo guardar en «${playlist}». Vuelve a intentarlo.`
+    } else {
+      actionError.value = 'No se pudo guardar el cambio del vídeo. Vuelve a intentarlo.'
+    }
   } finally {
+    if (playlist) savingPlaylist.value = false
     savingVideos.value.delete(id)
   }
 }
@@ -847,6 +880,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               </button>
             </div>
             <div aria-live="polite">
+              <p v-if="playlistMessage" class="px-5 py-2 text-sm text-slate-700">{{ playlistMessage }}</p>
               <div v-for="[id, title] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
                 <span>Ocultado · {{ title }}</span>
                 <button
@@ -865,37 +899,46 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               class="border-b border-slate-200 px-5 py-3"
               @change="videos.goToPage"
             />
-            <div class="divide-y divide-slate-100">
+            <div v-if="videos.items.length" class="grid gap-3 bg-slate-50 p-2.5 sm:gap-4 sm:p-5">
               <article
                 v-for="video in videos.items"
                 :id="`video-${video.id}`"
                 :key="video.id"
                 :aria-labelledby="`video-title-${video.id}`"
                 tabindex="-1"
-                class="grid gap-4 p-5 focus-visible:rounded-md md:grid-cols-[180px_minmax(0,1fr)]"
+                class="recent-video-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-xl border border-slate-300 bg-white p-3 shadow-sm sm:gap-5 sm:p-4"
               >
                 <img
                   :src="video.thumbnailUrl"
                   alt=""
-                  class="aspect-video w-full rounded-md object-cover md:w-[180px]"
+                  loading="lazy"
+                  decoding="async"
+                  class="col-span-full aspect-video w-full rounded-lg bg-slate-100 object-cover"
                 >
-                <div class="recent-video-info grid min-w-0 content-center items-center gap-2">
-                  <span class="justify-self-start rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 [grid-area:period]">
+                <div class="recent-video-info col-span-full grid min-w-0 content-center items-center gap-2">
+                  <span class="justify-self-start rounded-md bg-[color:CanvasText] px-2 py-1 text-xs font-semibold text-[color:Canvas] [grid-area:period]">
                     {{ videoWindowLabel(video) }}
                   </span>
                   <time :datetime="video.publishedAt" class="text-sm text-slate-500 [grid-area:date]">
                     {{ formatPublishedAt(video.publishedAt) }}
                   </time>
-                  <span class="inline-flex items-center gap-2 justify-self-end rounded-md bg-slate-100 px-2 py-1 text-sm font-semibold text-slate-700 [grid-area:duration] md:px-3 md:py-2">
-                    <PlayCircle class="size-4 shrink-0 text-red-500" aria-hidden="true" />
-                    {{ formatDuration(video.durationSeconds) }}
+                  <span class="inline-flex items-center gap-1.5 justify-self-end text-sm tabular-nums text-slate-600 [grid-area:duration]">
+                    <Clock3 class="size-4 shrink-0" aria-hidden="true" />
+                    <span class="sr-only">Duración</span>
+                    <span>{{ formatDuration(video.durationSeconds) }}</span>
                   </span>
                   <div class="min-w-0 [grid-area:description]">
-                    <h3 :id="`video-title-${video.id}`" class="text-base font-semibold text-slate-950">
+                    <h3 :id="`video-title-${video.id}`" class="text-base font-semibold leading-snug text-slate-950 [overflow-wrap:anywhere] sm:text-lg">
                       {{ video.title }}
                     </h3>
                     <div v-if="channelFor(video)" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                      <span class="text-slate-500">{{ channelFor(video)?.title }}</span>
+                      <a
+                        :href="channelFor(video)?.url || `https://www.youtube.com/channel/${encodeURIComponent(video.channelId)}`"
+                        target="_blank" rel="noreferrer"
+                        class="inline-flex min-h-8 max-w-full items-center rounded-sm font-medium text-slate-700 underline underline-offset-2 hover:text-red-700 [overflow-wrap:anywhere]"
+                      >
+                        <span>{{ channelFor(video)?.title }}<span class="sr-only"> en YouTube (se abre en una pestaña nueva)</span></span>
+                      </a>
                       <button
                         type="button"
                         class="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1 font-semibold text-slate-700 hover:text-red-700 hover:underline"
@@ -907,24 +950,33 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                       </button>
                     </div>
                   </div>
-                  <button
-                    type="button" class="min-h-9 justify-self-start text-left text-sm text-slate-600 underline underline-offset-2 [grid-area:hide] hover:text-red-700 disabled:opacity-50 md:min-h-6"
-                    :disabled="savingVideos.has(video.id) || isRefreshing"
-                    @click="changeVideoVisibility(video.id, video.title, selectedFormat !== 'hidden')"
-                  >
-                    {{ selectedFormat === 'hidden' ? 'Volver a mostrar' : 'No quiero verlo' }}
-                  </button>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [grid-area:hide]">
+                    <button
+                      type="button" class="min-h-9 text-slate-600 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
+                      :disabled="savingVideos.has(video.id) || isRefreshing"
+                      @click="changeVideoVisibility(video.id, video.title, selectedFormat !== 'hidden')"
+                    >
+                      {{ selectedFormat === 'hidden' ? 'Volver a mostrar' : 'No quiero verlo' }}
+                    </button>
+                    <template v-if="selectedFormat !== 'hidden'">
+                      <button
+                        v-for="playlist in videoPlaylists" :key="playlist"
+                        type="button" class="min-h-9 font-semibold text-slate-700 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
+                        :disabled="savingVideos.has(video.id) || savingPlaylist || isRefreshing"
+                        @click="changeVideoVisibility(video.id, video.title, true, playlist)"
+                      >
+                        + {{ playlist }}
+                      </button>
+                    </template>
+                  </div>
                   <a
                     :href="video.url"
                     target="_blank"
                     rel="noreferrer"
-                    :aria-label="`Ver ${video.title} de ${channelFor(video)?.title ?? 'canal desconocido'} en YouTube (se abre en una pestaña nueva)`"
-                    class="inline-flex min-h-9 items-center gap-1.5 justify-self-end text-sm font-semibold text-slate-500 transition [grid-area:youtube] hover:text-red-600 md:min-h-6"
+                    :aria-label="`Ver en YouTube: ${video.title} de ${channelFor(video)?.title ?? 'canal desconocido'} (se abre en una pestaña nueva)`"
+                    class="inline-flex min-h-11 items-center justify-center gap-2 justify-self-end rounded-md bg-red-700 px-3 text-sm font-semibold text-white [grid-area:youtube] hover:bg-red-800"
                   >
-                    <svg viewBox="0 0 24 24" class="size-5 shrink-0 md:hidden" aria-hidden="true" focusable="false">
-                      <path fill="#f03" d="M23.5 6.4a3 3 0 0 0-2.1-2.1C19.5 3.8 12 3.8 12 3.8s-7.5 0-9.4.5A3 3 0 0 0 .5 6.4 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.6 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.6Z" />
-                      <path fill="white" d="m9.6 15.5 6.3-3.5-6.3-3.5z" />
-                    </svg>
+                    <PlayCircle class="size-4 shrink-0" aria-hidden="true" />
                     Ver en YouTube
                   </a>
                 </div>
@@ -997,16 +1049,32 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 </template>
 
 <style scoped>
+.recent-video-card {
+  container: recent-video / inline-size;
+}
+
 .recent-video-info {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "period period"
     "date duration"
     "description description"
-    "hide youtube";
+    "hide hide"
+    "youtube youtube";
 }
 
-@screen md {
+@container recent-video (min-width: 40rem) {
+  .recent-video-card > img {
+    grid-column: 1;
+    width: clamp(10rem, 19cqi, 15rem);
+  }
+
+  .recent-video-info {
+    grid-column: 2;
+  }
+}
+
+@container recent-video (min-width: 62rem) {
   .recent-video-info {
     grid-template-columns: auto auto minmax(0, 1fr) 160px;
     grid-template-areas:

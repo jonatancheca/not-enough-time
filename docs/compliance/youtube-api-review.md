@@ -69,7 +69,7 @@ simple suficiente para autorizar su lanzamiento público.
 
 ## Retención, revocación y borrado
 
-La siguiente tabla recoge la revisión original de la edición estática. En el despliegue personal, SQLite almacena el token de renovación cifrado, las reglas, la capacidad diaria, el progreso y la caché. El token de lectura temporal reside en el servidor y el de voto en la pestaña. Desconectar borra los datos de la cuenta. Si Google invalida el token de renovación, el servidor elimina esa credencial y la caché al detectarlo y conserva los ajustes para la misma cuenta. [Despliegue personal](../homelab.md).
+La siguiente tabla recoge la revisión original de la edición estática. En el despliegue personal, SQLite almacena el token de renovación cifrado, las reglas, la capacidad diaria, el progreso y la caché. El token de lectura temporal reside en el servidor y el de escritura en la pestaña. Desconectar borra los datos de la cuenta. Si Google invalida el token de renovación, el servidor elimina esa credencial y la caché al detectarlo y conserva los ajustes para la misma cuenta. [Despliegue personal](../homelab.md).
 
 | Clase de dato | Implementación y límite | Dictamen |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Los requisitos de retención, revocación y borrado se aplican tanto al almacena
 
 La fase actual debe usar Google Auth Platform en estado **Testing** y permitir
 solo cuentas añadidas explícitamente como test users. La aplicación solicita
-`youtube.readonly` para consultar datos y `youtube.force-ssl` de forma incremental cuando se pulsa «Me gusta en YouTube». El progreso se guarda por cuenta en SQLite en el servidor personal y en localStorage en la edición estática.
+`youtube.readonly` para consultar datos y `youtube.force-ssl` de forma incremental cuando se pulsa «Me gusta en YouTube» o se guarda un vídeo en una lista desde Vídeos recientes. Se usan `playlists.list`, `playlistItems.list` y `playlistItems.insert`. `playlists.insert` crea «watch later - propia» como privada la primera vez que se elige. El progreso se guarda por cuenta en SQLite en el servidor personal y en localStorage en la edición estática.
 
 La aplicación exige aceptación explícita del aviso de privacidad y de los
 términos antes de iniciar OAuth. El servidor personal carga el cliente OAuth desde su configuración privada. La edición estática usa `NUXT_PUBLIC_GOOGLE_CLIENT_ID`.
@@ -118,7 +118,7 @@ La interfaz y la documentación deben mantener visibles estos puntos:
 
 - la aplicación usa YouTube API Services;
 - el historial de reproducción no se consulta;
-- el servidor personal guarda el token de renovación cifrado en SQLite y el navegador conserva el token de voto durante la sesión;
+- el servidor personal guarda el token de renovación cifrado en SQLite y el navegador conserva el token de escritura durante la sesión;
 - los controles de desconexión y borrado explican qué datos se eliminan en cada edición;
 - el usuario puede revocar acceso desde la aplicación y desde su cuenta Google;
 - la privacidad enlaza la Política de privacidad de Google;
