@@ -38,6 +38,8 @@ const {
   mockMode,
   personal,
   profile,
+  rankingByName,
+  setRankingByName,
   saveMinutes,
   refresh,
   refreshing,
@@ -66,7 +68,8 @@ const includeLikedVideos = ref(false)
 const { open: rankingOpen, remember: rememberRanking } = useStoredDisclosure('ranking-open')
 const { open: recentVideosOpen, remember: rememberRecentVideos } = useStoredDisclosure('recent-videos-open')
 const rankingFilter = ref('')
-const rankingByName = ref(false)
+const savingRankingOrder = ref(false)
+const rankingOrderBusy = computed(() => savingRankingOrder.value || (personal && refreshing.value))
 const savingVideos = ref(new Set<string>())
 const savingRules = ref(new Set<string>())
 const ruleRevision = ref(0)
@@ -337,6 +340,19 @@ function updateCapacity(event: Event) {
   if (data.value?.accountId) saveMinutes(normalizedMinutes)
 }
 
+async function toggleRankingOrder() {
+  if (rankingOrderBusy.value) return
+  savingRankingOrder.value = true
+  actionError.value = ''
+  try {
+    await setRankingByName(!rankingByName.value)
+  } catch {
+    actionError.value = 'No se pudo guardar el orden del ranking. Vuelve a intentarlo.'
+  } finally {
+    savingRankingOrder.value = false
+  }
+}
+
 function refreshData() {
   void refresh()
 }
@@ -375,7 +391,6 @@ watch(
     selectedFormat.value = 'horizontal'
     includeLikedVideos.value = false
     upgradedAccount = undefined
-    rankingByName.value = false
     rankingFilter.value = ''
     ranking.page = 1
     videos.page = 1
@@ -696,7 +711,8 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               type="button"
               class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50"
               :aria-pressed="rankingByName"
-              @click="rankingByName = !rankingByName"
+              :aria-disabled="rankingOrderBusy"
+              @click="toggleRankingOrder"
             >
               <component :is="rankingByName ? ArrowDownAZ : Trophy" class="size-4 shrink-0" aria-hidden="true" />
               {{ rankingByName ? 'ordenado por nombre' : 'ordenado por ranking' }}

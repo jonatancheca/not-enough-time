@@ -43,6 +43,10 @@ export default defineEventHandler(async (event) => {
       if (!Array.isArray(body.videoIds) || !body.videoIds.every(validId)) throw invalid()
       return { reference: await personalVerticalReference(c, body.videoIds) }
     }
+    case 'ranking-order':
+      if (typeof body.byName !== 'boolean') throw invalid()
+      db.prepare('UPDATE connection SET ranking_by_name=? WHERE generation=?').run(Number(body.byName), c.generation)
+      break
     case 'minutes':
       if (!Number.isSafeInteger(body.minutes) || body.minutes < 0 || body.minutes > MAX_DAILY_CAPACITY_MINUTES) throw invalid()
       db.prepare('UPDATE connection SET minutes=? WHERE generation=?').run(body.minutes, c.generation)

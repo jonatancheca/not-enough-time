@@ -5,7 +5,7 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días.
 
-**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. El ranking incluye todas las suscripciones y permite editar las reglas en cada fila. Cada lista conserva su propia página y recuerda en este navegador si la dejas plegada. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
+**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. El ranking incluye todas las suscripciones y permite editar las reglas en cada fila. Empieza ordenado por ranking. Al cambiar entre ranking y nombre, recuerda la elección de cada cuenta de YouTube. El servidor personal la comparte entre dispositivos y la edición estática la guarda en ese navegador. Cada lista conserva su propia página y recuerda en este navegador si la dejas plegada. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
 
 En **Vídeos recientes**, «Vídeos» muestra los horizontales y es el filtro inicial. «Shorts» muestra los verticales de cualquier duración. De entrada se ocultan los vídeos que has marcado con «Me gusta». Pulsa «mostrando sin megusta» para incluirlos en el formato y periodo seleccionados. Cada filtro respeta los tipos permitidos por canal. «Todos» reúne esos tipos e incluye publicaciones cuadradas o de orientación desconocida solo en canales que permiten todos los tipos. Los directos aparecen en «Vídeos» o «Shorts» cuando el canal permite tanto los directos como el formato seleccionado. «No quiero verlo» guarda el ID por cuenta en SQLite en el servidor personal y lo oculta en recientes y en Mis Shorts. Puedes deshacer durante 10 segundos o recuperar el vídeo en «Ocultados» mientras esté dentro del periodo seleccionado.
 
@@ -240,11 +240,12 @@ Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-p
 | Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar |
 | Identificadores de vídeos ocultados | localStorage, por cuenta | Hasta volver a mostrarlos o borrar los datos de la cuenta | «Ocultados» o desconectar |
 | Posición en la cola de Shorts | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar |
+| Orden del ranking | localStorage, por cuenta | Hasta volver al orden por ranking o desconectar | Cambiar el orden o desconectar |
 | Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar |
 | Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar o borrar los datos del sitio desde el navegador |
 
 La acción **Desconectar** revoca el permiso actual y borra la caché de YouTube
-de la cuenta conectada. También borra los ID ocultados, el progreso de Shorts, las reglas por canal y la capacidad diaria
+de la cuenta conectada. También borra los ID ocultados, el progreso de Shorts, el orden del ranking, las reglas por canal y la capacidad diaria
 asociadas a los identificadores obtenidos mediante YouTube.
 
 Los controles del navegador para borrar datos del sitio eliminan cualquier almacenamiento local restante del origen.

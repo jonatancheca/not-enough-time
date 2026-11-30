@@ -462,6 +462,7 @@ test('sorts the full ranking by channel name and restores the ranking order', as
   await sortByName.focus()
   await sortByName.press('Space')
   await expect(sortByRank).toBeFocused()
+  await page.reload()
   await expect(sortByRank.locator('svg.lucide-arrow-down-a-z')).toBeVisible()
   await expect(sortByRank).toHaveAttribute('aria-pressed', 'true')
   await expect(headings).toHaveText(alphabetical.slice(0, 10))
@@ -475,6 +476,9 @@ test('sorts the full ranking by channel name and restores the ranking order', as
   await expect(filter).toHaveValue('Canal')
   await expect(sortByName).toHaveAttribute('aria-pressed', 'false')
   await filter.fill('')
+  await expect(headings).toHaveText(rankedNames.slice(0, 10))
+  await page.reload()
+  await expect(sortByName).toHaveAttribute('aria-pressed', 'false')
   await expect(headings).toHaveText(rankedNames.slice(0, 10))
 })
 

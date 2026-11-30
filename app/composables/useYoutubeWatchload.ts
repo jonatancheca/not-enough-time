@@ -16,6 +16,7 @@ import {
   type ChannelRuleField
 } from '~/lib/contentRules'
 import { hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
+import { rankingOrderKey, readRankingByName, writeRankingByName } from '~/lib/rankingOrder'
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
 import { createIndexedDbYouTubeCache } from '~/lib/youtubeCache'
 import { createYouTubeSnapshotLoader, loadYouTubeAccountId } from '~/lib/youtubeLoader'
@@ -56,6 +57,7 @@ export function useYoutubeWatchload() {
   const syncState = ref<YouTubeSyncState | null>(null)
   const identityLoading = ref(false)
   const identityError = ref<YouTubeSyncError | null>(null)
+  const rankingByName = ref(false)
   const hiddenVideoIds = shallowRef(new Set<string>())
   const preferences = ref<AccountContentPreferences | null>(null)
   const cache = import.meta.client ? createIndexedDbYouTubeCache() : null
@@ -101,6 +103,7 @@ export function useYoutubeWatchload() {
       }
 
       accountId.value = nextAccountId
+      rankingByName.value = readRankingByName(nextAccountId)
       hiddenVideoIds.value = readHiddenVideos(nextAccountId)
       preferences.value = loadContentPreferences(nextAccountId)
       unsubscribeSync?.()
@@ -150,6 +153,7 @@ export function useYoutubeWatchload() {
     unsubscribeSync?.()
     unsubscribeSync = null
     accountId.value = null
+    rankingByName.value = false
     syncState.value = null
     identityLoading.value = false
     identityError.value = null
@@ -187,6 +191,7 @@ export function useYoutubeWatchload() {
     clearVerticalProgress(targetAccountId)
     clearContentPreferences(targetAccountId)
     clearDailyCapacityMinutes(targetAccountId)
+    writeRankingByName(targetAccountId, false)
   }
 
   async function disconnectAccount() {
@@ -249,6 +254,9 @@ export function useYoutubeWatchload() {
 
   function syncPreferences(event: StorageEvent) {
     const owner = accountId.value
+    if (owner && (event.key === null || event.key === rankingOrderKey(owner))) {
+      rankingByName.value = readRankingByName(owner)
+    }
     if (owner && (event.key === null || event.key.startsWith(hiddenVideoPrefix(owner)))) {
       hiddenVideoIds.value = readHiddenVideos(owner)
     }
@@ -289,6 +297,13 @@ export function useYoutubeWatchload() {
     personal: false,
     profile: ref<PersonalSettings | null>(null),
     voteClientId: computed(() => String(config.public.googleClientId)),
+    rankingByName,
+    setRankingByName(byName: boolean) {
+      const owner = accountId.value
+      if (!owner) throw new Error('Conecta la cuenta para guardar el orden.')
+      rankingByName.value = byName
+      if (!writeRankingByName(owner, byName)) throw new Error('No se pudo guardar el orden en este navegador.')
+    },
     saveMinutes: (minutes: number) => {
       if (accountId.value) saveDailyCapacityMinutes(accountId.value, minutes)
     },

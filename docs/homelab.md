@@ -4,7 +4,7 @@ El servicio Nuxt se ejecuta con Node 24 como unidad de usuario de systemd en `12
 
 ## SQLite y credenciales
 
-La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
+La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden del ranking, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
 
 El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.config/not-enough-time/token.key`. El token de acceso de lectura permanece en la memoria del servidor. Al pulsar «Me gusta en YouTube», el navegador solicita el permiso adicional para registrar el voto y conserva ese token de acceso temporal en la memoria de la pestaña. Desconectar revoca el permiso y elimina los datos de esa conexión de la aplicación.
 

@@ -86,7 +86,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
-      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
+      settings: { rankingByName: true, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
       snapshot: {
         version: 1, accountId: 'owner', videos: [],
         subscriptions: [{ id: 'channel', title: 'Canal de prueba', avatarUrl: '', url: 'https://www.youtube.com/channel/channel' }],
@@ -103,6 +103,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
 
   const footer = page.getByRole('contentinfo')
+  await expect(page.getByRole('button', { name: 'ordenado por nombre', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(footer.getByText('Cuenta de YouTube conectada')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Borrar todos mis datos', exact: true })).toHaveCount(0)
   await expect(footer.getByRole('status')).toContainText('Resultado parcial')
@@ -297,7 +298,7 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
-      settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
+      settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
         videos, failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
@@ -398,7 +399,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
     const videos = refreshes === 0 ? [] : partial ? [first, cached, cachedLater, legacy] : [first, cached, cachedLater, older, newer]
     return route.fulfill({
       json: {
-        settings: { hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules }, minutes: 30, progress },
+        settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules }, minutes: 30, progress },
         snapshot: {
           version: 1, accountId: 'owner', subscriptions, videos, failedChannelIds: partial ? failed : [],
           channelUpdatedAt: {}, lastCompleteSyncAt: null, updatedAt: now.toISOString()

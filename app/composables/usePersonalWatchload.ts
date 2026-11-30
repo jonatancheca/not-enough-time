@@ -76,7 +76,7 @@ export function usePersonalWatchload() {
     }
   }
 
-  function save<T = unknown>(action: 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
+  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
     const requestHeaders = headers()
     const saved = saveQueue.then(() => $fetch<T>('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
@@ -116,6 +116,12 @@ export function usePersonalWatchload() {
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
     markCachedVideoLiked: (_owner: string, id: string) => save('liked', { id }),
+    rankingByName: computed(() => settings.value?.rankingByName ?? false),
+    async setRankingByName(byName: boolean) {
+      const generation = session.value.generation
+      await save('ranking-order', { byName })
+      if (!disposed && settings.value && session.value.generation === generation) settings.value.rankingByName = byName
+    },
     saveMinutes: (minutes: number) => {
       if (settings.value) settings.value.minutes = minutes
       void save('minutes', { minutes }).catch(() => {})

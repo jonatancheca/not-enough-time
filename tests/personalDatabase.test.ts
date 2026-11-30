@@ -26,7 +26,9 @@ describe('personal SQLite storage', () => {
     const grant = sealToken('test-refresh-grant', readKey())
     let db = openPersonalDatabase(filename)
     const progress = { id: 'v', publishedAt: '2026-11-30T10:00:00Z', seconds: 17, finished: false }
-    db.prepare('INSERT INTO connection VALUES(1,?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
+    // Simulate the connection schema before the ranking order was stored.
+    db.exec('ALTER TABLE connection DROP COLUMN ranking_by_name')
+    db.prepare('INSERT INTO connection(singleton,owner,generation,credential,minutes,progress) VALUES(1,?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
     // Simulate an existing installation with separate panel and playback rules.
     db.exec('ALTER TABLE channel_rule ADD COLUMN hideVerticals INTEGER NOT NULL DEFAULT 0')
     db.prepare('INSERT INTO channel_rule(owner,channel,hideVerticals) VALUES(?,?,1)').run('channel', 'playback')
@@ -40,7 +42,7 @@ describe('personal SQLite storage', () => {
       expect(() => openToken(c.credential!, randomBytes(32))).toThrow()
       expect(readFileSync(filename).includes('test-refresh-grant')).toBe(false)
       expect(personalSettings(db, c)).toMatchObject({
-        minutes: 45, progress, preferences: { channelRules: { subscription: { selectedCategories: { short: true } } } }
+        minutes: 45, rankingByName: false, progress, preferences: { channelRules: { subscription: { selectedCategories: { short: true } } } }
       })
       expect(personalSettings(db, c).preferences.channelRules.playback?.selectedCategories).toEqual({ short: false, long: true, live: true })
       expect(saveChannelRule(db, c.owner, 'subscription', 'hideShorts', true)).toMatchObject({ excluded: true })

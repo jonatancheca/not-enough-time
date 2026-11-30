@@ -12,6 +12,7 @@ export interface Connection {
   generation: string
   credential: string | null
   minutes: number
+  rankingByName: number
   progress: string | null
 }
 
@@ -59,6 +60,9 @@ export function openPersonalDatabase(filename: string) {
         owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
       );`)
+    if (!db.prepare('PRAGMA table_info(connection)').all().some((column) => column.name === 'ranking_by_name')) {
+      db.exec('ALTER TABLE connection ADD COLUMN ranking_by_name INTEGER NOT NULL DEFAULT 0 CHECK (ranking_by_name IN (0, 1))')
+    }
     if (db.prepare('PRAGMA table_info(channel_rule)').all().some((column) => column.name === 'hideVerticals')) {
       for (const row of db.prepare('SELECT * FROM channel_rule WHERE hideVerticals=1').all()) {
         writeChannelRule(db, String(row.owner), String(row.channel), changeChannelRule(channelRuleFromRow(row), 'hideShorts', true))
@@ -74,7 +78,7 @@ export function openPersonalDatabase(filename: string) {
 }
 
 export function readConnection(db: DatabaseSync): Connection | undefined {
-  return db.prepare('SELECT owner, generation, credential, minutes, progress FROM connection').get() as unknown as Connection | undefined
+  return db.prepare('SELECT owner, generation, credential, minutes, progress, ranking_by_name AS rankingByName FROM connection').get() as unknown as Connection | undefined
 }
 
 export function personalSettings(db: DatabaseSync, connection: Connection): PersonalSettings {
@@ -84,6 +88,7 @@ export function personalSettings(db: DatabaseSync, connection: Connection): Pers
     preferences: { accountId: connection.owner, channelRules },
     hiddenVideoIds: db.prepare('SELECT video_id FROM hidden_video WHERE owner=?').all(connection.owner).map((row) => String(row.video_id)),
     minutes: connection.minutes,
+    rankingByName: Boolean(connection.rankingByName),
     progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
   }
 }
