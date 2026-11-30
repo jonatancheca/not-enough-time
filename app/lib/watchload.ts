@@ -1,5 +1,5 @@
 import type { ChannelBreakdown, PublishedVideo, SubscribedChannel, WatchloadSummary } from './youtubeTypes'
-import { filterEligibleVideos, type AccountContentPreferences } from './contentRules'
+import { filterEligibleVideos, matchesChannelRule, type AccountContentPreferences } from './contentRules'
 
 const SECOND = 1000
 const DAY_SECONDS = 24 * 60 * 60
@@ -69,35 +69,31 @@ export function buildWatchloadSummary(
   videos: PublishedVideo[],
   now: Date = new Date()
 ): WatchloadSummary {
-  const dayVideos = filterWindow(videos, now, WATCHLOAD_WINDOWS.day)
-  const weekVideos = filterWindow(videos, now, WATCHLOAD_WINDOWS.week)
-  const monthVideos = filterWindow(videos, now, WATCHLOAD_WINDOWS.month)
-
-  const monthSeconds = sumSeconds(monthVideos)
-  const channelRanking = buildChannelRanking(channels, monthVideos, now, monthSeconds)
-
-  return {
-    daySeconds: sumSeconds(dayVideos),
-    weekSeconds: sumSeconds(weekVideos),
-    monthSeconds,
-    requiredDailySeconds: monthSeconds / 30,
-    videoCount: monthVideos.length,
-    channelRanking,
-    channelBreakdown: channelRanking.filter((entry) => entry.videoCount > 0)
-  }
+  return buildEligibleWatchload(channels, videos, undefined, now).summary
 }
 
 export function buildEligibleWatchload(
   channels: SubscribedChannel[],
   videos: PublishedVideo[],
-  preferences: AccountContentPreferences,
+  preferences?: AccountContentPreferences,
   now: Date = new Date()
 ): EligibleWatchload {
-  const eligibleVideos = filterEligibleVideos(videos, preferences)
+  const eligibleVideos = preferences ? filterEligibleVideos(videos, preferences) : videos
+  const { monthVideos, latestByChannel } = collectMonthlyPublications(videos, now, preferences)
+  const monthSeconds = sumSeconds(monthVideos)
+  const channelRanking = buildChannelRanking(channels, monthVideos, now, monthSeconds, latestByChannel)
 
   return {
     videos: eligibleVideos,
-    summary: buildWatchloadSummary(channels, eligibleVideos, now)
+    summary: {
+      daySeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.day)),
+      weekSeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.week)),
+      monthSeconds,
+      requiredDailySeconds: monthSeconds / 30,
+      videoCount: monthVideos.length,
+      channelRanking,
+      channelBreakdown: channelRanking.filter((entry) => entry.videoCount > 0)
+    }
   }
 }
 
@@ -144,19 +140,39 @@ function normalizeVideoSeconds(value: number): number {
   return Math.min(value, Number.MAX_SAFE_INTEGER)
 }
 
+export function compareChannelNames(left: ChannelBreakdown, right: ChannelBreakdown) {
+  return channelNames.compare(left.channel.title, right.channel.title)
+}
+
+function collectMonthlyPublications(videos: PublishedVideo[], now: Date, preferences?: AccountContentPreferences) {
+  const monthVideos: PublishedVideo[] = []
+  const latestByChannel = new Map<string, PublishedVideo>()
+  for (const video of videos) {
+    if (!isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS.month)) continue
+    const rule = preferences?.channelRules[video.channelId]
+    if (!rule?.excluded) {
+      if (!matchesChannelRule(video, rule)) continue
+      monthVideos.push(video)
+    }
+
+    const previous = latestByChannel.get(video.channelId)
+    if (!previous || Date.parse(video.publishedAt) > Date.parse(previous.publishedAt)) {
+      latestByChannel.set(video.channelId, video)
+    }
+  }
+  return { monthVideos, latestByChannel }
+}
+
 function buildChannelRanking(
   channels: SubscribedChannel[],
   monthVideos: PublishedVideo[],
   now: Date,
-  monthSeconds: number
+  monthSeconds: number,
+  latestByChannel: ReadonlyMap<string, PublishedVideo>
 ): ChannelBreakdown[] {
   return channels
     .map((channel) => {
       const channelVideos = monthVideos.filter((video) => video.channelId === channel.id)
-      const latestVideo = channelVideos.toSorted(
-        (left, right) => new Date(right.publishedAt).getTime() - new Date(left.publishedAt).getTime()
-      )[0]
-
       const channelMonthSeconds = sumSeconds(channelVideos)
 
       return {
@@ -167,10 +183,10 @@ function buildChannelRanking(
         videoCount: channelVideos.length,
         monthPercent: monthSeconds === 0 ? 0 : Math.round(channelMonthSeconds * 100 / monthSeconds),
         shareOfMonth: monthSeconds === 0 ? 0 : channelMonthSeconds / monthSeconds,
-        latestVideo
+        latestVideo: latestByChannel.get(channel.id)
       }
     })
     .sort((left, right) =>
-      right.monthPercent - left.monthPercent || channelNames.compare(left.channel.title, right.channel.title)
+      right.monthPercent - left.monthPercent || compareChannelNames(left, right)
     )
 }

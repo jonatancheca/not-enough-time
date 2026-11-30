@@ -12,12 +12,17 @@ export function useListPagination<T>(getItems: () => T[], rowId: (item: T) => st
     page.value = Math.max(1, Math.min(page.value, count))
   })
 
-  async function goToPage(number: number) {
+  async function goToPage(number: number, target?: T) {
     page.value = Math.max(1, Math.min(number, pageCount.value))
     await nextTick()
-    const first = items.value[0]
-    if (first !== undefined) document.getElementById(rowId(first))?.focus()
+    const item = target ?? items.value[0]
+    if (item !== undefined) document.getElementById(rowId(item))?.focus()
   }
 
-  return reactive({ page, pageCount, offset, items, goToPage })
+  function goToItem(item: T) {
+    const index = getItems().indexOf(item)
+    if (index >= 0) return goToPage(Math.floor(index / pageSize) + 1, item)
+  }
+
+  return reactive({ page, pageCount, offset, items, goToPage, goToItem })
 }

@@ -492,21 +492,17 @@ function pruneExpiredChannelData(
   }
 
   const nowTime = now.getTime()
-  const retainedChannelIds = new Set(
-    Object.entries(snapshot.channelUpdatedAt)
-      .filter(([, updatedAt]) => nowTime - Date.parse(updatedAt) < YOUTUBE_CACHE_RETENTION_MS)
-      .map(([channelId]) => channelId)
+  const subscribedIds = new Set(snapshot.subscriptions.map((channel) => channel.id))
+  const retainedUpdates = Object.entries(snapshot.channelUpdatedAt).filter(([channelId, updatedAt]) =>
+    subscribedIds.has(channelId) && nowTime - Date.parse(updatedAt) < YOUTUBE_CACHE_RETENTION_MS
   )
+  const retainedChannelIds = new Set(retainedUpdates.map(([channelId]) => channelId))
 
   return {
     ...snapshot,
     videos: snapshot.videos.filter((video) => retainedChannelIds.has(video.channelId)),
-    channelUpdatedAt: Object.fromEntries(
-      Object.entries(snapshot.channelUpdatedAt).filter(([channelId]) => retainedChannelIds.has(channelId))
-    ),
-    failedChannelIds: snapshot.failedChannelIds.filter((channelId) =>
-      snapshot.subscriptions.some((channel) => channel.id === channelId)
-    )
+    channelUpdatedAt: Object.fromEntries(retainedUpdates),
+    failedChannelIds: snapshot.failedChannelIds.filter((channelId) => subscribedIds.has(channelId))
   }
 }
 

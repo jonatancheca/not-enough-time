@@ -112,24 +112,24 @@ useSeoMeta({
                   <tr class="border-b border-slate-200">
                     <td class="px-3 py-3">Reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</td>
                     <td class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
-                    <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
+                    <td class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr class="border-b border-slate-200">
                     <td class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</td>
                     <td class="px-3 py-3">
                       {{ personal ? 'SQLite en el servidor de esta instalación.' : 'IndexedDB de este navegador.' }} La caché se considera actual durante una hora y caduca a los 30 días sin actualizarse.
                     </td>
-                    <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
+                    <td class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr v-if="personal">
                     <td class="px-3 py-3">Token de renovación de Google</td>
                     <td class="px-3 py-3">Cifrado en SQLite mientras la conexión siga autorizada</td>
-                    <td class="px-3 py-3">Desconectar o «Borrar todos mis datos»</td>
+                    <td class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr v-else>
                     <td class="px-3 py-3">Token de lectura de Google</td>
                     <td class="px-3 py-3">Memoria de la pestaña durante la sesión</td>
-                    <td class="px-3 py-3">Recargar, cerrar, desconectar o borrar todos los datos</td>
+                    <td class="px-3 py-3">Recargar, cerrar la pestaña o desconectar</td>
                   </tr>
                 </tbody>
               </table>
@@ -150,12 +150,6 @@ useSeoMeta({
               <li>
                 <strong>Desconectar</strong> revoca el permiso actual, elimina la caché de YouTube
                 y borra las reglas, la capacidad y el progreso de la cuenta conectada.
-              </li>
-              <li v-if="personal"><strong>Borrar todos mis datos</strong> revoca la conexión y borra las reglas, los minutos, el progreso y la caché de esta instalación.</li>
-              <li v-else>
-                <strong>Borrar todos mis datos</strong> elimina las claves del namespace
-                <code class="rounded bg-slate-100 px-1 py-0.5 text-sm">not-enough-time:</code>,
-                borra la caché de la cuenta conectada y desconecta YouTube.
               </li>
               <li v-if="!personal">
                 Los controles del navegador para borrar los datos del sitio eliminan cualquier

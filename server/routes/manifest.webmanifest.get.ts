@@ -7,7 +7,7 @@ export default defineEventHandler((event) => {
     short_name: 'Not Enough Time',
     lang: 'es',
     scope: base,
-    start_url: `${base}verticales/`,
+    start_url: `${base}shorts/`,
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#b91c1c',

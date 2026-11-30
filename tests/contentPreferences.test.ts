@@ -4,6 +4,7 @@ import {
   createContentPreferences,
   filterEligibleVideos,
   getChannelContentRule,
+  matchesChannelRule,
   updateContentRule
 } from '../app/lib/contentRules'
 import {
@@ -44,6 +45,37 @@ describe('content rules', () => {
     ])
     expect(source).toHaveLength(4)
     expect(initial.channelRules).toEqual({})
+  })
+
+  it('shows recent broadcasts by orientation only when the channel allows both formats', () => {
+    const horizontal = video('stream', 'alpha', 60, 'completed', 'horizontal')
+    const vertical = video('stream-short', 'alpha', 60, 'live', 'vertical')
+    const prefs = createContentPreferences('account')
+    const liveOnly = updateContentRule(prefs, 'alpha', 'live', true)
+    const rule = liveOnly.channelRules.alpha
+    expect(matchesChannelRule(horizontal, rule)).toBe(true)
+    expect(matchesChannelRule(vertical, rule)).toBe(true)
+    expect(matchesChannelRule(horizontal, rule, 'horizontal')).toBe(false)
+    expect(matchesChannelRule(vertical, rule, 'vertical')).toBe(false)
+    expect(matchesChannelRule(horizontal, undefined, 'horizontal')).toBe(true)
+    expect(matchesChannelRule(horizontal, undefined, 'vertical')).toBe(false)
+    expect(matchesChannelRule(vertical, undefined, 'vertical')).toBe(true)
+
+    const withoutLive = updateContentRule(prefs, 'alpha', 'short', true).channelRules.alpha
+    expect(matchesChannelRule(horizontal, withoutLive, 'horizontal')).toBe(false)
+    expect(matchesChannelRule(vertical, withoutLive, 'vertical')).toBe(false)
+  })
+
+  it('includes unclassified uploads in Todos only when the channel allows every type', () => {
+    const uploads = [
+      video('square', 'alpha', 60, 'none', 'square'),
+      video('unknown', 'alpha', 60, 'none', 'unknown'),
+      video('other', 'beta', 60, 'none', 'unknown')
+    ]
+    const prefs = createContentPreferences('account')
+    const restricted = updateContentRule(prefs, 'alpha', 'short', true)
+    expect(filterEligibleVideos(uploads, restricted)).toEqual([uploads[2]])
+    expect(filterEligibleVideos(uploads, updateContentRule(restricted, 'alpha', 'short', false))).toEqual(uploads)
   })
 
   it('retains category rules while excluding and including a channel', () => {

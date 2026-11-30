@@ -81,7 +81,7 @@ useSeoMeta({
             </h2>
             <p class="mt-3">
               Debes aceptar estos términos y el aviso de privacidad antes de conectar una cuenta.
-              Puedes retirar el consentimiento mediante “Desconectar” o “Borrar todos mis datos”.
+              Puedes retirar el consentimiento mediante «Desconectar».
               Consulta el
               <NuxtLink
                 to="/privacy/"

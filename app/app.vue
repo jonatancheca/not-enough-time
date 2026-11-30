@@ -1,7 +1,10 @@
 <script setup lang="ts">
 const base = useRuntimeConfig().app.baseURL
 useHead({
-  link: [{ rel: 'manifest', href: `${base}manifest.webmanifest` }],
+  link: [
+    { rel: 'icon', type: 'image/x-icon', href: `${base}favicon.ico?v=tv` },
+    { rel: 'manifest', href: `${base}manifest.webmanifest` }
+  ],
   meta: [{ name: 'theme-color', content: '#b91c1c' }]
 })
 onMounted(() => {

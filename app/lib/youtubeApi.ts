@@ -92,6 +92,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
       response = await fetcher(url, {
         method,
         mode: 'cors',
+        cache: resource === 'subscriptions' ? 'no-cache' : 'default',
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${accessToken}`

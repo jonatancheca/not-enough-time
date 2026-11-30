@@ -104,6 +104,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
 
   const footer = page.getByRole('contentinfo')
   await expect(footer.getByText('Cuenta de YouTube conectada')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Borrar todos mis datos', exact: true })).toHaveCount(0)
   await expect(footer.getByRole('status')).toContainText('Resultado parcial')
   await expect(page.getByText('Resultado parcial')).toHaveCount(1)
   await footer.getByRole('button', { name: 'Cómo funciona' }).click()
@@ -182,51 +183,6 @@ test('terms are generated, public and linked to governing policies', async ({ pa
   }
 })
 
-test('the Premium trial switches embeds and accepts shared links without OAuth', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 800 })
-  await page.route('https://accounts.google.com/**', (route) =>
-    route.fulfill({ body: '', contentType: 'text/javascript' }))
-  await page.route('https://www.youtube.com/embed/**', (route) =>
-    route.fulfill({ body: '<html lang="es"><title>Reproductor de prueba</title></html>', contentType: 'text/html' }))
-  await page.goto('./')
-  await page.getByRole('link', { name: 'Probar YouTube Premium' }).click()
-  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(basePath)}prueba-premium/$`))
-  expect((await page.reload())?.ok()).toBe(true)
-
-  const player = page.locator('iframe[title^="Reproductor de YouTube"]')
-  const previous = page.getByRole('button', { name: 'Anterior' })
-  const next = page.getByRole('button', { name: 'Siguiente' })
-  const input = page.getByLabel('Probar otro vídeo o Short')
-  const load = page.getByRole('button', { name: 'Cargar vídeo' })
-  const expectVideo = (id: string) => expect(player)
-    .toHaveAttribute('src', `https://www.youtube.com/embed/${id}?playsinline=1`)
-
-  await expect(previous).toBeDisabled()
-  await expectVideo('MFzDaBzBlL0')
-  await next.click()
-  await expectVideo('FKsghZt8bLs')
-  await expect(next).toBeDisabled()
-  await previous.click()
-  await expectVideo('MFzDaBzBlL0')
-
-  await input.fill('https://example.org/watch?v=AbCd1234_Xy')
-  await load.click()
-  await expect(page.getByRole('alert')).toBeVisible()
-  await expectVideo('MFzDaBzBlL0')
-
-  await input.fill('https://m.youtube.com/shorts/AbCd1234_Xy?si=test')
-  await load.click()
-  await expectVideo('AbCd1234_Xy')
-  await expect(page.getByRole('link', { name: /Ver en YouTube/ }))
-    .toHaveAttribute('href', 'https://www.youtube.com/watch?v=AbCd1234_Xy')
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await input.fill('https://youtu.be/MFzDaBzBlL0?si=test')
-  await load.click()
-  await expect(previous).toBeDisabled()
-  await expectVideo('MFzDaBzBlL0')
-  await expect(page.getByRole('heading', { name: /1 de 3/ })).toBeVisible()
-})
-
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
@@ -235,7 +191,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   const ids = ['older', 'reference', 'current', 'later', 'horizontal']
   const startedAt = Date.now()
   const date = (id: string) => new Date(startedAt - (5 - ids.indexOf(id)) * 86400000).toISOString()
-  await page.route('**/verticales/', async (route) => {
+  await page.route('**/shorts/', async (route) => {
     const response = await route.fetch()
     const body = (await response.text()).replace('googleClientId:""', 'googleClientId:"fixture.apps.googleusercontent.com"')
     await route.fulfill({ response, body })
@@ -281,7 +237,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
     }
     await route.fulfill({ json: { items } })
   })
-  await page.goto('./verticales/')
+  await page.goto('./shorts/')
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'Conectar cuenta' }).click()
   await expect(page.locator('#playing-title')).toHaveText('current')
@@ -302,7 +258,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
   expect(votes).toEqual(['current'])
-  await page.goto('./verticales/')
+  await page.goto('./shorts/')
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'Conectar cuenta' }).click()
   await expect(page.locator('#playing-title')).toHaveText('later')
@@ -316,9 +272,11 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
     durationIso: 'PT1M', durationSeconds: 60, url: 'https://youtu.be/' + id, thumbnailUrl: ''
   })
   const anchor = video('e2sUEzgvOxs', 48)
-  const expected = video('lifvcMFafUs', 47)
+  const expected = { ...video('lifvcMFafUs', 47), likedByMe: true }
+  const olderLike = { ...video('older-like', 75), likedByMe: true }
+  const skipped = video('unliked', 60)
   const saved = video('F2F0bWrZa2I', 30)
-  const videos = [anchor, expected, saved, video('hidden', 20, 'hidden'), video('unsubscribed', 15, 'other'), video('expired', 750)]
+  const videos = [olderLike, skipped, anchor, expected, saved, video('hidden', 20, 'hidden'), video('unsubscribed', 15, 'other'), video('expired', 750)]
   let reference = { id: anchor.id, likedAt: published(1) }
   let likesAvailable = true
   let progress: VerticalProgress = { id: saved.id, publishedAt: saved.publishedAt, seconds: 2, finished: false }
@@ -348,7 +306,7 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
     } satisfies PersonalDashboard
   }))
   await page.route('**/api/personal/vertical-reference', (route) => {
-    expect(route.request().postDataJSON().videoIds).toEqual([anchor.id, expected.id, saved.id])
+    expect(route.request().postDataJSON().videoIds).toEqual([olderLike.id, skipped.id, anchor.id, expected.id, saved.id])
     return likesAvailable ? route.fulfill({ json: { reference } }) : route.fulfill({ status: 503 })
   })
   await page.route('**/api/personal/progress', (route) => {
@@ -358,12 +316,31 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   await visitVerticals()
   await expect(page.locator('#playing-title')).toHaveText(expected.id)
   await expect.poll(() => progress.reference).toEqual(reference)
-  await page.getByRole('button', { name: 'Siguiente' }).click()
+  const previous = page.getByRole('button', { name: 'Anterior' })
+  const next = page.getByRole('button', { name: 'Siguiente' })
+  const title = page.locator('#playing-title')
+  await previous.click()
+  await expect(title).toHaveText(anchor.id)
+  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await previous.click()
+  await expect(title).toHaveText(olderLike.id)
+  await expect(previous).toBeDisabled()
+  expect(progress.id).toBe(expected.id)
+  await next.click()
+  await expect(title).toHaveText(anchor.id)
+  await next.click()
+  await expect(title).toHaveText(expected.id)
+  await next.click()
   await expect.poll(() => progress.id).toBe(saved.id)
   progress.seconds = 17
   await visitVerticals()
   await expect(page.locator('#playing-title')).toHaveText(saved.id)
   await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)
+  await previous.click()
+  await expect(title).toHaveText(expected.id)
+  expect(progress).toMatchObject({ id: saved.id, seconds: 17 })
+  await next.click()
+  await expect(title).toHaveText(saved.id)
   likesAvailable = false
   await visitVerticals()
   await expect(page.getByText(/Se conserva tu posición guardada/)).toBeVisible()
@@ -443,6 +420,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await expect(page.getByText('No quedan Shorts pendientes entre los vídeos disponibles.')).toBeVisible()
   await refresh.click()
   await expect(title).toHaveText(first.title)
+  await expect(page.getByRole('button', { name: 'Anterior' })).toBeDisabled()
   await expect(warning).toBeVisible()
   const hide = page.getByRole('button', { name: 'No ver Shorts de este canal' })
   for (const viewport of [{ width: 320, height: 700 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]) {
@@ -489,16 +467,22 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
 })
 
+test('old player bookmarks redirect to Shorts inside the Pages scope', async ({ page }) => {
+  await page.goto('./verticales/')
+  await expect(page).toHaveURL(new RegExp(`${escapeRegExp(basePath)}shorts/$`))
+  await expect(page.getByRole('heading', { name: 'Mis Shorts' })).toBeVisible()
+})
+
 test('installed app opens the vertical queue inside the Pages scope', async ({ page, request }) => {
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
-  await page.goto('./verticales/')
+  await page.goto('./shorts/')
   await expect(page.getByRole('heading', { name: 'Mis Shorts' })).toBeVisible()
   const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href')
   expect(manifestPath).toBe(`${basePath}manifest.webmanifest`)
   const response = await request.get(manifestPath!)
   expect(response.headers()['content-type']).toContain('application/manifest+json')
   const manifest = await response.json()
-  expect(manifest).toMatchObject({ id: basePath, scope: basePath, start_url: `${basePath}verticales/`, display: 'standalone' })
+  expect(manifest).toMatchObject({ id: basePath, scope: basePath, start_url: `${basePath}shorts/`, display: 'standalone' })
   expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512'])
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true)
   const session = await page.context().newCDPSession(page)

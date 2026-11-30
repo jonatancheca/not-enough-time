@@ -5,9 +5,9 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días.
 
-**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. El ranking incluye todas las suscripciones, permite editar las reglas en cada fila y recuerda en cada dispositivo si se deja plegado. Cada lista conserva su propia página. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
+**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. El ranking incluye todas las suscripciones y permite editar las reglas en cada fila. Cada lista conserva su propia página y recuerda en este navegador si la dejas plegada. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
 
-En **Vídeos recientes**, «Vídeos» muestra los horizontales y es el filtro inicial. «Shorts» muestra los verticales de cualquier duración. «Todos» incluye también los cuadrados y las publicaciones de orientación desconocida. «No quiero verlo» guarda el ID por cuenta en SQLite en el servidor personal y lo oculta en recientes y en Mis Shorts. Puedes deshacer durante 10 segundos o recuperar el vídeo en «Ocultados» mientras esté dentro del periodo seleccionado.
+En **Vídeos recientes**, «Vídeos» muestra los horizontales y es el filtro inicial. «Shorts» muestra los verticales de cualquier duración. De entrada se ocultan los vídeos que has marcado con «Me gusta». Pulsa «mostrando sin megusta» para incluirlos en el formato y periodo seleccionados. Cada filtro respeta los tipos permitidos por canal. «Todos» reúne esos tipos e incluye publicaciones cuadradas o de orientación desconocida solo en canales que permiten todos los tipos. Los directos aparecen en «Vídeos» o «Shorts» cuando el canal permite tanto los directos como el formato seleccionado. «No quiero verlo» guarda el ID por cuenta en SQLite en el servidor personal y lo oculta en recientes y en Mis Shorts. Puedes deshacer durante 10 segundos o recuperar el vídeo en «Ocultados» mientras esté dentro del periodo seleccionado.
 
 La aplicación estima el **tiempo pendiente** por canal sin consultar el historial de
 reproducción. Para cada tipo incluido (Shorts, vídeos horizontales y directos), toma el vídeo
@@ -16,7 +16,7 @@ duración de las publicaciones posteriores del mismo tipo. En **Ranking por cana
 de referencia, el panel indica «Sin referencia». Si solo algunos tipos tienen
 referencia, muestra el total parcial.
 
-**Mis Shorts** reúne las publicaciones verticales de los últimos 30 días de los canales incluidos que permiten Shorts. En el ranking, marca los formatos que quieres ver de cada canal. «Ver todos» incluye cualquier formato y se activa al quitar la última marca. «Excluir canal» conserva la selección para cuando vuelvas a incluirlo. Usa la altura y anchura que comunica YouTube, admite cualquier duración y omite directos. Al entrar consulta el último «Me gusta» por fecha de voto entre los verticales disponibles de canales visibles. Con una referencia nueva, empieza en la primera publicación posterior al vídeo votado. Con la misma referencia, reanuda en el punto guardado. Sin votos ni progreso, empieza por el vertical más antiguo. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Siguiente» y el final del vídeo avanzan la cola. «Me gusta en YouTube» mantiene el vídeo en reproducción y cuenta al volver a la cola. La PWA se instala desde el navegador y abre directamente el reproductor.
+**Mis Shorts** reúne las publicaciones verticales de los últimos 30 días de los canales incluidos que permiten Shorts. En el ranking, marca los formatos que quieres ver de cada canal. «Ver todos» incluye cualquier formato y se activa al quitar la última marca. «Excluir canal» conserva la selección para cuando vuelvas a incluirlo. Usa la altura y anchura que comunica YouTube, admite cualquier duración y omite directos. Al entrar consulta el último «Me gusta» por fecha de voto entre los verticales disponibles de canales visibles. Con una referencia nueva, empieza en la primera publicación posterior al vídeo votado. Con la misma referencia, reanuda en el punto guardado. Sin votos ni progreso, empieza por el vertical más antiguo. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Siguiente» y el final del vídeo avanzan la cola. «Me gusta en YouTube» mantiene el vídeo en reproducción y cuenta al volver a la cola. «Ver mis Shorts» y la PWA abren `/shorts/`. En el primer Short de la visita, «Anterior» retrocede al Short disponible más cercano por fecha de publicación que tenga tu «Me gusta». «Siguiente» permite volver al punto guardado.
 
 El proyecto se encuentra en una fase personal, limitada al responsable y a
 usuarios de prueba autorizados en Google Cloud. No se presenta como un producto
@@ -143,18 +143,6 @@ pnpm dev
 
 Abre `http://127.0.0.1:3070` y conecta tu cuenta de prueba una vez. Si entras por `localhost`, la app te redirige al mismo origen antes de iniciar OAuth. El servidor local crea `~/.local/share/not-enough-time/personal.sqlite3` y una clave propia en `~/.config/not-enough-time/token.key`. Guarda el token de renovación cifrado y recupera la conexión al recargar la página o reiniciar el servidor. La base local es independiente de la de homelab01.
 
-### Probar YouTube Premium en Android
-
-Desde la portada, abre **Probar YouTube Premium**. La página incluye un vídeo y un
-Short, admite enlaces propios y funciona sin configurar OAuth. Abre la prueba en
-Chrome con tu sesión de YouTube Premium y repite el mismo vídeo en incógnito.
-Si ambas reproducciones carecen de anuncios, el resultado es inconcluyente.
-
-En la prueba con Firefox de escritorio, «Ver más tarde» abrió una ventana en
-blanco. Desactivar la protección antirrastreo solo para el sitio de la prueba
-resolvió el problema. La reproducción sin anuncios en Android sigue pendiente de
-comprobación.
-
 Para probar desde la misma Wi-Fi con la versión estática, genera el sitio y
 sirve el resultado en la dirección local del PC. Ejemplo para PowerShell:
 
@@ -164,8 +152,6 @@ pnpm generate
 $env:PAGES_HOST = '192.168.1.20' # Sustituye esta IP por la del PC
 node scripts/serve-pages-artifact.mjs
 ```
-
-En el móvil, abre la dirección que aparece en la terminal y pulsa **Probar YouTube Premium**.
 
 Comprobaciones disponibles:
 
@@ -242,21 +228,18 @@ Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-p
 
 | Dato | Almacenamiento | Duración | Cómo se borra |
 | --- | --- | --- | --- |
-| Access token OAuth | Solo memoria | Hasta recarga, cierre, caducidad o desconexión | Recargar, cerrar, desconectar o borrar todos los datos |
-| Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
-| Identificadores de vídeos ocultados | localStorage, por cuenta | Hasta volver a mostrarlos o borrar los datos de la cuenta | «Ocultados», desconectar o «Borrar todos mis datos» |
-| Posición en la cola de Shorts | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar o “Borrar todos mis datos” |
-| Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar o “Borrar todos mis datos” |
-| Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar, borrar todos los datos o borrar datos del sitio desde el navegador |
+| Access token OAuth | Solo memoria | Hasta recarga, cierre, caducidad o desconexión | Recargar, cerrar la pestaña o desconectar |
+| Reglas de contenido por canal | localStorage, por cuenta | Mientras exista consentimiento | Desconectar |
+| Identificadores de vídeos ocultados | localStorage, por cuenta | Hasta volver a mostrarlos o borrar los datos de la cuenta | «Ocultados» o desconectar |
+| Posición en la cola de Shorts | localStorage, por cuenta | Hasta borrar el progreso con la cuenta | Desconectar |
+| Capacidad diaria | localStorage, por cuenta | Mientras exista consentimiento | Desconectar |
+| Suscripciones, metadatos de publicaciones e indicador de «Me gusta» de la cuenta | IndexedDB, por cuenta | Frescos 1 hora; retención máxima 30 días sin renovar | Desconectar o borrar los datos del sitio desde el navegador |
 
 La acción **Desconectar** revoca el permiso actual y borra la caché de YouTube
 de la cuenta conectada. También borra los ID ocultados, el progreso de Shorts, las reglas por canal y la capacidad diaria
 asociadas a los identificadores obtenidos mediante YouTube.
 
-La acción **Borrar todos mis datos** elimina todas las claves de localStorage
-del namespace `not-enough-time:`, borra la caché de la cuenta conectada y
-desconecta YouTube. Los controles del navegador para borrar datos del sitio
-eliminan cualquier almacenamiento local restante del origen.
+Los controles del navegador para borrar datos del sitio eliminan cualquier almacenamiento local restante del origen.
 
 La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://jonatancheca.github.io/not-enough-time/privacy/)
 para ver los datos consultados y los enlaces a las políticas de Google y

@@ -6,6 +6,9 @@ After=network-online.target
 Type=simple
 WorkingDirectory=%h/.local/share/not-enough-time/current
 EnvironmentFile=%h/.config/not-enough-time/service.env
+RuntimeDirectory=not-enough-time
+RuntimeDirectoryMode=0700
+Environment=NET_YOUTUBE_SYNC_SOCKET=%t/not-enough-time/youtube.sock
 Environment=NITRO_HOST=127.0.0.1
 Environment=NITRO_PORT=3070
 Environment=NUXT_PUBLIC_PERSONAL_SERVER=true

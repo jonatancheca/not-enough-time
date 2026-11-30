@@ -52,6 +52,7 @@ describe('YouTube Data API client', () => {
       const headers = new Headers(init?.headers)
 
       expect(url.pathname).toBe('/youtube/v3/subscriptions')
+      expect(init?.cache).toBe('no-cache')
       expect(url.searchParams.get('part')).toBe('snippet')
       expect(url.searchParams.get('mine')).toBe('true')
       expect(url.searchParams.get('maxResults')).toBe('50')

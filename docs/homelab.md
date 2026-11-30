@@ -19,3 +19,21 @@ En el cliente OAuth **Web application** de Google, registra el origen `https://n
 5. Ejecuta `systemctl --user daemon-reload` y `systemctl --user enable --now not-enough-time`. Después de cambiar la versión, ejecuta `systemctl --user restart not-enough-time`.
 
 Para volver a una versión anterior, apunta `current` a su directorio de salida y reinicia la unidad. La base y la configuración pertenecen a la instalación y se conservan entre versiones.
+
+## Actualizar YouTube desde cron
+
+Conecta YouTube una vez desde la aplicación. Después, el usuario `jona` puede actualizar suscripciones, publicaciones y votos aunque el navegador esté cerrado. Instala la versión y la unidad systemd de esta revisión, ejecuta `systemctl --user daemon-reload` y reinicia el servicio.
+
+Prueba la llamada en homelab01 con:
+
+```sh
+curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
+```
+
+La llamada espera a que el servicio guarde el resultado en SQLite. Devuelve la fecha de actualización y el número de canales y vídeos. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
+
+Por ejemplo, esta entrada en `crontab -e` de `jona` actualiza los datos a las 06:00, hora del servidor:
+
+```cron
+0 6 * * * /usr/bin/curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
+```

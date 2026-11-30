@@ -32,6 +32,44 @@ describe('YouTube cache and sync manager', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('drops cached videos and sync metadata for channels outside the stored subscriptions', async () => {
+    const store = new MemoryYouTubeCacheStore([snapshot({
+      videos: [video('old-alpha', 'alpha'), video('old-beta', 'beta')],
+      channelUpdatedAt: { alpha: NOW.toISOString(), beta: NOW.toISOString() },
+      failedChannelIds: ['beta']
+    })])
+    const load = vi.fn<YouTubeSnapshotLoader>()
+    const manager = createManager(store, load)
+
+    const state = await manager.open(ACCOUNT_A)
+
+    expect(state.snapshot).toMatchObject({
+      subscriptions: [channel('alpha')], videos: [video('old-alpha', 'alpha')], failedChannelIds: []
+    })
+    expect(state.snapshot?.channelUpdatedAt).toEqual({ alpha: NOW.toISOString() })
+    expect(await store.get(ACCOUNT_A)).toEqual(state.snapshot)
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('keeps the last subscription on a failed lookup and removes it after a confirmed empty list', async () => {
+    const previous = snapshot()
+    const store = new MemoryYouTubeCacheStore([previous])
+    const load = vi.fn<YouTubeSnapshotLoader>()
+      .mockRejectedValueOnce(new YouTubeSyncError('Sin red', { kind: 'network' }))
+      .mockResolvedValueOnce({ subscriptions: [], channels: [] })
+    const manager = createManager(store, load, { retryDelaysMs: [] })
+
+    const failed = await manager.refresh(ACCOUNT_A)
+    expect(failed.error?.kind).toBe('network')
+    expect(await store.get(ACCOUNT_A)).toEqual(previous)
+
+    const refreshed = await manager.refresh(ACCOUNT_A)
+    expect(refreshed.status).toBe('current')
+    expect(refreshed.snapshot).toMatchObject({ subscriptions: [], videos: [], failedChannelIds: [] })
+    expect(refreshed.snapshot?.channelUpdatedAt).toEqual({})
+    expect(await store.get(ACCOUNT_A)).toEqual(refreshed.snapshot)
+  })
+
   it('returns stale data immediately and synchronizes it in the background', async () => {
     const store = new MemoryYouTubeCacheStore([
       snapshot({ updatedAt: isoBefore(YOUTUBE_CACHE_TTL_MS) })
@@ -103,9 +141,9 @@ describe('YouTube cache and sync manager', () => {
   it('merges valid channels with stale data for failed channels', async () => {
     const oldBetaUpdatedAt = isoBefore(2 * 60 * 60 * 1000)
     const previous = snapshot({
-      subscriptions: [channel('alpha'), channel('beta')],
-      videos: [video('old-alpha', 'alpha'), video('old-beta', 'beta')],
-      channelUpdatedAt: { alpha: oldBetaUpdatedAt, beta: oldBetaUpdatedAt },
+      subscriptions: [channel('alpha'), channel('beta'), channel('unsubscribed')],
+      videos: [video('old-alpha', 'alpha'), video('old-beta', 'beta'), video('removed', 'unsubscribed')],
+      channelUpdatedAt: { alpha: oldBetaUpdatedAt, beta: oldBetaUpdatedAt, unsubscribed: oldBetaUpdatedAt },
       updatedAt: oldBetaUpdatedAt,
       lastCompleteSyncAt: oldBetaUpdatedAt
     })
@@ -129,6 +167,7 @@ describe('YouTube cache and sync manager', () => {
       kind: 'partial_channel',
       channelErrors: [{ channelId: 'beta', kind: 'invalid_response' }]
     })
+    expect(state.snapshot?.subscriptions.map(({ id }) => id)).toEqual(['alpha', 'beta'])
     expect(state.snapshot?.videos.map(({ id }) => id).sort()).toEqual(['new-alpha', 'old-beta'])
     expect(state.snapshot?.channelUpdatedAt).toEqual({
       alpha: NOW.toISOString(),

@@ -125,6 +125,57 @@ describe('watchload calculations', () => {
     expect(result.summary.channelBreakdown.map(({ channel }) => channel.id)).toEqual(['alpha'])
   })
 
+  it('calculates monthly shares using the formats selected independently for each channel', () => {
+    const uploads = [
+      video('short', 'alpha', isoHoursAgo(1), 60, 'none', 'vertical'),
+      video('horizontal', 'alpha', isoHoursAgo(1), 600),
+      video('live', 'alpha', isoHoursAgo(1), 1200, 'completed', 'vertical'),
+      video('square', 'alpha', isoHoursAgo(1), 300, 'none', 'square'),
+      video('unknown', 'alpha', isoHoursAgo(1), 900, 'none', 'unknown'),
+      video('old-short', 'alpha', isoDaysAgo(31), 600, 'none', 'vertical'),
+      video('other-horizontal', 'beta', isoHoursAgo(1), 180),
+      video('other-short', 'beta', isoHoursAgo(1), 360, 'none', 'vertical')
+    ]
+    const shortsOnly = updateContentRule(createContentPreferences('account'), 'alpha', 'short', true)
+    const preferences = updateContentRule(shortsOnly, 'beta', 'long', true)
+    const summary = buildEligibleWatchload(channels, uploads, preferences, now).summary
+
+    expect(summary.monthSeconds).toBe(240)
+    expect(summary.channelRanking).toMatchObject([
+      { channel: { id: 'beta' }, monthSeconds: 180, videoCount: 1, monthPercent: 75, shareOfMonth: 0.75 },
+      { channel: { id: 'alpha' }, monthSeconds: 60, videoCount: 1, monthPercent: 25, shareOfMonth: 0.25 }
+    ])
+
+    const onlyAlpha = updateContentRule(preferences, 'beta', 'excluded', true)
+    expect(buildEligibleWatchload(channels, uploads, onlyAlpha, now).summary.channelRanking)
+      .toMatchObject([{ monthPercent: 100 }, { monthPercent: 0 }])
+    const noSelectedUploads = updateContentRule(onlyAlpha, 'alpha', 'excluded', true)
+    expect(buildEligibleWatchload(channels, uploads, noSelectedUploads, now).summary.channelRanking)
+      .toMatchObject([{ monthPercent: 0, shareOfMonth: 0 }, { monthPercent: 0, shareOfMonth: 0 }])
+  })
+
+  it('shows the latest selected type, or the actual latest publication when the channel is excluded', () => {
+    const uploads = [
+      video('short', 'alpha', isoDaysAgo(2), 90, 'none', 'vertical'),
+      video('horizontal', 'alpha', isoDaysAgo(3), 600),
+      video('unknown', 'alpha', isoHoursAgo(2), 60, 'none', 'unknown'),
+      video('live', 'alpha', isoHoursAgo(1), 300, 'completed', 'vertical'),
+      video('older-short', 'alpha', isoDaysAgo(7), 30, 'none', 'vertical'),
+      video('future', 'alpha', isoHoursAgo(-1), 60),
+      video('outside-window', 'beta', isoDaysAgo(31), 60)
+    ]
+    const shortsOnly = updateContentRule(createContentPreferences('account'), 'alpha', 'short', true)
+    const excluded = updateContentRule(shortsOnly, 'alpha', 'excluded', true)
+    const row = (preferences: typeof shortsOnly) => buildEligibleWatchload(channels, uploads, preferences, now)
+      .summary.channelRanking.find(({ channel }) => channel.id === 'alpha')
+
+    expect(row(shortsOnly)?.latestVideo?.id).toBe('short')
+    expect(row(excluded)).toMatchObject({ latestVideo: { id: 'live' }, videoCount: 0, monthSeconds: 0 })
+    expect(row(updateContentRule(excluded, 'alpha', 'excluded', false))?.latestVideo?.id).toBe('short')
+    expect(buildEligibleWatchload(channels, uploads, updateContentRule(excluded, 'beta', 'excluded', true), now)
+      .summary.channelRanking.find(({ channel }) => channel.id === 'beta')?.latestVideo).toBeUndefined()
+  })
+
   it('uses publication time independently by channel and category within 30 days', () => {
     const shorts = updateContentRule(createContentPreferences('owner'), 'beta', 'short', true)
     const preferences = updateContentRule(shorts, 'beta', 'live', true)

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import {
   blockExternalTestRequests,
   expectAccessiblePage,
@@ -37,6 +37,7 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
         name: /Ver Arquitectura limpia en un proyecto Nuxt real de Dev Pragmático en YouTube \(se abre en una pestaña nueva\)/
       })).toBeVisible()
 
+      await page.getByText('Actividad y capacidad diaria', { exact: true }).click()
       await expectAccessiblePage(page)
       await expectMinimumInteractiveTargets(page)
       await expectNoHorizontalOverflow(page)
@@ -44,6 +45,66 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
   }
 
   expect(youtubeRequests).toEqual([])
+})
+
+test('groups activity and daily capacity under one keyboard disclosure', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('./')
+  const group = page.locator('details').filter({ has: page.getByText('Actividad y capacidad diaria', { exact: true }) })
+  const toggle = group.locator('summary')
+  const metrics = group.getByText('Últimas 24 h', { exact: true })
+  const capacity = page.getByRole('region', { name: 'Capacidad diaria' })
+  const minutes = capacity.getByRole('spinbutton')
+  await expect(toggle).toBeVisible()
+  await expect(metrics).toBeHidden()
+  await expect(capacity).toBeHidden()
+
+  await toggle.press('Enter')
+  await expect(minutes).toBeVisible()
+  const cards = group.getByRole('article').filter({ hasText: 'Últimos 7 días' })
+  const cardBox = (await cards.boundingBox())!
+  const capacityBox = (await capacity.boundingBox())!
+  expect(capacityBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height)
+  const inputBox = (await minutes.boundingBox())!
+  const statusBox = (await capacity.getByText('Ritmo diario requerido').boundingBox())!
+  expect(statusBox.x).toBeGreaterThan(inputBox.x + inputBox.width)
+  await minutes.fill('8')
+  await minutes.blur()
+
+  await toggle.press('Space')
+  await expect(metrics).toBeHidden()
+  await expect(capacity).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Ranking por canal' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Vídeos recientes' })).toBeVisible()
+  await toggle.press('Enter')
+  await expect(minutes).toHaveValue('8')
+})
+
+test('shows covered and missing viewing time as a pie while capacity is in deficit', async ({ page }) => {
+  await page.goto('./')
+  await page.getByText('Actividad y capacidad diaria', { exact: true }).click()
+  const minutes = page.getByRole('spinbutton', { name: 'Minutos disponibles al día' })
+  const chart = page.getByRole('figure', { name: 'Reparto del tiempo diario requerido' })
+  const pie = chart.locator('.capacity-pie')
+  await minutes.fill('0')
+  await minutes.blur()
+  await expect(chart.getByText('Cubierto', { exact: true })).toBeVisible()
+  await expect(chart.getByText('Por cubrir', { exact: true })).toBeVisible()
+  await expect(chart.getByRole('definition').first()).toHaveText('0 min')
+  await expect(pie).toHaveCSS('--coverage', '0%')
+  await expect(pie).toHaveCSS('background-image', /conic-gradient/)
+
+  await minutes.fill('5')
+  await minutes.blur()
+  await expect(chart.getByRole('definition').first()).toHaveText('5 min')
+  const coverage = await pie.evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue('--coverage')))
+  expect(coverage).toBeGreaterThan(0)
+  expect(coverage).toBeLessThan(100)
+
+  await minutes.fill('1440')
+  await minutes.blur()
+  await expect(page.getByText('Capacidad suficiente', { exact: true })).toBeVisible()
+  await expect(chart).toHaveCount(0)
 })
 
 test('channel rules recalculate the pending estimate and cached likes survive reload', async ({ page }) => {
@@ -72,6 +133,40 @@ test('channel rules recalculate the pending estimate and cached likes survive re
   await expect(channel.getByRole('checkbox', { name: /Ver shorts de/ })).not.toBeChecked()
 })
 
+test('recalculates monthly shares across channels when only Shorts are selected', async ({ page }) => {
+  await page.goto('./')
+  const indie = page.locator('#ranking-indie-games-lab')
+  const history = page.locator('#ranking-historia-visual')
+  await expect(indie.getByText('20 % del mes')).toBeVisible()
+  await expect(history.getByText('24 % del mes')).toBeVisible()
+
+  await indie.getByRole('checkbox', { name: /Ver shorts de/ }).check()
+
+  await expect(indie.getByText('12 % del mes')).toBeVisible()
+  await expect(indie.getByText('1 vídeo', { exact: true })).toBeVisible()
+  await expect(history.getByText('27 % del mes')).toBeVisible()
+})
+
+test('changes the latest publication as channel and format exclusions are toggled', async ({ page }) => {
+  await page.goto('./')
+  const channel = page.locator('#ranking-indie-games-lab')
+  const latest = channel.getByRole('paragraph').filter({ hasText: 'Último publicado:' })
+  const excluded = channel.getByRole('button', { name: 'Excluir canal Indie Games Lab' })
+  const newest = 'Analizando diez prototipos jugables en una tarde'
+  const horizontal = 'Diseñar sonido para un juego pequeño'
+
+  await expect(latest).toContainText(newest)
+  await channel.getByRole('checkbox', { name: 'Ver vídeos de Indie Games Lab' }).check()
+  await expect(latest).toContainText(horizontal)
+  await excluded.click()
+  await expect(latest).toContainText(newest)
+  await expect(channel.getByText('0 vídeos', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(latest).toContainText(newest)
+  await channel.getByRole('button', { name: /Volver a incluir canal/ }).click()
+  await expect(latest).toContainText(horizontal)
+})
+
 test('vertical queue resumes the same second, votes independently and advances on end', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({
@@ -96,7 +191,13 @@ test('vertical queue resumes the same second, votes independently and advances o
   }))
   await page.goto('./')
   await page.getByRole('link', { name: 'Ver mis Shorts' }).click()
+  await expect(page).toHaveURL(/\/shorts\/$/)
   const title = page.locator('#playing-title')
+  await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  await expect(title).toHaveText('La energía solar vista desde una azotea')
+  await expect(page.getByRole('button', { name: 'Anterior' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
   await expectNoHorizontalOverflow(page)
   const playerState = (code: number) => page.evaluate((detail) => {
@@ -125,6 +226,87 @@ test('vertical queue resumes the same second, votes independently and advances o
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
   await page.reload()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+})
+
+test('combines the recent format with the rules for each channel', async ({ page }) => {
+  await page.goto('./')
+  const channel = page.locator('#ranking-cocina-de-semana')
+  const selectShorts = channel.getByRole('checkbox', { name: /Ver shorts de/ })
+  const formats = page.getByRole('group', { name: 'Formato de vídeos recientes' })
+  const horizontal = page.locator('#video-kitchen-soups')
+  const short = page.locator('#video-kitchen-rice')
+
+  await expect(horizontal).toBeVisible()
+  await selectShorts.check()
+  await expect(horizontal).toHaveCount(0)
+  await expect(page.locator('#video-dev-cache-2026')).toBeVisible()
+  await formats.getByRole('button', { name: 'Shorts' }).click()
+  await expect(short).toBeVisible()
+  await formats.getByRole('button', { name: 'Todos' }).click()
+  await expect(short).toBeVisible()
+  await expect(horizontal).toHaveCount(0)
+  await channel.getByRole('button', { name: /Excluir canal/ }).click()
+  await expect(short).toHaveCount(0)
+  await expect(page.locator('#video-science-ocean-thermal')).toBeVisible()
+})
+
+test('hides liked uploads by default and includes them on demand within the selected filters', async ({ page }) => {
+  await page.goto('./')
+  const recent = page.getByRole('region', { name: 'Vídeos recientes' })
+  const withoutLikes = recent.getByRole('button', { name: 'mostrando sin megusta', exact: true })
+  const withLikes = recent.getByRole('button', { name: 'mostrando todos', exact: true })
+  const likedVideo = recent.locator('#video-dev-testing')
+  const likedShort = recent.locator('#video-science-solar')
+  await expect(withoutLikes).toHaveAttribute('aria-pressed', 'false')
+  await expect(recent.locator('#video-dev-cache-2026')).toBeVisible()
+  await expect(likedVideo).toHaveCount(0)
+  await withoutLikes.press('Space')
+  await expect(withLikes).toHaveAttribute('aria-pressed', 'true')
+  await expect(likedVideo).toBeVisible()
+  await expect(likedShort).toHaveCount(0)
+
+  await recent.getByRole('button', { name: 'Shorts', exact: true }).click()
+  await expect(likedShort).toBeVisible()
+  await recent.getByRole('button', { name: '24 h', exact: true }).click()
+  await expect(likedShort).toHaveCount(0)
+  await recent.getByRole('button', { name: '30 días', exact: true }).click()
+  await expect(likedShort).toBeVisible()
+  await withLikes.press('Enter')
+  await expect(likedShort).toHaveCount(0)
+  await expect(recent.locator('#video-kitchen-rice')).toBeVisible()
+})
+
+test('collapses recent videos independently and remembers the choice on reload', async ({ page }) => {
+  await page.goto('./')
+  const recent = page.getByRole('region', { name: 'Vídeos recientes' })
+  const toggle = recent.locator('summary')
+  const ranking = page.locator('#channel-rules')
+  const formats = recent.getByRole('group', { name: 'Formato de vídeos recientes' })
+  const periods = recent.getByRole('group', { name: 'Periodo de publicación de los vídeos recientes' })
+  const allFormats = formats.getByRole('button', { name: 'Todos', exact: true })
+  const pager = recent.getByRole('navigation', { name: 'Paginación superior de vídeos recientes' })
+
+  await expect(periods).toBeVisible()
+  await allFormats.click()
+  await pager.getByRole('button', { name: 'Siguiente' }).click()
+  await toggle.press('Enter')
+  await expect(formats).toBeHidden()
+  await expect(periods).toBeHidden()
+  await expect(pager).toBeHidden()
+  await expect(recent.getByRole('article')).toHaveCount(0)
+  await expect(ranking).toHaveAttribute('open', '')
+
+  await toggle.press('Space')
+  await expect(allFormats).toHaveAttribute('aria-pressed', 'true')
+  await expect(pager.getByText('Página 2 de 2', { exact: true })).toBeVisible()
+  await toggle.click()
+  await expect(formats).toBeHidden()
+  await page.reload()
+  await expect(toggle).toBeVisible()
+  await expect(periods).toBeHidden()
+  await expect(ranking).toHaveAttribute('open', '')
+  await toggle.click()
+  await expect(periods).toBeVisible()
 })
 
 test('paginates recent videos from the keyboard and resets the page when the period changes', async ({ page }) => {
@@ -157,12 +339,12 @@ test('paginates recent videos from the keyboard and resets the page when the per
   await expect(previous).toBeDisabled()
   await next.focus()
   await page.keyboard.press('Enter')
-  await expect(videos).toHaveCount(6)
+  await expect(videos).toHaveCount(3)
   await expect(videos.first()).toBeFocused()
   await expect(videos.getByRole('heading', { name: firstTitle, exact: true })).toHaveCount(0)
   await expect(next).toBeDisabled()
   await expect(pager.getByRole('status')).toHaveText('Página 2 de 2')
-  await expect(page.locator('#video-list-status')).toHaveText('Mostrando 11–16 de 16 vídeos de los últimos 30 días.')
+  await expect(page.locator('#video-list-status')).toHaveText('Mostrando 11–13 de 13 vídeos de los últimos 30 días.')
 
   await previous.click()
   await expect(topPager.getByText('Página 1 de 2')).toBeVisible()
@@ -177,7 +359,52 @@ test('paginates recent videos from the keyboard and resets the page when the per
   await monthButton.click()
   await expect(previous).toBeDisabled()
   await expect(videos).toHaveCount(10)
+  await expect(page.locator('#video-list-status')).toHaveText('Mostrando 1–10 de 13 vídeos de los últimos 30 días.')
+  await next.click()
+  await page.getByRole('button', { name: 'mostrando sin megusta', exact: true }).click()
+  await expect(previous).toBeDisabled()
   await expect(page.locator('#video-list-status')).toHaveText('Mostrando 1–10 de 16 vídeos de los últimos 30 días.')
+})
+
+test('sorts the full ranking by channel name and restores the ranking order', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.locator('#ranking-dev-pragmatico')).toBeVisible()
+  const sortByName = page.getByRole('button', { name: 'ordenado por ranking', exact: true })
+  const sortByRank = page.getByRole('button', { name: 'ordenado por nombre', exact: true })
+  await expect(sortByName.locator('svg.lucide-trophy')).toBeVisible()
+  await addSecondPageOfChannels(page)
+
+  const headings = page.locator('article[id^="ranking-"] h3')
+  const pager = page.getByRole('navigation', { name: 'Paginación superior del ranking por canal' })
+  const next = pager.getByRole('button', { name: 'Siguiente' })
+  await expect(headings).toHaveCount(10)
+  const nextBox = await next.boundingBox()
+  const sortBox = await sortByName.boundingBox()
+  expect(sortBox!.x).toBeGreaterThanOrEqual(nextBox!.x + nextBox!.width)
+  expect(sortBox!.y).toBe(nextBox!.y)
+  const firstPage = await headings.allTextContents()
+  await next.click()
+  await expect(headings).toHaveCount(2)
+  const rankedNames = [...firstPage, ...await headings.allTextContents()].map((name) => name.trim())
+  const alphabetical = rankedNames.toSorted(new Intl.Collator('es', { sensitivity: 'base' }).compare)
+
+  await sortByName.focus()
+  await sortByName.press('Space')
+  await expect(sortByRank).toBeFocused()
+  await expect(sortByRank.locator('svg.lucide-arrow-down-a-z')).toBeVisible()
+  await expect(sortByRank).toHaveAttribute('aria-pressed', 'true')
+  await expect(headings).toHaveText(alphabetical.slice(0, 10))
+  await next.click()
+  await expect(headings).toHaveText(alphabetical.slice(10))
+
+  const filter = page.getByRole('searchbox', { name: 'Filtrar por nombre del canal' })
+  await filter.fill('Canal')
+  await expect(headings).toHaveText(alphabetical.filter((name) => name.startsWith('Canal ')))
+  await sortByRank.click()
+  await expect(filter).toHaveValue('Canal')
+  await expect(sortByName).toHaveAttribute('aria-pressed', 'false')
+  await filter.fill('')
+  await expect(headings).toHaveText(rankedNames.slice(0, 10))
 })
 
 test('unified ranking keeps inactive channels editable as filters and rules change', async ({ page }) => {
@@ -189,36 +416,9 @@ test('unified ranking keeps inactive channels editable as filters and rules chan
   await expect(pager).toHaveCount(0)
   await expect(rankingPager).toHaveCount(0)
 
-  await page.evaluate(() => new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open('not-enough-time')
-    open.onerror = () => reject(open.error)
-    open.onsuccess = () => {
-      const db = open.result
-      const tx = db.transaction('youtube-api-snapshots', 'readwrite')
-      const store = tx.objectStore('youtube-api-snapshots')
-      const get = store.get('mock-youtube-account')
-      get.onsuccess = () => {
-        const snapshot = get.result
-        for (let i = snapshot.subscriptions.length; i < 12; i++) {
-          const channelId = `test-${i}`
-          snapshot.subscriptions.push({ ...snapshot.subscriptions[0], id: channelId, title: `Canal ${i}` })
-          snapshot.videos.push({ ...snapshot.videos[0], id: `video-${i}`, channelId })
-          snapshot.channelUpdatedAt[channelId] = snapshot.updatedAt
-        }
-        store.put(snapshot)
-      }
-      tx.oncomplete = () => {
-        db.close()
-        resolve()
-      }
-      tx.onabort = () => {
-        db.close()
-        reject(tx.error)
-      }
-    }
-  }))
-  await page.reload()
+  await addSecondPageOfChannels(page)
   await page.getByRole('button', { name: 'Todos', exact: true }).click()
+  await page.getByRole('button', { name: 'mostrando sin megusta', exact: true }).click()
   const rankedChannels = page.locator('article[id^="ranking-"]')
   const topRankingPager = page.getByRole('navigation', { name: 'Paginación superior del ranking por canal' })
   const rankingNext = topRankingPager.getByRole('button', { name: 'Siguiente' })
@@ -244,6 +444,67 @@ test('unified ranking keeps inactive channels editable as filters and rules chan
   await expect(excluded.getByText('0 vídeos', { exact: true })).toBeVisible()
   await excluded.getByRole('button', { name: /Volver a incluir canal/ }).click()
   await expect(rankingPager.getByRole('status')).toHaveText('Página 2 de 2')
+
+  const search = page.getByRole('searchbox', { name: 'Filtrar por nombre del canal' })
+  await expect(search).toHaveAttribute('placeholder', 'Filtrar por nombre del canal')
+  const searchBox = await search.boundingBox()
+  const pagerBox = await topRankingPager.boundingBox()
+  expect(searchBox!.x).toBeGreaterThanOrEqual(pagerBox!.x + pagerBox!.width)
+  expect(searchBox!.y).toBeLessThan(pagerBox!.y + pagerBox!.height)
+  await search.fill('  PRAGMATICO  ')
+  await expect(rankedChannels).toHaveCount(1)
+  await expect(rankedChannels.getByRole('heading')).toHaveText('Dev Pragmático')
+  await expect(search).toBeFocused()
+  await expect(topRankingPager).toHaveCount(0)
+  await search.fill('ningún canal con este nombre')
+  await expect(rankedChannels).toHaveCount(0)
+  await expect(page.getByText('Ningún canal coincide con la búsqueda.')).toBeVisible()
+  await search.fill('')
+  await expect(rankedChannels).toHaveCount(10)
+  await expect(rankingPager.getByRole('status')).toHaveText('Página 1 de 2')
+  await expect(videoPager.getByRole('status')).toHaveText('Página 1 de 3')
+
+  await search.fill('Pragmático')
+  const disclosure = page.locator('#channel-rules')
+  await disclosure.locator(':scope > summary').click()
+  await page.getByRole('button', { name: `Ver en el ranking a ${excludedTitle}`, exact: true }).first().click()
+  await expect(disclosure).toHaveAttribute('open', '')
+  await expect(search).toHaveValue('')
+  await expect(rankingPager.getByRole('status')).toHaveText('Página 2 de 2')
+  await expect(excluded).toBeFocused()
+  await expect(excluded).toBeInViewport()
+  await expect(videoPager.getByRole('status')).toHaveText('Página 1 de 3')
+})
+
+test('removes an unsubscribed channel and its recent videos when refreshing', async ({ page }) => {
+  await page.goto('./')
+  await expect(page.locator('#ranking-dev-pragmatico')).toBeVisible()
+  await addSecondPageOfChannels(page)
+  const filter = page.getByRole('searchbox', { name: 'Filtrar por nombre del canal' })
+  await filter.fill('Canal 11')
+  await expect(page.locator('#ranking-test-11')).toBeVisible()
+  await page.getByRole('button', { name: 'Todos', exact: true }).click()
+  await expect(page.locator('#video-video-11')).toBeVisible()
+
+  // The mock YouTube account no longer has the channels seeded in the previous snapshot.
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
+  await expect(page.getByText('Ningún canal coincide con la búsqueda.')).toBeVisible()
+  await expect(page.locator('#video-video-11')).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#ranking-dev-pragmatico')).toBeVisible()
+  await expect(page.locator('#ranking-test-11')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Paginación superior del ranking por canal' })).toHaveCount(0)
+})
+
+test('opens the channel from recent videos by keyboard and keeps a matching ranking filter', async ({ page }) => {
+  await page.goto('./')
+  const search = page.getByRole('searchbox', { name: 'Filtrar por nombre del canal' })
+  await search.fill('PRAGMATICO')
+  const button = page.locator('#video-dev-cache-2026').getByRole('button', { name: 'Ver en el ranking a Dev Pragmático' })
+  await button.focus()
+  await button.press('Enter')
+  await expect(page.locator('#ranking-dev-pragmatico')).toBeFocused()
+  await expect(search).toHaveValue('PRAGMATICO')
 })
 
 test('remembers the ranking disclosure and hides or restores videos across both lists', async ({ page }) => {
@@ -258,7 +519,30 @@ test('remembers the ranking disclosure and hides or restores videos across both 
   await expect(ranking).not.toHaveAttribute('open', '')
   await formats.getByRole('button', { name: 'Shorts' }).click()
   const row = page.locator('#video-games-prototype')
-  await row.getByRole('button', { name: 'No quiero verlo' }).click()
+  const hide = row.getByRole('button', { name: 'No quiero verlo' })
+  await expect(hide).toHaveCSS('text-decoration-line', 'underline')
+  const youtube = row.getByRole('link', { name: /en YouTube/ })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const desktopDate = (await row.locator('time').boundingBox())!
+  const desktopHide = (await hide.boundingBox())!
+  expect(desktopHide.x).toBeGreaterThanOrEqual(desktopDate.x + desktopDate.width)
+  expect(Math.abs(desktopHide.y + desktopHide.height / 2 - desktopDate.y - desktopDate.height / 2)).toBeLessThan(2)
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    const date = (await row.locator('time').boundingBox())!
+    const duration = (await row.getByText('1 h 12 min', { exact: true }).boundingBox())!
+    const channel = (await row.getByRole('button', { name: /Ver en el ranking/ }).boundingBox())!
+    const left = (await hide.boundingBox())!
+    const right = (await youtube.boundingBox())!
+    expect(duration.x).toBeGreaterThanOrEqual(date.x + date.width)
+    expect(Math.abs(duration.y + duration.height / 2 - date.y - date.height / 2)).toBeLessThan(2)
+    expect(left.y).toBeGreaterThanOrEqual(channel.y + channel.height)
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width)
+    expect(left.y).toBe(right.y)
+    await expect(youtube.locator('svg')).toBeVisible()
+  }
+  await hide.press('Enter')
   await expect(row).toHaveCount(0)
   const undo = page.getByRole('button', { name: 'Deshacer' })
   await undo.click()
@@ -310,3 +594,35 @@ test('the ranking and Shorts player edit the same channel preference', async ({ 
   await page.getByRole('button', { name: 'Shorts', exact: true }).click()
   await expect(page.locator('#video-games-prototype')).toBeVisible()
 })
+
+async function addSecondPageOfChannels(page: Page) {
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('not-enough-time')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction('youtube-api-snapshots', 'readwrite')
+      const store = tx.objectStore('youtube-api-snapshots')
+      const get = store.get('mock-youtube-account')
+      get.onsuccess = () => {
+        const snapshot = get.result
+        for (let i = snapshot.subscriptions.length; i < 12; i++) {
+          const channelId = `test-${i}`
+          snapshot.subscriptions.push({ ...snapshot.subscriptions[0], id: channelId, title: `Canal ${i}` })
+          snapshot.videos.push({ ...snapshot.videos[0], id: `video-${i}`, channelId })
+          snapshot.channelUpdatedAt[channelId] = snapshot.updatedAt
+        }
+        store.put(snapshot)
+      }
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onabort = () => {
+        db.close()
+        reject(tx.error)
+      }
+    }
+  }))
+  await page.reload()
+}
