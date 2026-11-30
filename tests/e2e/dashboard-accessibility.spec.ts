@@ -221,6 +221,8 @@ test.describe('Short publication time', () => {
 
     await page.getByRole('button', { name: 'Siguiente' }).focus()
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'Volver al panel' })).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(date).toBeFocused()
     await expect(date).toHaveAccessibleDescription('23:35')
     await expect(hour).toBeVisible()

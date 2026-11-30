@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap items-center gap-2">
               <ListVideo class="size-5 shrink-0 text-slate-600" aria-hidden="true" />
               <h2 class="font-semibold text-slate-950">Cola de Shorts</h2>
-              <span v-if="ready" class="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-800">
+              <span v-if="ready" class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
                 {{ formatInteger(pending.length) }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}
               </span>
             </div>

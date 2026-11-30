@@ -74,6 +74,11 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
 
 test('connected account and partial sync appear in the footer', async ({ page }) => {
   let connected = true
+  let sessionAvailable = false
+  let releaseSession!: () => void
+  const sessionGate = new Promise<void>((resolve) => {
+    releaseSession = resolve
+  })
   // Load the personal configuration before navigating to the dashboard on the client.
   await page.route('**/terms/', async (route) => {
     const response = await route.fetch()
@@ -81,10 +86,12 @@ test('connected account and partial sync appear in the footer', async ({ page })
     await route.fulfill({ response, body: html })
   })
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
-  await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test' }
-  }))
-  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
+  await page.route('**/api/personal/session', async (route) => {
+    await sessionGate
+    if (!sessionAvailable) return route.fulfill({ status: 403 })
+    return route.fulfill({ json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test' } })
+  })
+  await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => route.fulfill({
     json: {
       settings: { rankingByName: true, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
       snapshot: {
@@ -101,6 +108,14 @@ test('connected account and partial sync appear in the footer', async ({ page })
   })
   await page.goto('./terms/', { waitUntil: 'networkidle' })
   await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: /cargando/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Conectar cuenta' })).toHaveCount(0)
+  releaseSession()
+  await expect(page.getByRole('alert')).toContainText('No se pudieron cargar')
+  await expect(page.getByRole('button', { name: 'Conectar cuenta' })).toHaveCount(0)
+  sessionAvailable = true
+  await page.getByRole('button', { name: 'Reintentar' }).click()
 
   const footer = page.getByRole('contentinfo')
   await expect(page.getByRole('button', { name: 'ordenado por nombre', exact: true })).toHaveAttribute('aria-pressed', 'true')

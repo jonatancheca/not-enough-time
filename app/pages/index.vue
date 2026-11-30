@@ -37,6 +37,7 @@ const {
   error,
   failedChannelIds,
   identityLoading,
+  startupState,
   mockMode,
   personal,
   profile,
@@ -97,9 +98,6 @@ const connectionPanelProps = computed(() => ({
 }))
 
 const isRefreshing = computed(() => hasHydrated.value && refreshing.value)
-const isLoading = computed(() =>
-  !hasHydrated.value || ['loading', 'authorizing'].includes(viewState.value)
-)
 const subscriptionsById = computed(() => {
   const entries = data.value?.subscriptions.map((channel) => [channel.id, channel] as const) ?? []
   return new Map<string, SubscribedChannel>(entries)
@@ -535,7 +533,8 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-50">
+  <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refreshData" />
+  <div v-else class="min-h-screen bg-slate-50">
     <main class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-5 sm:px-6 lg:px-8">
       <header class="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-center lg:justify-between">
         <div class="flex items-center gap-4">
@@ -596,9 +595,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
         @retry="refreshData"
       />
 
-      <div v-if="isLoading" aria-hidden="true" class="h-16 animate-pulse rounded-md bg-white shadow-soft" />
-
-      <template v-else-if="data">
+      <template v-if="data">
         <details class="group min-w-0 rounded-md border border-slate-200 bg-white shadow-soft">
           <summary class="cursor-pointer list-none rounded-md p-5">
             <h2 class="flex items-center gap-2 text-lg font-semibold text-slate-950">
