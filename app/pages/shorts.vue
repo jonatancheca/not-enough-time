@@ -323,6 +323,7 @@ onBeforeUnmount(() => {
       <NuxtLink to="/" class="flex min-h-11 w-fit items-center gap-2 text-sm font-semibold underline underline-offset-4">
         <ArrowLeft class="size-4" aria-hidden="true" /> Volver al panel
       </NuxtLink>
+      <FirefoxInstallHelp />
     </div>
   </main>
 </template>

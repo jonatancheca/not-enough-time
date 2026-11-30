@@ -26,6 +26,14 @@ La carga de publicación, el ranking, el tiempo pendiente estimado, los porcenta
 por orientación, el ritmo diario y la comparación con capacidad son métricas
 propias de Not Enough Time. YouTube no las proporciona, aprueba ni certifica.
 
+## Instalar en el móvil
+
+En Firefox para Android, abre la aplicación en una pestaña normal. Si usas el servidor personal, inicia sesión en Cloudflare Access. Abre el menú ⋮ de Firefox y pulsa **Añadir app a la pantalla de inicio** o **Instalar**, según la versión. Confirma y usa el nuevo icono si ya tenías un acceso directo que abría una pestaña. [Guía de Firefox para Android](https://support.mozilla.org/es/kb/use-web-apps-firefox-android).
+
+En iPhone, abre la aplicación en Safari y elige **Compartir** y **Añadir a pantalla de inicio**. Si aparece la opción **Abrir como app web**, actívala. [Guía de Apple](https://support.apple.com/es-es/guide/iphone/iphea86e5236/ios).
+
+Al arrancar desde el icono, la pantalla de inicio muestra el icono de Not Enough Time sobre fondo blanco mientras carga **Mis Shorts**. Android puede ocultar las barras del sistema en toda la aplicación. En iPhone se conserva la barra de estado.
+
 ## Instalación personal en homelab01
 
 El despliegue privado usa Nuxt, una base SQLite exclusiva y Cloudflare Access. Comparte reglas, minutos y progreso entre dispositivos y renueva la conexión de YouTube desde el servidor. La guía incluye el servicio systemd, las rutas de los datos y la configuración OAuth. [Despliegue personal](./docs/homelab.md).

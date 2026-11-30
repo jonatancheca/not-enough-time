@@ -937,6 +937,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
     </main>
 
     <footer class="mx-auto w-full max-w-7xl space-y-6 px-4 pb-5 sm:px-6 lg:px-8">
+      <FirefoxInstallHelp />
       <StateNotice
         v-if="viewState === 'partial'"
         :notice="stateNotice"

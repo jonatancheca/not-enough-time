@@ -473,22 +473,44 @@ test('old player bookmarks redirect to Shorts inside the Pages scope', async ({ 
   await expect(page.getByRole('heading', { name: 'Mis Shorts' })).toBeVisible()
 })
 
-test('installed app opens the vertical queue inside the Pages scope', async ({ page, request }) => {
+test('browser can install the fullscreen Shorts app behind a cookie-protected manifest', async ({ page, context, baseURL, request }) => {
+  await context.addCookies([{ name: 'test_session', value: 'active', url: baseURL!, httpOnly: true }])
+  await context.route('**/manifest.webmanifest', async (route) => {
+    const cookie = await route.request().headerValue('cookie')
+    if (cookie?.includes('test_session=active')) return route.continue()
+    return route.fulfill({ status: 403 })
+  })
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
   await page.goto('./shorts/')
   await expect(page.getByRole('heading', { name: 'Mis Shorts' })).toBeVisible()
-  const manifestPath = await page.locator('link[rel="manifest"]').getAttribute('href')
-  expect(manifestPath).toBe(`${basePath}manifest.webmanifest`)
-  const response = await request.get(manifestPath!)
-  expect(response.headers()['content-type']).toContain('application/manifest+json')
-  const manifest = await response.json()
-  expect(manifest).toMatchObject({ id: basePath, scope: basePath, start_url: `${basePath}shorts/`, display: 'standalone' })
+  const session = await context.newCDPSession(page)
+  const { url, data, errors } = await session.send('Page.getAppManifest')
+  expect(new URL(url).pathname).toBe(`${basePath}manifest.webmanifest`)
+  expect((await request.head(url)).headers()['content-type']).toContain('application/manifest+json')
+  expect(errors).toEqual([])
+  const manifest = JSON.parse(data!)
+  expect(manifest).toMatchObject({ id: basePath, scope: basePath, start_url: `${basePath}shorts/`, display: 'fullscreen', background_color: '#ffffff' })
   expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512'])
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true)
-  const session = await page.context().newCDPSession(page)
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true))
   const { installabilityErrors } = await session.send('Page.getInstallabilityErrors')
   expect(installabilityErrors).toEqual([])
+})
+
+test('iPhone startup images resolve inside the Pages scope in both orientations', async ({ page, request }) => {
+  await page.goto('./')
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', `${basePath}icon-192.png`)
+  const images = page.locator('link[rel="apple-touch-startup-image"][media*="390px"][media*="844px"]')
+  for (const [orientation, width, height] of [['portrait', 1170, 2532], ['landscape', 2532, 1170]] as const) {
+    const image = images.and(page.locator(`[media*="${orientation}"]`))
+    await expect(image).toHaveCount(1)
+    const href = await image.getAttribute('href')
+    expect(href).toMatch(new RegExp(`^${escapeRegExp(basePath)}`))
+    const response = await request.get(href!)
+    expect(response.headers()['content-type']).toContain('image/png')
+    const png = await response.body()
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height])
+  }
 })
 
 function normalizeBasePath(value: string): string {

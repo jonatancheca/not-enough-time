@@ -8,7 +8,7 @@ export default defineEventHandler((event) => {
     lang: 'es',
     scope: base,
     start_url: `${base}shorts/`,
-    display: 'standalone',
+    display: 'fullscreen',
     background_color: '#ffffff',
     theme_color: '#b91c1c',
     icons: [192, 512].map((size) => ({
