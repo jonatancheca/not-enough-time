@@ -444,6 +444,59 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   reference = { id: olderLike.id, likedAt: published(0) }
   await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
   await expect(title).toHaveText(skipped.id)
+
+  await test.step('vote from a player whose Google consent window has no opener', async () => {
+    const tickets: string[] = []
+    const votes: string[] = []
+    const cached: string[] = []
+    let approved: string | undefined
+    await page.context().route('**/api/personal/vote-consent', async (route) => {
+      const fields = new URLSearchParams(route.request().postData()!)
+      expect(route.request().method()).toBe('POST')
+      expect(route.request().headers().origin).toBe(new URL(page.url()).origin)
+      expect(fields.get('generation')).toBe('test')
+      tickets.push(fields.get('ticket')!)
+      await route.fulfill({ contentType: 'text/html', body: '<title>Consentimiento de prueba</title>' })
+    })
+    await page.route('**/api/personal/vote-grant', (route) => {
+      expect(route.request().headers()['x-net-generation']).toBe('test')
+      const grant = route.request().postDataJSON().ticket === approved
+        ? { access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl' }
+        : null
+      return route.fulfill({ json: { grant } })
+    })
+    await page.route('https://www.googleapis.com/youtube/v3/channels?*', (route) => route.fulfill({ json: { items: [{ id: 'owner' }] } }))
+    await page.route('https://www.googleapis.com/youtube/v3/videos/rate?*', (route) => {
+      votes.push(new URL(route.request().url()).searchParams.get('id')!)
+      return route.fulfill({ status: 204 })
+    })
+    await page.route('**/api/personal/liked', (route) => {
+      cached.push(route.request().postDataJSON().id)
+      return route.fulfill({ status: 204 })
+    })
+    const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
+    async function openConsent() {
+      const popup = page.context().waitForEvent('page')
+      await like.click()
+      const consent = await popup
+      await expect(consent).toHaveTitle('Consentimiento de prueba')
+      expect(await consent.evaluate(() => window.opener === null)).toBe(true)
+      return consent
+    }
+    await (await openConsent()).close()
+    await page.getByRole('button', { name: 'Cancelar autorización' }).click()
+    await expect(like).toBeEnabled()
+    expect(votes).toEqual([])
+    const second = await openConsent()
+    expect(tickets[1]).toBeTruthy()
+    expect(tickets[1]).not.toBe(tickets[0])
+    approved = tickets[1]
+    await second.close()
+    await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+    await expect(title).toHaveText(skipped.id)
+    await expect.poll(() => cached).toEqual([skipped.id])
+    expect(votes).toEqual([skipped.id])
+  })
 })
 
 test('partial vertical queue plays available videos and keeps its place when channels recover', async ({ page }) => {

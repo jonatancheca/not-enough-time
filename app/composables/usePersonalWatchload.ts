@@ -1,5 +1,6 @@
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
+import { requestPersonalVoteToken } from '~/lib/personalVote'
 import { watchloadData } from '~/lib/watchloadData'
 import type { VerticalProgress } from '~/lib/verticalQueue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
@@ -117,6 +118,7 @@ export function usePersonalWatchload(preferCache = false) {
     profile: settings,
     accountId: computed(() => settings.value?.preferences.accountId ?? null),
     auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
+    requestVoteToken: (signal: AbortSignal) => requestPersonalVoteToken(session.value.generation ?? '', signal),
     voteClientId: computed(() => session.value.clientId ?? ''),
     channelRule: (id: string) => settings.value ? getChannelContentRule(settings.value.preferences, id) : createChannelContentRule(),
     clearAllLocalData: disconnectAccount, disconnectAccount,

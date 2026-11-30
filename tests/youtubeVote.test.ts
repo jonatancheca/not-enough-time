@@ -30,6 +30,7 @@ function setup(channel: string, allow = true) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -46,6 +47,23 @@ describe('YouTube voting authorization', () => {
     voter.close()
     await expect(voter.like('owner', 'late')).rejects.toThrow()
     expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('releases a lost consent callback and ignores its late success after retrying', async () => {
+    vi.useFakeTimers()
+    const { fetcher } = setup('owner')
+    const token = { access_token: 'fixture', expires_in: 3600, scope: YOUTUBE_VOTE_SCOPE }
+    let complete!: (value: typeof token) => void
+    const consent = vi.fn().mockImplementationOnce(() => new Promise((resolve) => {
+      complete = resolve
+    })).mockResolvedValue(token)
+    const voter = createYouTubeActions('client', consent)
+    const timedOut = expect(voter.like('owner', 'abandoned')).rejects.toThrow(/Google no respondió/)
+    await vi.advanceTimersByTimeAsync(120_000)
+    await timedOut
+    complete(token)
+    await voter.like('owner', 'retry')
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => new URL(String(url)).searchParams.get('id'))).toEqual(['retry'])
   })
 
   it('refuses a grant for another channel before posting a rating', async () => {

@@ -1,4 +1,5 @@
 export const YOUTUBE_READONLY_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly'
+export const YOUTUBE_VOTE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
 export const YOUTUBE_AUTH_PROBE_URL =
   'https://www.googleapis.com/youtube/v3/channels?part=id&mine=true&maxResults=1'
 

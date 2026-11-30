@@ -1,3 +1,4 @@
+import { finishPersonalVoteConsent, startPersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { readConnection, personalSettings, saveChannelRule, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
@@ -6,7 +7,12 @@ export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
   const method = event.method
   if (!event.context.personalOrigin) throw createError({ statusCode: 404 })
-  if (action === 'callback' && method === 'GET') return personalCallback(event)
+  if (action === 'callback' && method === 'GET') {
+    const { state } = getQuery(event)
+    if (typeof state === 'string' && /^vote-[0-9a-f]{64}$/.test(state)) return finishPersonalVoteConsent(event, state)
+    return personalCallback(event)
+  }
+  if (action === 'vote-consent' && method === 'POST') return startPersonalVoteConsent(event)
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 
   const db = personalDb()
@@ -39,6 +45,8 @@ export default defineEventHandler(async (event) => {
   const invalid = () => createError({ statusCode: 400, statusMessage: 'Invalid settings' })
   if (!body || typeof body !== 'object') throw invalid()
   switch (action) {
+    case 'vote-grant':
+      return { grant: takePersonalVoteGrant(body.ticket, c.generation) }
     case 'vertical-reference': {
       if (!Array.isArray(body.videoIds) || !body.videoIds.every(validId)) throw invalid()
       return { reference: await personalVerticalReference(c, body.videoIds) }

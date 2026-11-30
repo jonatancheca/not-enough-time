@@ -33,24 +33,28 @@ export function personalGoogle() {
 const callbackPath = '/api/personal/callback'
 const redirectUri = (event: H3Event) => new URL(callbackPath, event.context.personalOrigin).href
 const stateCookie = 'net_oauth_state'
-const stateOptions = (event: H3Event) => ({
+export const personalStateCookieOptions = (event: H3Event) => ({
   path: callbackPath, httpOnly: true, secure: event.context.personalOrigin.startsWith('https:'),
   sameSite: 'lax' as const, maxAge: 600
 })
 
-export function personalAuthorization(event: H3Event) {
+export function googleAuthorizationUrl(event: H3Event, state: string, verifier: string, scope: string, offline: boolean) {
   const google = personalGoogle()
   if (!google) throw createError({ statusCode: 503, statusMessage: 'Google OAuth pending configuration' })
-  const verifier = randomBytes(32).toString('base64url')
-  const state = randomBytes(32).toString('base64url')
-  setCookie(event, stateCookie, state + '.' + verifier, stateOptions(event))
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   url.search = new URLSearchParams({
     client_id: google.client_id, redirect_uri: redirectUri(event), response_type: 'code',
-    scope: YOUTUBE_READONLY_SCOPE, access_type: 'offline', prompt: 'consent',
+    scope, access_type: offline ? 'offline' : 'online', prompt: offline ? 'consent' : 'select_account',
     state, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url')
   }).toString()
-  return { url: url.href }
+  return url.href
+}
+
+export function personalAuthorization(event: H3Event) {
+  const verifier = randomBytes(32).toString('base64url')
+  const state = randomBytes(32).toString('base64url')
+  setCookie(event, stateCookie, state + '.' + verifier, personalStateCookieOptions(event))
+  return { url: googleAuthorizationUrl(event, state, verifier, YOUTUBE_READONLY_SCOPE, true) }
 }
 
 interface TokenReply { access_token?: string, expires_in?: number, refresh_token?: string, error?: string, scope?: string }
@@ -64,7 +68,11 @@ async function exchange(fields: Record<string, string>) {
   if (!response.ok || !result.access_token) {
     throw createError({ statusCode: result.error === 'invalid_grant' ? 401 : 502, statusMessage: 'Google authorization failed' })
   }
-  return { access: result.access_token, refresh: result.refresh_token, expires: Date.now() + Number(result.expires_in ?? 3600) * 1000 }
+  return { access: result.access_token, scope: result.scope, refresh: result.refresh_token, expires: Date.now() + Number(result.expires_in ?? 3600) * 1000 }
+}
+
+export function exchangePersonalCode(event: H3Event, code: string, verifier: string) {
+  return exchange({ grant_type: 'authorization_code', code, redirect_uri: redirectUri(event), code_verifier: verifier })
 }
 
 export async function personalCallback(event: H3Event) {
@@ -76,7 +84,7 @@ export async function personalCallback(event: H3Event) {
   if (typeof query.code !== 'string') return sendRedirect(event, '/?youtube=denied', 303)
   const db = personalDb()
   const before = readConnection(db)
-  const token = await exchange({ grant_type: 'authorization_code', code: query.code, redirect_uri: redirectUri(event), code_verifier: verifier })
+  const token = await exchangePersonalCode(event, query.code, verifier)
   const owner = await createYouTubeApiClient({ getAccessToken: () => token.access }).getMyChannelId()
   const current = readConnection(db)
   if (before?.generation !== current?.generation || (current && current.owner !== owner)) {

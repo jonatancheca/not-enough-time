@@ -1,0 +1,72 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as h3 from 'h3'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { YOUTUBE_VOTE_SCOPE } from '../app/lib/youtubeAuth'
+import { personalDb } from '../server/utils/personalYoutube'
+
+const origin = 'https://personal.example'
+const generation = randomUUID()
+let request: h3.WebHandler
+let configDir: string
+
+beforeAll(async () => {
+  for (const name of ['createError', 'defineEventHandler', 'deleteCookie', 'getCookie', 'getHeader', 'getQuery', 'getRouterParam',
+    'readBody', 'send', 'sendRedirect', 'setCookie', 'setHeader'] as const) vi.stubGlobal(name, h3[name])
+  vi.stubEnv('NET_DATABASE', ':memory:')
+  configDir = mkdtempSync(join(tmpdir(), 'vote-consent-'))
+  vi.stubEnv('NET_CONFIG_DIR', configDir)
+  writeFileSync(join(configDir, 'google.json'), JSON.stringify({ client_id: 'test', client_secret: 'fixture' }))
+  writeFileSync(join(configDir, 'token.key'), Buffer.alloc(32).toString('base64'))
+  personalDb().prepare('INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)').run('owner', generation, 'read-grant')
+  const router = h3.createRouter().use('/api/personal/:action', (await import('../server/api/personal/[action]')).default)
+  request = h3.toWebHandler(h3.createApp().use(router))
+})
+afterAll(() => {
+  personalDb().close()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  rmSync(configDir, { recursive: true, force: true })
+})
+
+it.each([true, false])('delivers the Google consent result once to the initiating player (allowed=%s)', async (allowed) => {
+  const ticket = randomUUID()
+  const call = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), { personalOrigin: origin })
+  const poll = (session = generation) => call('vote-grant', {
+    method: 'POST', headers: { 'x-net-generation': session, 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket })
+  })
+  const start = await call('vote-consent', { method: 'POST', body: new URLSearchParams({ ticket, generation }) })
+  expect(start.status).toBe(303)
+  const url = new URL(start.headers.get('location')!)
+  expect(url.searchParams.get('scope')).toBe(YOUTUBE_VOTE_SCOPE)
+  expect(url.searchParams.get('access_type')).toBe('online')
+  expect(url.searchParams.get('redirect_uri')).toBe(origin + '/api/personal/callback')
+  expect(url.href).not.toContain(ticket)
+  const cookie = start.headers.get('set-cookie')!
+  expect(cookie).toMatch(/HttpOnly/i)
+  expect(cookie).toMatch(/SameSite=Lax/i)
+  expect(await (await poll()).json()).toEqual({ grant: null })
+  const exchange = vi.fn(async (_url: string, init: RequestInit) => {
+    const fields = init.body as URLSearchParams
+    expect(fields.get('code')).toBe('test-code')
+    expect(createHash('sha256').update(fields.get('code_verifier')!).digest('base64url')).toBe(url.searchParams.get('code_challenge'))
+    return Response.json({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE, expires_in: 3600 })
+  })
+  vi.stubGlobal('fetch', exchange)
+  const callback = 'callback?state=' + url.searchParams.get('state') + (allowed ? '&code=test-code' : '&error=access_denied')
+  expect((await call(callback)).status).toBe(400)
+  const returned = await call(callback, { headers: { cookie: cookie.split(';')[0]! } })
+  expect(returned.status).toBe(200)
+  const text = await returned.text()
+  expect(text).toContain('volver a Mis Shorts')
+  expect(text).not.toContain('write-grant')
+  expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
+  expect((await poll(randomUUID())).status).toBe(409)
+  const { grant } = await (await poll()).json()
+  if (allowed) expect(grant).toMatchObject({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE })
+  else expect(grant.error).toContain('no concedió')
+  expect(await (await poll()).json()).toEqual({ grant: null })
+  expect(personalDb().prepare('SELECT credential FROM connection').get()?.credential).toBe('read-grant')
+})

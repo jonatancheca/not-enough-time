@@ -82,7 +82,7 @@ useSeoMeta({
             </p>
             <p v-if="personal" class="mt-3">
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.
-              Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube.
+              Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube. Al autorizar un voto, el servidor conserva el token de escritura en memoria hasta que lo recoge el reproductor o pasan diez minutos.
             </p>
             <p v-else class="mt-3">
               En la edición estática, el navegador consulta YouTube con un token de lectura temporal.

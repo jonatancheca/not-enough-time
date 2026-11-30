@@ -1,12 +1,13 @@
 import { loadGoogleOAuth2 } from './googleIdentity'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from './youtubeApi'
-import type { GoogleTokenResponse } from './youtubeAuth'
+import { YOUTUBE_VOTE_SCOPE, type GoogleTokenResponse } from './youtubeAuth'
 
-export const YOUTUBE_VOTE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl'
+export { YOUTUBE_VOTE_SCOPE } from './youtubeAuth'
 
-async function requestWriteGrant(clientId: string) {
+async function requestGoogleToken(clientId: string, signal: AbortSignal) {
   const oauth = await loadGoogleOAuth2()
-  const response = await new Promise<GoogleTokenResponse>((resolve, reject) => {
+  signal.throwIfAborted()
+  return new Promise<GoogleTokenResponse>((resolve, reject) => {
     oauth.initTokenClient({
       client_id: clientId,
       scope: YOUTUBE_VOTE_SCOPE,
@@ -15,6 +16,18 @@ async function requestWriteGrant(clientId: string) {
       error_callback: () => reject(new Error('La autorización de YouTube no se completó.'))
     }).requestAccessToken({ prompt: 'select_account' })
   })
+}
+
+export type RequestVoteToken = (signal: AbortSignal) => Promise<GoogleTokenResponse>
+
+async function requestWriteGrant(request: RequestVoteToken, signal: AbortSignal) {
+  signal.throwIfAborted()
+  let onAbort: () => void
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  const response = await Promise.race([request(signal), aborted]).finally(() => signal.removeEventListener('abort', onAbort))
   if (!response.access_token || !response.scope?.split(/\s+/).includes(YOUTUBE_VOTE_SCOPE)
     || !(Number(response.expires_in) > 0)) {
     throw new Error('Google no concedió el permiso para realizar esta acción en YouTube.')
@@ -23,7 +36,11 @@ async function requestWriteGrant(clientId: string) {
 }
 
 // One instance per connected viewing session. The read token remains independent.
-export function createYouTubeActions(clientId: string) {
+export function createYouTubeActions(
+  clientId: string,
+  requestToken: RequestVoteToken = (signal) => requestGoogleToken(clientId, signal),
+  onConsent?: (cancel: (() => void) | null) => void
+) {
   let grant: Awaited<ReturnType<typeof requestWriteGrant>> | null = null
   let owner: string | null = null
   const controller = new AbortController()
@@ -32,7 +49,16 @@ export function createYouTubeActions(clientId: string) {
   async function run(accountId: string, action: (client: ReturnType<typeof createYouTubeApiClient>) => Promise<void>) {
     controller.signal.throwIfAborted()
     if (!grant || owner !== accountId || grant.expiresAt <= Date.now()) {
-      const next = await requestWriteGrant(clientId)
+      const consent = new AbortController()
+      const closeConsent = () => consent.abort(controller.signal.reason)
+      controller.signal.addEventListener('abort', closeConsent, { once: true })
+      const timer = setTimeout(() => consent.abort(new Error('Google no respondió. Vuelve a intentar la autorización.')), 120_000)
+      onConsent?.(() => consent.abort(new Error('Autorización cancelada.')))
+      const next = await requestWriteGrant(requestToken, consent.signal).finally(() => {
+        controller.signal.removeEventListener('abort', closeConsent)
+        clearTimeout(timer)
+        onConsent?.(null)
+      })
       controller.signal.throwIfAborted()
       const client = createYouTubeApiClient({ getAccessToken: () => next.token })
       if (await client.getMyChannelId(options) !== accountId) {

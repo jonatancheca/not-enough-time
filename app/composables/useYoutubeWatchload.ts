@@ -306,6 +306,7 @@ export function useYoutubeWatchload(preferCache = false) {
     personal: false,
     startupState,
     profile: ref<PersonalSettings | null>(null),
+    requestVoteToken: undefined,
     voteClientId: computed(() => String(config.public.googleClientId)),
     rankingByName,
     setRankingByName(byName: boolean) {

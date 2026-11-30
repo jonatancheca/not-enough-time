@@ -11,7 +11,7 @@ import { readVerticalProgress, verticalProgressKey } from '~/lib/verticalProgres
 import type { PublishedVideo, VerticalLike } from '~/lib/youtubeTypes'
 
 useSeoMeta({ title: 'Mis Shorts · Not Enough Time' })
-const { startupState, auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, voteClientId, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload(true)
+const { startupState, auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, voteClientId, requestVoteToken, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload(true)
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const snapshot = computed(() => syncState.value?.snapshot)
 const progress = shallowRef<VerticalProgress | null>(null)
@@ -28,6 +28,7 @@ const review = ref<number | null>(null)
 const autoplay = ref(false)
 const voteBusy = ref(false)
 const voteError = ref('')
+const cancelConsent = shallowRef<(() => void) | null>(null)
 const likedHere = ref(new Set<string>())
 let voter: ReturnType<typeof createYouTubeActions> | undefined
 let nextVote: { reference: VerticalLike, publishedAt: string } | undefined
@@ -209,7 +210,9 @@ async function like() {
   const video = current.value
   const owner = accountId.value
   if (!video || !owner || voteBusy.value || liked.value) return
-  voter ??= createYouTubeActions(voteClientId.value)
+  voter ??= createYouTubeActions(voteClientId.value, requestVoteToken, (cancel) => {
+    cancelConsent.value = cancel
+  })
   const session = voter
   voteBusy.value = true
   voteError.value = ''
@@ -279,6 +282,10 @@ onBeforeUnmount(() => {
             Siguiente <SkipForward class="size-4 shrink-0" aria-hidden="true" />
           </button>
         </div>
+        <button v-if="cancelConsent" type="button" class="play-button mt-2 px-3" @click="cancelConsent()">
+          Cancelar autorización
+        </button>
+        <p v-if="voteError" role="alert" class="mt-2 text-sm">{{ voteError }}</p>
       </div>
     </section>
 
@@ -350,7 +357,6 @@ onBeforeUnmount(() => {
         <div class="mt-3 space-y-2">
           <p v-if="error && error.kind !== 'partial_channel'" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
           <p v-if="channelError" role="alert" class="text-sm text-red-800">{{ channelError }}</p>
-          <p v-if="voteError" role="alert" class="text-sm text-red-800">{{ voteError }}</p>
           <p v-if="referenceError && ready && progress" role="status">Se conserva tu posición guardada. {{ referenceError }}</p>
           <p v-if="storageFailed" role="alert">No se ha podido guardar tu posición.</p>
           <p v-if="failedChannelIds.length" role="status" class="text-sm text-slate-600">
