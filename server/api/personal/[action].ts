@@ -5,6 +5,7 @@ import { personalDb, personalGoogle, personalSnapshot, personalCallback, persona
 export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
   const method = event.method
+  if (!event.context.personalOrigin) throw createError({ statusCode: 404 })
   if (action === 'callback' && method === 'GET') return personalCallback(event)
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 

@@ -13,7 +13,7 @@ import {
   Trophy,
   TvMinimalPlay
 } from '@lucide/vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { StateNoticeContent } from '~/components/StateNotice.vue'
 import { selectWatchloadViewState } from '~/lib/watchloadView'
 import { formatDuration, formatHours, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
@@ -54,11 +54,16 @@ const {
 const hasHydrated = ref(false)
 const selectedWindow = ref<'day' | 'week' | 'month'>('month')
 const capacityMinutes = ref(0)
-const videoLimit = ref(10)
-const channelsPerPage = 10
-const channelPage = ref(1)
 const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
+const connectionPanelProps = computed(() => ({
+  personal,
+  accountId: data.value?.accountId ?? null,
+  authError: authError.value,
+  authStatus: authStatus.value,
+  disconnecting: isDisconnecting.value,
+  showHelp: showConnectionHelp.value
+}))
 
 const isRefreshing = computed(() => hasHydrated.value && refreshing.value)
 const isLoading = computed(() =>
@@ -136,17 +141,13 @@ const visibleVideos = computed(() => {
     isWithinWindow(video.publishedAt, new Date(), WATCHLOAD_WINDOWS[selectedWindow.value])
   )
 })
-const displayedVideos = computed(() => visibleVideos.value.slice(0, videoLimit.value))
-const hasMoreVideos = computed(() => displayedVideos.value.length < visibleVideos.value.length)
+const videos = useListPagination(() => visibleVideos.value, (video) => `video-${video.id}`)
+const ranking = useListPagination(() => data.value?.summary.channelBreakdown ?? [], (entry) => `ranking-${entry.channel.id}`)
+const channels = useListPagination(() => data.value?.subscriptions ?? [], (channel) => `channel-${channel.id}`)
 const videoListStatus = computed(() => visibleVideos.value.length === 0
   ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
-  : `Mostrando ${displayedVideos.value.length} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
+  : `Mostrando ${videos.offset + 1}–${videos.offset + videos.items.length} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
 )
-const channelPageCount = computed(() => Math.ceil((data.value?.subscriptions.length ?? 0) / channelsPerPage))
-const displayedChannels = computed(() => {
-  const start = (channelPage.value - 1) * channelsPerPage
-  return data.value?.subscriptions.slice(start, start + channelsPerPage) ?? []
-})
 const failedChannelNames = computed(() => {
   const failedIds = new Set(failedChannelIds.value)
   return data.value?.subscriptions
@@ -309,20 +310,6 @@ function refreshData() {
   void refresh()
 }
 
-async function loadMoreVideos() {
-  const firstNewVideo = visibleVideos.value[displayedVideos.value.length]
-  videoLimit.value += 10
-  await nextTick()
-  document.getElementById(`video-${firstNewVideo?.id}`)?.focus()
-}
-
-async function goToChannelPage(page: number) {
-  channelPage.value = Math.min(channelPageCount.value, Math.max(1, page))
-  await nextTick()
-  const firstChannel = displayedChannels.value[0]
-  if (firstChannel) document.getElementById(`channel-${firstChannel.id}`)?.focus()
-}
-
 async function handleDisconnect() {
   isDisconnecting.value = true
 
@@ -361,7 +348,9 @@ onMounted(() => {
 watch(
   () => data.value?.accountId,
   (accountId) => {
-    channelPage.value = 1
+    channels.page = 1
+    ranking.page = 1
+    videos.page = 1
     if (accountId && !personal) {
       capacityMinutes.value = loadDailyCapacityMinutes(accountId)
     }
@@ -373,15 +362,8 @@ watch(() => profile.value?.minutes, (minutes) => {
   if (personal) capacityMinutes.value = minutes ?? 0
 })
 
-watch(
-  [selectedWindow, () => data.value?.videos],
-  () => {
-    videoLimit.value = 10
-  }
-)
-
-watch(channelPageCount, (count) => {
-  channelPage.value = Math.max(1, Math.min(channelPage.value, count))
+watch(selectedWindow, () => {
+  videos.page = 1
 })
 </script>
 
@@ -436,50 +418,16 @@ watch(channelPageCount, (count) => {
         </div>
       </header>
 
-      <section
-        class="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 shadow-soft"
-        aria-labelledby="access-status-title"
-      >
-        <h2 id="access-status-title" class="font-semibold">
-          {{ personal ? 'Uso personal' : 'Uso personal y usuarios de prueba autorizados' }}
-        </h2>
-        <p class="mt-2">
-          Lanzamiento público bloqueado. Solicitud de Compliance Audit preparada, pero no enviada.
-          Google y YouTube no han aprobado ni certificado esta aplicación.
-        </p>
-        <p class="mt-2">
-          Carga de publicación, ranking, porcentajes, categorías por duración, ritmo diario,
-          comparación con capacidad y tiempo pendiente estimado son métricas propias de Not Enough Time: YouTube no las
-          proporciona ni las aprueba.
-        </p>
-        <a
-          href="https://www.youtube.com/"
-          target="_blank"
-          rel="noreferrer"
-          class="mt-3 inline-flex min-h-6 items-center py-1 font-semibold text-red-800 underline underline-offset-4"
-        >
-          Datos obtenidos mediante YouTube Data API<span class="sr-only"> (se abre en una pestaña nueva)</span>
-        </a>
-      </section>
-
       <YoutubeConnectionPanel
-        v-if="!mockMode"
-        :personal="personal"
-        :account-id="data?.accountId ?? null"
-        :auth-error="authError"
-        :auth-status="authStatus"
-        :disconnecting="isDisconnecting"
-        :show-help="showConnectionHelp"
-        @close-help="showConnectionHelp = false"
+        v-if="!mockMode && authStatus !== 'connected'"
+        v-bind="connectionPanelProps"
         @connect="connect"
         @disconnect="handleDisconnect"
         @reauthorize="reauthorize"
-        @show-help="showConnectionHelp = true"
       />
-
-      <p v-if="personal && authStatus === 'connected' && authError" role="alert" class="text-sm text-red-800">{{ authError }}</p>
       <p v-if="personal && error && !syncState?.error" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
       <StateNotice
+        v-if="viewState !== 'partial'"
         :notice="stateNotice"
         :refreshing="isRefreshing"
         :retryable="['recoverable_error', 'stale', 'empty_subscriptions'].includes(viewState)"
@@ -530,9 +478,12 @@ watch(channelPageCount, (count) => {
 
             <div class="divide-y divide-slate-100">
               <article
-                v-for="entry in data.summary.channelBreakdown"
+                v-for="entry in ranking.items"
+                :id="`ranking-${entry.channel.id}`"
                 :key="entry.channel.id"
-                class="grid gap-4 p-5 sm:grid-cols-[minmax(0,1fr)_160px]"
+                :aria-labelledby="`ranking-title-${entry.channel.id}`"
+                tabindex="-1"
+                class="grid gap-4 p-5 focus-visible:rounded-md sm:grid-cols-[minmax(0,1fr)_160px]"
               >
                 <div class="flex min-w-0 gap-4">
                   <img
@@ -542,7 +493,9 @@ watch(channelPageCount, (count) => {
                   >
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <h3 class="truncate text-base font-semibold text-slate-950">{{ entry.channel.title }}</h3>
+                      <h3 :id="`ranking-title-${entry.channel.id}`" class="truncate text-base font-semibold text-slate-950">
+                        {{ entry.channel.title }}
+                      </h3>
                       <span class="rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
                         {{ formatVideoCount(entry.videoCount) }}
                       </span>
@@ -564,6 +517,13 @@ watch(channelPageCount, (count) => {
                 </div>
               </article>
             </div>
+            <ListPagination
+              label="Paginación del ranking por canal"
+              :page="ranking.page"
+              :page-count="ranking.pageCount"
+              class="border-t border-slate-200 p-5"
+              @change="ranking.goToPage"
+            />
           </div>
 
           <aside class="rounded-md border border-slate-200 bg-white p-5 shadow-soft">
@@ -590,7 +550,7 @@ watch(channelPageCount, (count) => {
                 <span class="text-sm font-medium text-slate-500">min/día</span>
               </div>
               <p id="daily-capacity-help" class="mt-2 text-xs text-slate-500">
-                {{ personal ? 'Se comparte entre tus dispositivos.' : 'Se guarda en este navegador para esta cuenta.' }}
+                {{ personal ? 'Se guarda en el servidor de esta instalación.' : 'Se guarda en este navegador para esta cuenta.' }}
               </p>
             </div>
             <dl class="mt-5 grid grid-cols-2 gap-3">
@@ -649,7 +609,7 @@ watch(channelPageCount, (count) => {
 
           <div v-if="data.subscriptions.length" class="divide-y divide-slate-100">
             <article
-              v-for="channel in displayedChannels"
+              v-for="channel in channels.items"
               :id="`channel-${channel.id}`"
               :key="channel.id"
               :aria-labelledby="`channel-title-${channel.id}`"
@@ -700,25 +660,12 @@ watch(channelPageCount, (count) => {
           </div>
 
           <div class="flex flex-col gap-3 border-t border-slate-200 p-5 sm:flex-row sm:items-center">
-            <nav v-if="channelPageCount > 1" aria-label="Paginación de canales" class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                class="h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold enabled:hover:bg-slate-50 disabled:opacity-50"
-                :disabled="channelPage === 1"
-                @click="goToChannelPage(channelPage - 1)"
-              >
-                Anterior
-              </button>
-              <span role="status" class="text-sm text-slate-700">Página {{ channelPage }} de {{ channelPageCount }}</span>
-              <button
-                type="button"
-                class="h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold enabled:hover:bg-slate-50 disabled:opacity-50"
-                :disabled="channelPage === channelPageCount"
-                @click="goToChannelPage(channelPage + 1)"
-              >
-                Siguiente
-              </button>
-            </nav>
+            <ListPagination
+              label="Paginación de canales"
+              :page="channels.page"
+              :page-count="channels.pageCount"
+              @change="channels.goToPage"
+            />
             <button
               type="button"
               class="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 sm:ml-auto bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
@@ -761,7 +708,7 @@ watch(channelPageCount, (count) => {
 
           <div class="divide-y divide-slate-100">
             <article
-              v-for="video in displayedVideos"
+              v-for="video in videos.items"
               :id="`video-${video.id}`"
               :key="video.id"
               :aria-labelledby="`video-title-${video.id}`"
@@ -813,20 +760,42 @@ watch(channelPageCount, (count) => {
             {{ videoListStatus }}
           </p>
 
-          <div v-if="hasMoreVideos" class="border-t border-slate-200 p-5 text-center">
-            <button
-              type="button"
-              class="h-10 rounded-md border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              aria-describedby="video-list-status"
-              @click="loadMoreVideos"
-            >
-              Cargar 10 más
-            </button>
-          </div>
+          <ListPagination
+            label="Paginación de vídeos recientes"
+            :page="videos.page"
+            :page-count="videos.pageCount"
+            class="border-t border-slate-200 p-5"
+            @change="videos.goToPage"
+          />
         </section>
       </template>
+    </main>
 
-      <footer class="flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-200 py-5 text-sm text-slate-600">
+    <footer class="mx-auto w-full max-w-7xl space-y-6 px-4 pb-5 sm:px-6 lg:px-8">
+      <StateNotice
+        v-if="viewState === 'partial'"
+        :notice="stateNotice"
+        :refreshing="isRefreshing"
+        :retryable="false"
+      />
+      <YoutubeConnectionPanel
+        v-if="!mockMode && authStatus === 'connected'"
+        v-bind="connectionPanelProps"
+        @close-help="showConnectionHelp = false"
+        @disconnect="handleDisconnect"
+        @show-help="showConnectionHelp = true"
+      />
+      <p v-if="personal && authStatus === 'connected' && authError" role="alert" class="text-sm text-red-800">{{ authError }}</p>
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 pt-4 text-sm text-slate-600">
+        <p class="basis-full">Not Enough Time calcula sus propias métricas a partir de los datos de YouTube.</p>
+        <a
+          href="https://www.youtube.com/"
+          target="_blank"
+          rel="noreferrer"
+          class="inline-flex min-h-6 min-w-6 items-center py-1 font-semibold text-slate-700 underline decoration-slate-300 underline-offset-4 transition hover:text-red-600"
+        >
+          Datos obtenidos mediante YouTube Data API<span class="sr-only"> (se abre en una pestaña nueva)</span>
+        </a>
         <NuxtLink
           to="/privacy/"
           class="inline-flex min-h-6 min-w-6 items-center py-1 font-semibold text-slate-700 underline decoration-slate-300 underline-offset-4 transition hover:text-red-600"
@@ -839,15 +808,7 @@ watch(channelPageCount, (count) => {
         >
           Términos de uso
         </NuxtLink>
-        <a
-          href="https://www.youtube.com/"
-          target="_blank"
-          rel="noreferrer"
-          class="inline-flex min-h-6 min-w-6 items-center py-1 font-semibold text-slate-700 underline decoration-slate-300 underline-offset-4 transition hover:text-red-600"
-        >
-          YouTube<span class="sr-only"> (se abre en una pestaña nueva)</span>
-        </a>
-      </footer>
-    </main>
+      </div>
+    </footer>
   </div>
 </template>

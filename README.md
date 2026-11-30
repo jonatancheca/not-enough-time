@@ -5,6 +5,8 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días.
 
+**Ranking por canal** y **Vídeos recientes** muestran 10 resultados por página. Cada lista conserva su propia página. Al cambiar el periodo de vídeos, vuelves a la primera página de ese periodo.
+
 La aplicación estima el **tiempo pendiente** por canal sin consultar el historial de
 reproducción. Para cada tipo incluido (cortos, largos y directos), toma el vídeo
 publicado más recientemente con tu «Me gusta» en los últimos 30 días y suma la
@@ -94,6 +96,7 @@ equivalen a una verificación para lanzamiento público.
 3. Añade estos **Authorized JavaScript origins**:
 
    ```text
+   http://127.0.0.1:3070
    http://localhost:3070
    https://jonatancheca.github.io
    ```
@@ -101,8 +104,7 @@ equivalen a una verificación para lanzamiento público.
    Un origen contiene protocolo, host y puerto, pero no rutas. Por eso el origen
    de GitHub Pages no incluye `/not-enough-time/`.
 
-4. No añadas un redirect URI: esta aplicación recibe la respuesta mediante el
-   callback JavaScript del token model.
+4. Para desarrollo local con SQLite, añade `http://127.0.0.1:3070/api/personal/callback` a **Authorized redirect URIs**. La edición estática recibe la respuesta mediante el callback JavaScript.
 5. Copia el Client ID terminado en `.apps.googleusercontent.com`.
 
 Guía oficial: [obtener y configurar un OAuth Client ID web](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
@@ -129,15 +131,16 @@ Nunca guardes en `.env`, GitHub Actions, el repositorio ni el bundle:
 `NUXT_PUBLIC_USE_YOUTUBE_MOCK=true` habilita el fixture solo durante desarrollo.
 Los builds de producción ignoran este modo.
 
-## Desarrollo local
+## Desarrollo local con SQLite
+
+Usa Node.js 24 y guarda el JSON del cliente OAuth web en `~/.config/not-enough-time/google.json` dentro de tu perfil de usuario. La app acepta el JSON descargado de Google o el formato de homelab01. Para este puerto, registra el origen `http://127.0.0.1:3070` y el retorno exacto `http://127.0.0.1:3070/api/personal/callback` en el cliente de Google.
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Abre `http://localhost:3070`. La cuenta debe figurar como usuario de prueba del
-proyecto de Google Cloud.
+Abre `http://127.0.0.1:3070` y conecta tu cuenta de prueba una vez. Si entras por `localhost`, la app te redirige al mismo origen antes de iniciar OAuth. El servidor local crea `~/.local/share/not-enough-time/personal.sqlite3` y una clave propia en `~/.config/not-enough-time/token.key`. Guarda el token de renovación cifrado y recupera la conexión al recargar la página o reiniciar el servidor. La base local es independiente de la de homelab01.
 
 ### Probar YouTube Premium en Android
 

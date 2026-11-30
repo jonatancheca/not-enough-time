@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { personalConfigDir, personalDatabaseFile } from './personalStorage'
 import { join } from 'node:path'
 import type { H3Event } from 'h3'
 import { createYouTubeApiClient } from '../../app/lib/youtubeApi'
@@ -9,31 +9,32 @@ import { createYouTubeSyncManager, type YouTubeSyncManager } from '../../app/lib
 import { YOUTUBE_READONLY_SCOPE } from '../../app/lib/youtubeAuth'
 import { openPersonalDatabase, openToken, personalCache, readConnection, sealToken, type Connection } from './personalDatabase'
 
-const configDir = () => process.env.NET_CONFIG_DIR || join(homedir(), '.config/not-enough-time')
 let database: ReturnType<typeof openPersonalDatabase>
 export function personalDb() {
-  database ??= openPersonalDatabase(process.env.NET_DATABASE || join(homedir(), '.local/share/not-enough-time/personal.sqlite3'))
+  database ??= openPersonalDatabase(personalDatabaseFile())
   return database
 }
 
 function key() {
-  const value = Buffer.from(readFileSync(join(configDir(), 'token.key'), 'utf8').trim(), 'base64')
+  const value = Buffer.from(readFileSync(join(personalConfigDir(), 'token.key'), 'utf8').trim(), 'base64')
   if (value.length !== 32) throw new Error('Clave de cifrado no válida')
   return value
 }
 
 export function personalGoogle() {
-  const path = join(configDir(), 'google.json')
-  if (!existsSync(path) || !existsSync(join(configDir(), 'token.key'))) return null
-  const value = JSON.parse(readFileSync(path, 'utf8'))
+  const path = join(personalConfigDir(), 'google.json')
+  if (!existsSync(path) || !existsSync(join(personalConfigDir(), 'token.key'))) return null
+  const json = JSON.parse(readFileSync(path, 'utf8'))
+  const value = json.web ?? json
   if (typeof value.client_id !== 'string' || typeof value.client_secret !== 'string') return null
   return { client_id: value.client_id as string, client_secret: value.client_secret as string }
 }
 
-const redirectUri = () => new URL('/api/personal/callback', process.env.NET_ORIGIN).href
+const callbackPath = '/api/personal/callback'
+const redirectUri = (event: H3Event) => new URL(callbackPath, event.context.personalOrigin).href
 const stateCookie = 'net_oauth_state'
-const stateOptions = () => ({
-  path: '/api/personal/callback', httpOnly: true, secure: process.env.NET_ORIGIN?.startsWith('https:'),
+const stateOptions = (event: H3Event) => ({
+  path: callbackPath, httpOnly: true, secure: event.context.personalOrigin.startsWith('https:'),
   sameSite: 'lax' as const, maxAge: 600
 })
 
@@ -42,10 +43,10 @@ export function personalAuthorization(event: H3Event) {
   if (!google) throw createError({ statusCode: 503, statusMessage: 'Google OAuth pending configuration' })
   const verifier = randomBytes(32).toString('base64url')
   const state = randomBytes(32).toString('base64url')
-  setCookie(event, stateCookie, state + '.' + verifier, stateOptions())
+  setCookie(event, stateCookie, state + '.' + verifier, stateOptions(event))
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   url.search = new URLSearchParams({
-    client_id: google.client_id, redirect_uri: redirectUri(), response_type: 'code',
+    client_id: google.client_id, redirect_uri: redirectUri(event), response_type: 'code',
     scope: YOUTUBE_READONLY_SCOPE, access_type: 'offline', prompt: 'consent',
     state, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url')
   }).toString()
@@ -69,13 +70,13 @@ async function exchange(fields: Record<string, string>) {
 export async function personalCallback(event: H3Event) {
   const query = getQuery(event)
   const [state, verifier] = (getCookie(event, stateCookie) ?? '').split('.')
-  deleteCookie(event, stateCookie, { path: stateOptions().path })
+  deleteCookie(event, stateCookie, { path: callbackPath })
   if (!state || !verifier || typeof query.state !== 'string' || Buffer.byteLength(query.state) !== Buffer.byteLength(state)
     || !timingSafeEqual(Buffer.from(query.state), Buffer.from(state))) throw createError({ statusCode: 400, statusMessage: 'Invalid OAuth state' })
   if (typeof query.code !== 'string') return sendRedirect(event, '/?youtube=denied', 303)
   const db = personalDb()
   const before = readConnection(db)
-  const token = await exchange({ grant_type: 'authorization_code', code: query.code, redirect_uri: redirectUri(), code_verifier: verifier })
+  const token = await exchange({ grant_type: 'authorization_code', code: query.code, redirect_uri: redirectUri(event), code_verifier: verifier })
   const owner = await createYouTubeApiClient({ getAccessToken: () => token.access }).getMyChannelId()
   const current = readConnection(db)
   if (before?.generation !== current?.generation || (current && current.owner !== owner)) {

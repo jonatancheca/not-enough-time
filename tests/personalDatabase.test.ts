@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { preparePersonalStorage } from '../server/utils/personalStorage'
 import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 
@@ -12,22 +13,27 @@ describe('personal SQLite storage', () => {
     dir = mkdtempSync(join(tmpdir(), 'not-enough-time-'))
   })
   afterEach(() => {
+    vi.unstubAllEnvs()
     rmSync(dir, { recursive: true, force: true })
   })
 
   it('reopens the profile, resumes playback and decrypts a durable grant', async () => {
     const filename = join(dir, 'personal.sqlite3')
-    const key = randomBytes(32)
-    const grant = sealToken('test-refresh-grant', key)
+    vi.stubEnv('NET_CONFIG_DIR', join(dir, 'config'))
+    vi.stubEnv('NET_DATABASE', filename)
+    preparePersonalStorage()
+    const readKey = () => Buffer.from(readFileSync(join(dir, 'config', 'token.key'), 'utf8'), 'base64')
+    const grant = sealToken('test-refresh-grant', readKey())
     let db = openPersonalDatabase(filename)
     const progress = { id: 'v', publishedAt: '2026-11-30T10:00:00Z', seconds: 17, finished: false }
     db.prepare('INSERT INTO connection VALUES(1,?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
     db.prepare('INSERT INTO channel_rule(owner,channel,short) VALUES(?,?,1)').run('channel', 'subscription')
     db.close()
+    preparePersonalStorage()
     db = openPersonalDatabase(filename)
     try {
       const c = readConnection(db)!
-      expect(openToken(c.credential!, key)).toBe('test-refresh-grant')
+      expect(openToken(c.credential!, readKey())).toBe('test-refresh-grant')
       expect(() => openToken(c.credential!, randomBytes(32))).toThrow()
       expect(readFileSync(filename).includes('test-refresh-grant')).toBe(false)
       expect(personalSettings(db, c)).toMatchObject({
@@ -44,6 +50,14 @@ describe('personal SQLite storage', () => {
       expect(await cache.get(c.owner)).toBeNull()
       expect(db.prepare('SELECT * FROM channel_rule').all()).toEqual([])
     } finally { db.close() }
+  })
+
+  it('requires the original key when a database already exists', () => {
+    const filename = join(dir, 'personal.sqlite3')
+    vi.stubEnv('NET_CONFIG_DIR', join(dir, 'config'))
+    vi.stubEnv('NET_DATABASE', filename)
+    openPersonalDatabase(filename).close()
+    expect(() => preparePersonalStorage()).toThrow('Restaura la clave')
   })
 
   it('leaves an unrelated existing file intact', () => {

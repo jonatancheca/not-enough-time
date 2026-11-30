@@ -31,13 +31,8 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
       await expect(page.getByRole('heading', {
         name: 'Conexión con YouTube'
       })).toBeVisible()
-      await expect(page.getByRole('heading', {
-        name: 'Uso personal y usuarios de prueba autorizados'
-      })).toBeVisible()
-      await expect(page.getByText('Solicitud de Compliance Audit preparada, pero no enviada.'))
-        .toBeVisible()
-      await expect(page.getByText(/son métricas propias de Not Enough Time/)).toBeVisible()
-      await expect(page.getByRole('link', { name: /Datos obtenidos mediante YouTube Data API/ }))
+      await expect(page.getByText(/Uso personal/i)).toHaveCount(0)
+      await expect(page.getByRole('contentinfo').getByRole('link', { name: /Datos obtenidos mediante YouTube Data API/ }))
         .toHaveAttribute('href', 'https://www.youtube.com/')
       await expect(page.getByRole('link', { name: 'Aviso de privacidad', exact: true }))
         .toHaveAttribute('href', `${basePath}privacy/`)
@@ -73,6 +68,47 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
   }
 
   expect(youtubeRequests).toEqual([])
+})
+
+test('connected account and partial sync appear in the footer', async ({ page }) => {
+  let connected = true
+  // Load the personal configuration before navigating to the dashboard on the client.
+  await page.route('**/terms/', async (route) => {
+    const response = await route.fetch()
+    const html = (await response.text()).replace('personalServer:false', 'personalServer:true')
+    await route.fulfill({ response, body: html })
+  })
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test' }
+  }))
+  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
+    json: {
+      settings: { preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
+      snapshot: {
+        version: 1, accountId: 'owner', videos: [],
+        subscriptions: [{ id: 'channel', title: 'Canal de prueba', avatarUrl: '', url: 'https://www.youtube.com/channel/channel' }],
+        channelUpdatedAt: {}, lastCompleteSyncAt: null, failedChannelIds: ['channel'], updatedAt: new Date().toISOString()
+      },
+      status: 'partial', error: null
+    }
+  }))
+  await page.route('**/api/personal/disconnect', (route) => {
+    connected = false
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('./terms/', { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
+
+  const footer = page.getByRole('contentinfo')
+  await expect(footer.getByText('Cuenta de YouTube conectada')).toBeVisible()
+  await expect(footer.getByRole('status')).toContainText('Resultado parcial')
+  await expect(page.getByText('Resultado parcial')).toHaveCount(1)
+  await footer.getByRole('button', { name: 'Cómo funciona' }).click()
+  await footer.getByRole('button', { name: 'Cerrar ayuda' }).click()
+  await footer.getByRole('button', { name: 'Desconectar' }).click()
+  await expect(page.getByRole('main').getByRole('button', { name: 'Conectar cuenta' })).toBeVisible()
+  await expect(footer.getByRole('status')).toHaveCount(0)
 })
 
 test('privacy notice is generated, public and usable from the Pages subpath', async ({ page }) => {

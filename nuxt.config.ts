@@ -3,7 +3,17 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   css: ['~/assets/css/main.css'],
   devtools: { enabled: true },
-  devServer: { port: 3070 },
+  devServer: { host: '127.0.0.1', port: 3070 },
+  $development: {
+    runtimeConfig: { public: { personalServer: process.env.NUXT_PUBLIC_USE_YOUTUBE_MOCK !== 'true' } },
+    devServerHandlers: [{
+      route: '/',
+      handler(event) {
+        // Nitro forwards dev requests to a worker over IPC. Record the actual TCP peer before forwarding.
+        event.node.req.headers['x-net-dev-peer'] = event.node.req.socket.remoteAddress ?? ''
+      }
+    }]
+  },
   nitro: { prerender: { routes: ['/manifest.webmanifest', ...(process.argv.includes('github_pages') ? ['/verticales/'] : [])] } },
   eslint: {
     config: {

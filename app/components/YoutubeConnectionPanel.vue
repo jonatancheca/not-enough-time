@@ -66,15 +66,14 @@ const acceptedTerms = ref(false)
         <ul class="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
           <li class="rounded-md bg-slate-50 p-3">Si pulsas «Me gusta en YouTube» en Mis verticales, la app pide permiso para registrar tu voto en YouTube.</li>
           <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda el token de renovación cifrado en SQLite para mantener la conexión al cerrar la web.' : 'En la edición estática, el token de lectura caduca o se descarta al cerrar o recargar la pestaña.' }}</li>
-          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'Tus reglas por canal, minutos diarios y progreso se comparten entre tus dispositivos.' : 'Tus reglas por canal, minutos diarios y progreso se guardan en este navegador.' }}</li>
-          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'Acceso limitado a tu identidad de Cloudflare.' : 'Uso personal y con usuarios de prueba autorizados.' }}</li>
+          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda tus reglas por canal, minutos diarios y progreso.' : 'Tus reglas por canal, minutos diarios y progreso se guardan en este navegador.' }}</li>
         </ul>
         <p
           v-if="authStatus === 'missing_configuration'"
           class="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900"
           role="status"
         >
-          {{ personal ? 'Falta configurar el cliente OAuth en homelab01.' : 'Falta configurar el Google OAuth Client ID para este sitio.' }}
+          {{ personal ? 'Falta configurar google.json en el servidor que ejecuta la aplicación.' : 'Falta configurar el Google OAuth Client ID para este sitio.' }}
         </p>
         <p v-if="authError" class="mt-2 text-sm font-medium text-red-700" role="alert">
           {{ authError }}

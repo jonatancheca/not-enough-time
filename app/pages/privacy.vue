@@ -111,13 +111,13 @@ useSeoMeta({
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
                     <td class="px-3 py-3">Reglas por canal, capacidad diaria y posición en la cola de verticales por cuenta</td>
-                    <td class="px-3 py-3">{{ personal ? 'SQLite en homelab01. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
+                    <td class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>
                   <tr class="border-b border-slate-200">
                     <td class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</td>
                     <td class="px-3 py-3">
-                      {{ personal ? 'SQLite en homelab01.' : 'IndexedDB de este navegador.' }} La caché se considera actual durante una hora y caduca a los 30 días sin actualizarse.
+                      {{ personal ? 'SQLite en el servidor de esta instalación.' : 'IndexedDB de este navegador.' }} La caché se considera actual durante una hora y caduca a los 30 días sin actualizarse.
                     </td>
                     <td class="px-3 py-3">Desconectar o “Borrar todos mis datos”</td>
                   </tr>
@@ -134,7 +134,7 @@ useSeoMeta({
                 </tbody>
               </table>
             </div>
-            <p v-if="personal" class="mt-4">Tus dispositivos acceden a los mismos datos a través de Cloudflare Access. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
+            <p v-if="personal" class="mt-4">En localhost los datos se guardan en este equipo. En homelab01 tus dispositivos comparten los datos mediante Cloudflare Access. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
             <p v-else class="mt-4">
               Los datos permanecen en el dispositivo y perfil de navegador donde se usó la
               aplicación. Google y YouTube procesan las solicitudes conforme a sus propias
@@ -151,7 +151,7 @@ useSeoMeta({
                 <strong>Desconectar</strong> revoca el permiso actual, elimina la caché de YouTube
                 y borra las reglas, la capacidad y el progreso de la cuenta conectada.
               </li>
-              <li v-if="personal"><strong>Borrar todos mis datos</strong> revoca la conexión y borra las reglas, los minutos, el progreso y la caché de la aplicación en homelab01.</li>
+              <li v-if="personal"><strong>Borrar todos mis datos</strong> revoca la conexión y borra las reglas, los minutos, el progreso y la caché de esta instalación.</li>
               <li v-else>
                 <strong>Borrar todos mis datos</strong> elimina las claves del namespace
                 <code class="rounded bg-slate-100 px-1 py-0.5 text-sm">not-enough-time:</code>,

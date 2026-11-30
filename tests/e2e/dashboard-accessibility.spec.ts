@@ -24,10 +24,8 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
       await page.setViewportSize(viewport)
       await page.goto('./', { waitUntil: 'domcontentloaded' })
       await expect(page.getByText('Fixture de desarrollo')).toBeVisible()
-      await expect(page.getByRole('heading', {
-        name: 'Uso personal y usuarios de prueba autorizados'
-      })).toBeVisible()
-      await expect(page.getByText(/son métricas propias de Not Enough Time/)).toBeVisible()
+      await expect(page.getByText(/Uso personal/i)).toHaveCount(0)
+      await expect(page.getByRole('contentinfo').getByText(/calcula sus propias métricas/)).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Vídeos recientes' })).toBeVisible()
 
       const periods = page.getByRole('group', {
@@ -117,7 +115,7 @@ test('vertical queue resumes the same second, votes independently and advances o
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
 })
 
-test('period and incremental list work fully from keyboard with useful focus and announcements', async ({ page }) => {
+test('paginates recent videos from the keyboard and resets the page when the period changes', async ({ page }) => {
   await page.setViewportSize({ height: 800, width: 1280 })
   await page.goto('./', { waitUntil: 'domcontentloaded' })
   await expect(page.getByText('Fixture de desarrollo')).toBeVisible()
@@ -137,34 +135,43 @@ test('period and incremental list work fully from keyboard with useful focus and
   await expect(monthButton).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('[id^="video-"][tabindex="-1"]')).toHaveCount(10)
 
-  const loadMore = page.getByRole('button', { name: 'Cargar 10 más' })
-  await loadMore.focus()
+  const videos = page.getByRole('region', { name: 'Vídeos recientes' }).getByRole('article')
+  const pager = page.getByRole('navigation', { name: 'Paginación de vídeos recientes' })
+  const previous = pager.getByRole('button', { name: 'Anterior' })
+  const next = pager.getByRole('button', { name: 'Siguiente' })
+  const firstTitle = await videos.first().getByRole('heading').innerText()
+  await expect(previous).toBeDisabled()
+  await next.focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('[id^="video-"][tabindex="-1"]')).toHaveCount(16)
-  await expect(page.locator('#video-list-status')).toHaveText(
-    'Mostrando 16 de 16 vídeos de los últimos 30 días.'
-  )
-  await expect(page.locator('[id^="video-"][tabindex="-1"]').nth(10)).toBeFocused()
+  await expect(videos).toHaveCount(6)
+  await expect(videos.first()).toBeFocused()
+  await expect(videos.getByRole('heading', { name: firstTitle, exact: true })).toHaveCount(0)
+  await expect(next).toBeDisabled()
+  await expect(pager.getByRole('status')).toHaveText('Página 2 de 2')
+  await expect(page.locator('#video-list-status')).toHaveText('Mostrando 11–16 de 16 vídeos de los últimos 30 días.')
 
-  await monthButton.focus()
-  await page.keyboard.press('Space')
-  await expect(page.locator('[id^="video-"][tabindex="-1"]')).toHaveCount(16)
-
-  await weekButton.focus()
-  await page.keyboard.press('Space')
-  await monthButton.focus()
-  await page.keyboard.press('Space')
-  await expect(page.locator('[id^="video-"][tabindex="-1"]')).toHaveCount(10)
-  await expect(page.locator('#video-list-status')).toHaveText(
-    'Mostrando 10 de 16 vídeos de los últimos 30 días.'
-  )
+  await previous.click()
+  await expect(videos.first()).toBeFocused()
+  await expect(videos.first().getByRole('heading')).toHaveText(firstTitle)
+  await next.click()
+  await monthButton.click()
+  await expect(pager.getByRole('status')).toHaveText('Página 2 de 2')
+  await weekButton.click()
+  await expect(pager).toHaveCount(0)
+  await monthButton.click()
+  await expect(previous).toBeDisabled()
+  await expect(videos).toHaveCount(10)
+  await expect(page.locator('#video-list-status')).toHaveText('Mostrando 1–10 de 16 vídeos de los últimos 30 días.')
 })
 
-test('paginates subscriptions and stays on the current page when editing a rule', async ({ page }) => {
+test('ranking, subscriptions and recent videos paginate independently as filters and rules change', async ({ page }) => {
   await page.goto('./')
   await expect(page.locator('#channel-dev-pragmatico')).toBeVisible()
   const pager = page.getByRole('navigation', { name: 'Paginación de canales' })
+  const rankingPager = page.getByRole('navigation', { name: 'Paginación del ranking por canal' })
+  const videoPager = page.getByRole('navigation', { name: 'Paginación de vídeos recientes' })
   await expect(pager).toHaveCount(0)
+  await expect(rankingPager).toHaveCount(0)
 
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
     const open = indexedDB.open('not-enough-time')
@@ -177,7 +184,10 @@ test('paginates subscriptions and stays on the current page when editing a rule'
       get.onsuccess = () => {
         const snapshot = get.result
         for (let i = snapshot.subscriptions.length; i < 12; i++) {
-          snapshot.subscriptions.push({ ...snapshot.subscriptions[0], id: `test-${i}`, title: `Canal ${i}` })
+          const channelId = `test-${i}`
+          snapshot.subscriptions.push({ ...snapshot.subscriptions[0], id: channelId, title: `Canal ${i}` })
+          snapshot.videos.push({ ...snapshot.videos[0], id: `video-${i}`, channelId })
+          snapshot.channelUpdatedAt[channelId] = snapshot.updatedAt
         }
         store.put(snapshot)
       }
@@ -195,6 +205,22 @@ test('paginates subscriptions and stays on the current page when editing a rule'
   const channels = page.locator('article[id^="channel-"]')
   const previous = pager.getByRole('button', { name: 'Anterior' })
   const next = pager.getByRole('button', { name: 'Siguiente' })
+  const rankedChannels = page.locator('article[id^="ranking-"]')
+  const rankingNext = rankingPager.getByRole('button', { name: 'Siguiente' })
+  await expect(rankedChannels).toHaveCount(10)
+  await expect(rankingPager.getByRole('button', { name: 'Anterior' })).toBeDisabled()
+  const topChannel = await rankedChannels.first().getByRole('heading').innerText()
+  await rankingNext.click()
+  await expect(rankedChannels).toHaveCount(2)
+  await expect(rankedChannels.first()).toBeFocused()
+  await expect(rankedChannels.getByRole('heading', { name: topChannel, exact: true })).toHaveCount(0)
+  await expect(rankingNext).toBeDisabled()
+  await expect(videoPager.getByRole('status')).toHaveText('Página 1 de 3')
+  await videoPager.getByRole('button', { name: 'Siguiente' }).click()
+  await page.getByRole('button', { name: '24 h', exact: true }).click()
+  await page.getByRole('button', { name: '30 días', exact: true }).click()
+  await expect(videoPager.getByRole('status')).toHaveText('Página 1 de 3')
+  await expect(rankingPager.getByRole('status')).toHaveText('Página 2 de 2')
   await expect(channels).toHaveCount(10)
   await expect(previous).toBeDisabled()
   await next.focus()
@@ -209,4 +235,9 @@ test('paginates subscriptions and stays on the current page when editing a rule'
   await expect(pager.getByRole('status')).toHaveText('Página 1 de 2')
   await next.click()
   await expect(channels.first().getByRole('checkbox').first()).toBeChecked()
+  await expect(rankedChannels).toHaveCount(1)
+  await channels.last().getByRole('checkbox').first().check()
+  await expect(rankingPager).toHaveCount(0)
+  await expect(rankedChannels).toHaveCount(10)
+  await expect(pager.getByRole('status')).toHaveText('Página 2 de 2')
 })
