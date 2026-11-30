@@ -43,6 +43,43 @@ describe('YouTube snapshot loader', () => {
     expect(result.channels[1]).toMatchObject({ channelId: 'beta', error: expect.any(Error) })
   })
 
+  it('stores the dates of eligible Shorts votes with the snapshot, including confirmed empty votes', async () => {
+    const client = fakeClient()
+    const videos = ['liked', 'unliked', 'unknown', 'wide'].map((id) => ({
+      ...video(id, 'alpha'), isVertical: id !== 'wide'
+    }))
+    vi.mocked(client.listMySubscriptions).mockResolvedValue([channel('alpha')])
+    vi.mocked(client.listRecentUploads).mockResolvedValue(videos)
+    vi.mocked(client.listVideoDetails).mockResolvedValue(videos)
+    vi.mocked(client.getVideoLikes).mockResolvedValue(new Map([['liked', true], ['unliked', false], ['wide', true]]))
+    const likedAt = '2026-09-19T10:00:00.000Z'
+    vi.mocked(client.listVerticalLikes).mockResolvedValue([{ id: 'liked', likedAt }])
+    const load = createYouTubeSnapshotLoader({ getClient: () => client, now: () => new Date('2026-09-19T12:00:00Z') })
+    const signal = new AbortController().signal
+    const result = await load({ accountId: 'owner', previous: null, signal })
+
+    expect(client.listVerticalLikes).toHaveBeenCalledWith(['liked', 'unknown'], { signal })
+    expect(result.channels[0]).toMatchObject({ videos: [
+      { id: 'liked', verticalLikedAt: likedAt }, { id: 'unliked', verticalLikedAt: null },
+      { id: 'unknown', verticalLikedAt: null, likedByMe: false }, { id: 'wide' }
+    ] })
+  })
+
+  it('keeps an existing playback snapshot when the vote playlist cannot be refreshed', async () => {
+    const client = fakeClient()
+    const liked = { ...video('previous-like', 'alpha'), isVertical: true }
+    vi.mocked(client.listRecentUploads).mockResolvedValue([liked])
+    vi.mocked(client.listVideoDetails).mockResolvedValue([liked])
+    vi.mocked(client.listVerticalLikes).mockRejectedValue(new Error('playlist unavailable'))
+    const now = new Date('2026-09-19T12:00:00Z')
+    const previous = {
+      version: 1 as const, accountId: 'owner', subscriptions, channelUpdatedAt: {}, failedChannelIds: [],
+      updatedAt: now.toISOString(), lastCompleteSyncAt: now.toISOString(), videos: [{ ...liked, verticalLikedAt: null }]
+    }
+    const load = createYouTubeSnapshotLoader({ getClient: () => client, now: () => now })
+    await expect(load({ accountId: 'owner', previous, signal: new AbortController().signal })).rejects.toThrow('playlist unavailable')
+  })
+
   it('keeps publication data when ratings are unavailable', async () => {
     const client = fakeClient()
     const upload = video('alpha-video', 'alpha')
@@ -92,6 +129,7 @@ function fakeClient(): YouTubeClient {
     listMySubscriptions: vi.fn(async () => subscriptions),
     listRecentUploads: vi.fn(async () => []),
     getVideoLikes: vi.fn(async () => new Map<string, boolean>()),
+    listVerticalLikes: vi.fn(async () => []),
     listVideoDetails: vi.fn(async () => [])
   }
 }

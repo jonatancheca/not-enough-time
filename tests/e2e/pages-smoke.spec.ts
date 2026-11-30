@@ -253,8 +253,11 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await expect(page.locator('#playing-title')).toHaveText('later')
   await page.getByRole('button', { name: 'No ver Shorts de este canal' }).click()
   await expect(page.getByText('No quedan Shorts pendientes de los canales que has elegido ver.')).toBeVisible()
-  await page.getByText('Canales ocultos (1)').click()
+  await page.getByRole('link', { name: 'Canales ocultos (1)' }).click()
+  await expect(page.getByRole('heading', { name: 'Canales ocultos' })).toBeVisible()
   await page.getByRole('button', { name: 'Volver a ver Shorts de Canal' }).click()
+  await expect(page.getByText('No hay canales ocultos en Mis Shorts.')).toBeVisible()
+  await page.getByRole('link', { name: 'Volver a Mis Shorts' }).click()
   await expect(page.locator('#playing-title')).toHaveText('later')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
@@ -262,7 +265,8 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await page.goto('./shorts/')
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: 'Conectar cuenta' }).click()
-  await expect(page.locator('#playing-title')).toHaveText('later')
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+  await expect(page.locator('#playing-title')).toHaveCount(0)
 })
 
 routedPlayerTest('personal queue replaces legacy progress with the latest eligible vote and resumes only while that vote matches', async ({ page }) => {
@@ -296,19 +300,17 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'test' }
   }))
-  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
-    json: {
+  await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => {
+    if (!likesAvailable && route.request().method() === 'POST') return route.fulfill({ status: 503 })
+    return route.fulfill({ json: {
       settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
-        videos, failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
+        videos: videos.map((item) => ({ ...item, verticalLikedAt: !likesAvailable ? undefined : item.id === reference.id ? reference.likedAt : null })),
+        failedChannelIds: [], updatedAt: new Date(now).toISOString(), channelUpdatedAt: {}, lastCompleteSyncAt: null
       },
       status: 'current', error: null
-    } satisfies PersonalDashboard
-  }))
-  await page.route('**/api/personal/vertical-reference', (route) => {
-    expect(route.request().postDataJSON().videoIds).toEqual([olderLike.id, skipped.id, anchor.id, expected.id, saved.id])
-    return likesAvailable ? route.fulfill({ json: { reference } }) : route.fulfill({ status: 503 })
+    } satisfies PersonalDashboard })
   })
   await page.route('**/api/personal/progress', (route) => {
     progress = route.request().postDataJSON()
@@ -349,7 +351,10 @@ routedPlayerTest('personal queue replaces legacy progress with the latest eligib
   likesAvailable = true
   reference = { id: anchor.id, likedAt: published(0) }
   await visitVerticals()
-  await expect(page.locator('#playing-title')).toHaveText(expected.id)
+  await expect(title).toHaveText(expected.id)
+  reference = { id: olderLike.id, likedAt: published(0) }
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
+  await expect(title).toHaveText(skipped.id)
 })
 
 test('partial vertical queue plays available videos and keeps its place when channels recover', async ({ page }) => {
@@ -358,7 +363,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
   function video(id: string, daysAgo: number, channelId = 'available') {
     return {
       id, channelId, title: id, publishedAt: new Date(now.getTime() - daysAgo * 86400000).toISOString(),
-      durationIso: 'PT1M', durationSeconds: 60, liveStatus: 'none', isVertical: true, likedByMe: false,
+      durationIso: 'PT1M', durationSeconds: 60, liveStatus: 'none', isVertical: true, likedByMe: false, verticalLikedAt: null,
       thumbnailUrl: '', url: `https://www.youtube.com/watch?v=${id}`
     }
   }
@@ -436,6 +441,10 @@ test('partial vertical queue plays available videos and keeps its place when cha
     for (const name of ['Anterior', 'Me gusta en YouTube', 'Siguiente']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
     }
+    const detailsBox = (await title.boundingBox())!
+    const queueBox = (await page.getByRole('heading', { name: 'Cola de Shorts' }).boundingBox())!
+    if (viewport.width >= 844) expect(queueBox.x).toBeGreaterThan(detailsBox.x + detailsBox.width)
+    else expect(queueBox.y).toBeGreaterThan(detailsBox.y + detailsBox.height)
     for (const secondary of [title, hide, warning, refresh, page.getByText('3 pendientes', { exact: true })]) {
       expect((await secondary.boundingBox())!.y).toBeGreaterThanOrEqual(viewport.height)
     }
@@ -460,8 +469,11 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await expect(title).toHaveText(first.title)
   await next.click()
   await expect(title).toHaveText(newer.title)
-  await page.getByText('Canales ocultos (1)').click()
+  await page.getByRole('link', { name: 'Canales ocultos (1)' }).click()
+  await expect(page.getByRole('heading', { name: 'Canales ocultos' })).toBeVisible()
   await page.getByRole('button', { name: 'Volver a ver Shorts de alpha' }).click()
+  await expect(page.getByText('No hay canales ocultos en Mis Shorts.')).toBeVisible()
+  await page.getByRole('link', { name: 'Volver a Mis Shorts' }).click()
   await expect(page.getByText('Canales ocultos (1)')).toHaveCount(0)
   expect(channelRules.alpha?.selectedCategories).toEqual({ short: true, long: true, live: true })
   await next.click()

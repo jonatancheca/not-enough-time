@@ -1,3 +1,4 @@
+import { formatInteger } from './watchload'
 import { YouTubeApiError } from './youtubeApi'
 import {
   isYouTubeCacheFresh,
@@ -89,7 +90,7 @@ export interface YouTubeSyncState {
 }
 
 export interface YouTubeSyncManager {
-  open(accountId: string): Promise<YouTubeSyncState>
+  open(accountId: string, preferCache?: boolean): Promise<YouTubeSyncState>
   refresh(accountId: string): Promise<YouTubeSyncState>
   whenIdle(accountId: string): Promise<YouTubeSyncState>
   disconnect(accountId: string): Promise<void>
@@ -146,7 +147,7 @@ export function createYouTubeSyncManager(options: YouTubeSyncManagerOptions): Yo
     return state
   }
 
-  async function open(accountId: string): Promise<YouTubeSyncState> {
+  async function open(accountId: string, preferCache = false): Promise<YouTubeSyncState> {
     assertAccountId(accountId)
     const currentTime = currentDate(now)
     await options.store.purgeExpired(currentTime)
@@ -165,7 +166,7 @@ export function createYouTubeSyncManager(options: YouTubeSyncManagerOptions): Yo
       null
     ))
 
-    if (!fresh) {
+    if (!fresh && (!preferCache || !snapshot)) {
       void startSync(accountId, 'auto')
     }
 
@@ -592,7 +593,7 @@ function partialError(failures: Array<{ channelId: string, error: YouTubeSyncErr
   }))
 
   return new YouTubeSyncError(
-    `No se pudieron actualizar ${failures.length} canal${failures.length === 1 ? '' : 'es'}.`,
+    `No se pudieron actualizar ${formatInteger(failures.length)} canal${failures.length === 1 ? '' : 'es'}.`,
     { kind: 'partial_channel', channelErrors }
   )
 }

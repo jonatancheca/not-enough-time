@@ -12,6 +12,8 @@ import type {
 const YOUTUBE_API_BASE_URL = 'https://www.googleapis.com/youtube/v3'
 const MAX_BATCH_SIZE = 50
 
+export type VideoPlaylist = 'Podcasts' | 'watch later - propia'
+
 export type YouTubeApiErrorKind =
   | 'authorization'
   | 'quota'
@@ -59,6 +61,7 @@ interface UploadPlaylist {
 
 export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient & {
   likeVideo(videoId: string, options?: YouTubeRequestOptions): Promise<void>
+  addToPlaylist(title: VideoPlaylist, videoId: string, options?: YouTubeRequestOptions): Promise<void>
   getVerticalReference(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike | null>
 } {
   const fetcher = options.fetcher ?? globalThis.fetch
@@ -68,7 +71,8 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     method: 'GET' | 'POST',
     resource: string,
     query: Record<string, string>,
-    requestOptions?: YouTubeRequestOptions
+    requestOptions?: YouTubeRequestOptions,
+    body?: Record<string, unknown>
   ): Promise<Response> {
     throwIfAborted(requestOptions?.signal)
 
@@ -92,11 +96,13 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
       response = await fetcher(url, {
         method,
         mode: 'cors',
-        cache: resource === 'subscriptions' ? 'no-cache' : 'default',
+        cache: resource === 'subscriptions' || resource === 'playlists' || query.videoId ? 'no-cache' : 'default',
         headers: {
           Accept: 'application/json',
-          Authorization: `Bearer ${accessToken}`
+          Authorization: `Bearer ${accessToken}`,
+          ...(body ? { 'Content-Type': 'application/json' } : {})
         },
+        body: body ? JSON.stringify(body) : undefined,
         signal: requestOptions?.signal
       })
     } catch (error) {
@@ -142,6 +148,45 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     return {
       items: body.items,
       ...(nextPageToken ? { nextPageToken } : {})
+    }
+  }
+
+  async function addToPlaylist(title: VideoPlaylist, videoId: string, requestOptions?: YouTubeRequestOptions) {
+    const matches = new Set<string>()
+    let pageToken: string | undefined
+    do {
+      const page = await request('playlists', {
+        part: 'snippet', mine: 'true', maxResults: String(MAX_BATCH_SIZE),
+        fields: 'nextPageToken,items(id,snippet/title)', ...(pageToken ? { pageToken } : {})
+      }, requestOptions)
+      for (const item of page.items) {
+        if (isRecord(item) && typeof item.id === 'string' && isRecord(item.snippet)
+          && stringValue(item.snippet.title)?.toLowerCase() === title.trim().toLowerCase()) matches.add(item.id)
+      }
+      pageToken = page.nextPageToken
+    } while (pageToken)
+
+    let [playlistId] = matches
+    if (!playlistId && title === 'watch later - propia') {
+      const response = await send('POST', 'playlists', { part: 'snippet,status' }, requestOptions, {
+        snippet: { title }, status: { privacyStatus: 'private' }
+      })
+      const playlist = await readJson(response, requestOptions?.signal)
+      if (!isRecord(playlist) || !stringValue(playlist.id)) {
+        throw new YouTubeApiError('YouTube no confirmó la creación de la lista.', { kind: 'invalid_response' })
+      }
+      playlistId = stringValue(playlist.id)
+    }
+    if (!playlistId) throw new Error(`No se encontró la lista «${title}» en tu cuenta de YouTube.`)
+    if (matches.size > 1) throw new Error(`Tienes varias listas llamadas «${title}». Dales nombres distintos para poder elegir la correcta.`)
+
+    const existing = await request('playlistItems', {
+      playlistId, videoId, part: 'id', maxResults: '1'
+    }, requestOptions)
+    if (!existing.items.length) {
+      await send('POST', 'playlistItems', { part: 'snippet' }, requestOptions, {
+        snippet: { playlistId, resourceId: { kind: 'youtube#video', videoId } }
+      })
     }
   }
 
@@ -314,6 +359,13 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     }
     if (!candidates.size) return null
 
+    const likes = await listVerticalLikes([...candidates], requestOptions)
+    return likes.reduce<VerticalLike | null>((latest, like) => !latest || like.likedAt > latest.likedAt ? like : latest, null)
+  }
+
+  async function listVerticalLikes(videoIds: string[], requestOptions?: YouTubeRequestOptions): Promise<VerticalLike[]> {
+    const candidates = new Set(uniqueNonEmpty(videoIds))
+    if (!candidates.size) return []
     const account = await request('channels', {
       part: 'contentDetails', mine: 'true', fields: 'items(contentDetails/relatedPlaylists/likes)'
     }, requestOptions)
@@ -323,7 +375,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     const playlistId = isRecord(playlists) && stringValue(playlists.likes)
     if (!playlistId) throw new YouTubeApiError('No se pudo identificar la lista de «Me gusta».', { kind: 'invalid_response' })
 
-    let latest: VerticalLike | null = null
+    const likes: VerticalLike[] = []
     let pageToken: string | undefined
     do {
       const page = await request('playlistItems', {
@@ -337,11 +389,11 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
         if (!id || !candidates.delete(id)) continue
         const likedAt = normalizeIsoDate(item.snippet.publishedAt)
         if (!likedAt) throw new YouTubeApiError('Falta la fecha de un «Me gusta».', { kind: 'invalid_response' })
-        if (!latest || likedAt > latest.likedAt) latest = { id, likedAt }
+        likes.push({ id, likedAt })
       }
       pageToken = page.nextPageToken
     } while (pageToken && candidates.size)
-    return latest
+    return likes
   }
 
   async function listVideoDetails(
@@ -385,10 +437,12 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
   return {
     getMyChannelId,
     likeVideo,
+    addToPlaylist,
     listMySubscriptions,
     listRecentUploads,
     getVideoLikes,
     getVerticalReference,
+    listVerticalLikes,
     listVideoDetails
   }
 }

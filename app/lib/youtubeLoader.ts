@@ -1,6 +1,7 @@
 import { normalizeYouTubeSyncError, type YouTubeSnapshotLoader } from './youtubeSync'
 import type { YouTubeClient } from './youtubeTypes'
 import { WATCHLOAD_WINDOWS } from './watchload'
+import { getVerticalVideos } from './verticalQueue'
 
 const LOAD_CONCURRENCY = 4
 
@@ -67,6 +68,28 @@ export function createYouTubeSnapshotLoader(
           throw error
         }
         // Las publicaciones siguen disponibles aunque YouTube no devuelva los votos.
+      }
+    }
+
+    const verticals = getVerticalVideos(videos, now())
+    const candidates = verticals.filter((video) => video.likedByMe !== false)
+    for (const video of verticals) {
+      if (video.likedByMe === false) video.verticalLikedAt = null
+    }
+    if (candidates.length) {
+      try {
+        const votes = await client.listVerticalLikes(candidates.map((video) => video.id), { signal })
+        const dates = new Map(votes.map((vote) => [vote.id, vote.likedAt]))
+        for (const video of candidates) {
+          video.verticalLikedAt = dates.get(video.id) ?? null
+          video.likedByMe = dates.has(video.id)
+        }
+      } catch (error) {
+        const { kind } = normalizeYouTubeSyncError(error)
+        const savedQueue = previous && getVerticalVideos(previous.videos, now())
+        if (signal.aborted || kind === 'token_expired' || kind === 'permission_revoked'
+          || (savedQueue?.length && savedQueue.every((video) => video.verticalLikedAt !== undefined))) throw error
+        // On first sync the dashboard can still show publications while Shorts offers a retry.
       }
     }
 

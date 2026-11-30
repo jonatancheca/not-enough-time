@@ -32,6 +32,19 @@ describe('YouTube cache and sync manager', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('opens the saved Shorts without an automatic download and reloads them on explicit refresh', async () => {
+    const store = new MemoryYouTubeCacheStore([snapshot({ updatedAt: isoBefore(YOUTUBE_CACHE_TTL_MS) })])
+    const load = vi.fn<YouTubeSnapshotLoader>().mockResolvedValue(completeLoad([video('from-cron', 'alpha')]))
+    const manager = createManager(store, load)
+    expect((await manager.open(ACCOUNT_A, true)).snapshot?.videos[0]?.id).toBe('old-alpha')
+    expect(load).not.toHaveBeenCalled()
+
+    await manager.refresh(ACCOUNT_A)
+    const reopened = createManager(store, load)
+    expect((await reopened.open(ACCOUNT_A, true)).snapshot?.videos[0]?.id).toBe('from-cron')
+    expect(load).toHaveBeenCalledOnce()
+  })
+
   it('drops cached videos and sync metadata for channels outside the stored subscriptions', async () => {
     const store = new MemoryYouTubeCacheStore([snapshot({
       videos: [video('old-alpha', 'alpha'), video('old-beta', 'beta')],

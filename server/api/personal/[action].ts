@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
   }
   if (!c.credential) throw createError({ statusCode: 401 })
   if ((action === 'dashboard' && method === 'GET') || (action === 'refresh' && method === 'POST')) {
-    const state = await personalSnapshot(c, action === 'refresh')
+    const state = await personalSnapshot(c, action === 'refresh', getHeader(event, 'x-net-cache') === 'shorts')
     const current = readConnection(db)
     if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 401 })
     return {
@@ -66,19 +66,20 @@ export default defineEventHandler(async (event) => {
         || !Number.isFinite(body.seconds) || body.seconds < 0 || typeof body.finished !== 'boolean') throw invalid()
       const ref = body.reference
       if (ref != null && (!validId(ref.id) || typeof ref.likedAt !== 'string' || !Number.isFinite(Date.parse(ref.likedAt)))) throw invalid()
-      const reference = ref ? { id: ref.id, likedAt: new Date(ref.likedAt).toISOString() } : null
+      const reference = ref ? { id: ref.id, likedAt: new Date(ref.likedAt).toISOString(), ...(ref.provisional === true && { provisional: true }) } : null
       const progress = { id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished, reference }
       db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(progress), c.generation)
       break
     }
-    case 'liked':
-      if (!validId(body.id)) throw invalid()
-      db.prepare(`UPDATE cache SET snapshot=json_set(snapshot, '$.videos[' || (
-        SELECT key FROM json_each(cache.snapshot,'$.videos') WHERE json_extract(value,'$.id')=? LIMIT 1
-      ) || '].likedByMe', json('true')) WHERE owner=? AND EXISTS (
-        SELECT 1 FROM json_each(cache.snapshot,'$.videos') WHERE json_extract(value,'$.id')=?
-      )`).run(body.id, c.owner, body.id)
+    case 'liked': {
+      if (!validId(body.id) || (body.likedAt !== undefined && (typeof body.likedAt !== 'string' || !Number.isFinite(Date.parse(body.likedAt))))) throw invalid()
+      db.prepare(`UPDATE cache SET snapshot=json_set(snapshot, '$.videos[' || vote.key || '].likedByMe', json('true'),
+        '$.videos[' || vote.key || '].verticalLikedAt', ?) FROM (
+          SELECT video.key FROM cache, json_each(cache.snapshot, '$.videos') AS video
+          WHERE cache.owner=? AND json_extract(video.value, '$.id')=? LIMIT 1
+        ) AS vote WHERE owner=?`).run(new Date(body.likedAt ?? Date.now()).toISOString(), c.owner, body.id, c.owner)
       break
+    }
     default: throw createError({ statusCode: 404 })
   }
   return sendNoContent(event)

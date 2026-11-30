@@ -14,7 +14,7 @@ export default defineNuxtConfig({
       }
     }]
   },
-  nitro: { prerender: { routes: ['/manifest.webmanifest', ...(process.argv.includes('github_pages') ? ['/shorts/', '/verticales/'] : [])] } },
+  nitro: { prerender: { routes: ['/manifest.webmanifest', ...(process.argv.includes('github_pages') ? ['/shorts/', '/verticales/', '/canales-ocultos/', '/privacy/', '/terms/'] : [])] } },
   eslint: {
     config: {
       stylistic: true

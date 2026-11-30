@@ -101,6 +101,8 @@ export function secondsToHours(seconds: number): number {
   return seconds / 60 / 60
 }
 
+export const formatInteger = new Intl.NumberFormat('es-ES', { useGrouping: 'always', maximumFractionDigits: 0 }).format
+
 export function formatDuration(seconds: number): string {
   const roundedSeconds = Math.round(seconds)
   const hours = Math.floor(roundedSeconds / 3600)
@@ -111,14 +113,15 @@ export function formatDuration(seconds: number): string {
   }
 
   if (minutes === 0) {
-    return `${hours} h`
+    return `${formatInteger(hours)} h`
   }
 
-  return `${hours} h ${minutes} min`
+  return `${formatInteger(hours)} h ${minutes} min`
 }
 
 export function formatHours(seconds: number, digits = 1): string {
   return `${secondsToHours(seconds).toLocaleString('es-ES', {
+    useGrouping: 'always',
     maximumFractionDigits: digits,
     minimumFractionDigits: digits
   })} h`

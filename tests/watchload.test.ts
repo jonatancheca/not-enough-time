@@ -3,6 +3,9 @@ import { buildPendingEstimates } from '../app/lib/pendingEstimate'
 import {
   buildEligibleWatchload,
   buildWatchloadSummary,
+  formatDuration,
+  formatHours,
+  formatInteger,
   getVideoWindow,
   parseYouTubeDurationToSeconds
 } from '../app/lib/watchload'
@@ -30,6 +33,14 @@ const channels: SubscribedChannel[] = [
 ]
 
 describe('watchload calculations', () => {
+  it('groups Spanish counts and hours from four digits and keeps decimal precision', () => {
+    expect(formatInteger(999)).toBe('999')
+    expect(formatInteger(1000)).toBe('1.000')
+    expect(formatInteger(1234567)).toBe('1.234.567')
+    expect(formatDuration(1234 * 3600 + 300)).toBe('1.234 h 5 min')
+    expect(formatHours(1234.5 * 3600, 2)).toBe('1.234,50 h')
+  })
+
   it('parses YouTube ISO 8601 durations to seconds', () => {
     expect(parseYouTubeDurationToSeconds('PT15M33S')).toBe(933)
     expect(parseYouTubeDurationToSeconds('PT1H02M03S')).toBe(3723)

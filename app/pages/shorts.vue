@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { ArrowLeft, SkipBack, SkipForward, ThumbsUp } from '@lucide/vue'
+import { ArrowLeft, CalendarDays, ExternalLink, EyeOff, ListVideo, RefreshCw, SkipBack, SkipForward, ThumbsUp, TvMinimalPlay, Users } from '@lucide/vue'
 import { includesCategory, onlyShorts } from '~/lib/contentRules'
-import { createYouTubeVoter } from '~/lib/youtubeVote'
+import { formatInteger } from '~/lib/watchload'
+import { createYouTubeActions } from '~/lib/youtubeVote'
 import {
-  getVerticalVideos, matchingVerticalProgress, pendingVerticals, readVerticalProgress, verticalProgressKey,
+  cachedVerticalReference, getVerticalVideos, matchingVerticalProgress, pendingVerticals,
   type VerticalProgress
 } from '~/lib/verticalQueue'
+import { readVerticalProgress, verticalProgressKey } from '~/lib/verticalProgress'
 import type { PublishedVideo, VerticalLike } from '~/lib/youtubeTypes'
 
 useSeoMeta({ title: 'Mis Shorts · Not Enough Time' })
-const { auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, getVerticalReference, voteClientId, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload()
+const { startupState, auth, accountId, syncState, failedChannelIds, refreshing, error, mockMode, refresh, disconnectAccount, markCachedVideoLiked, personal, profile, saveProgress, voteClientId, channelRule, updateRule, hiddenVideoIds } = useYoutubeWatchload(true)
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const snapshot = computed(() => syncState.value?.snapshot)
 const progress = shallowRef<VerticalProgress | null>(null)
-// Keep the entry vote fixed until the next visit, even when the viewer votes during playback.
+// A vote takes effect once playback advances past it, or when the queue is reopened.
 const entryReference = shallowRef<VerticalLike | null>()
 const referenceError = ref('')
-const referenceAttempt = ref(0)
 const stage = ref<HTMLElement | null>(null)
 const emptyQueue = ref<HTMLElement | null>(null)
 const savingChannel = ref(false)
@@ -28,7 +29,8 @@ const autoplay = ref(false)
 const voteBusy = ref(false)
 const voteError = ref('')
 const likedHere = ref(new Set<string>())
-let voter: ReturnType<typeof createYouTubeVoter> | undefined
+let voter: ReturnType<typeof createYouTubeActions> | undefined
+let nextVote: { reference: VerticalLike, publishedAt: string } | undefined
 let upgradingCache = false
 
 watch([accountId, connected], ([id, available]) => {
@@ -43,6 +45,7 @@ watch([accountId, connected], ([id, available]) => {
   history.value = []
   review.value = null
   autoplay.value = false
+  nextVote = undefined
   upgradingCache = false
   entryReference.value = undefined
   referenceError.value = ''
@@ -60,31 +63,37 @@ const availablePublications = computed(() => {
 })
 const videos = computed(() => getVerticalVideos(availablePublications.value, new Date()))
 const legacyCache = computed(() => availablePublications.value.some((video) => video.orientation === undefined && video.isVertical === undefined))
-watch([legacyCache, refreshing], ([old, busy]) => {
-  if (old && !busy && !upgradingCache) {
-    upgradingCache = true
-    void refresh()
-  }
-})
 const publicationsReady = computed(() => connected.value && Boolean(accountId.value) && snapshot.value?.accountId === accountId.value
-  && !legacyCache.value && !(syncState.value?.stale && !progress.value))
-const candidateIds = computed(() => videos.value.map((video) => video.id))
-watch([accountId, publicationsReady, candidateIds, referenceAttempt], async ([owner, available, ids], _, onCleanup) => {
-  if (!owner || !available || !ids.length || entryReference.value !== undefined) return
-  const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  referenceError.value = ''
-  try {
-    const reference = await getVerticalReference(ids, controller.signal)
-    if (!controller.signal.aborted) entryReference.value = reference
-  } catch {
-    if (!controller.signal.aborted) referenceError.value = 'No se pudo consultar tu último «Me gusta». Pulsa Actualizar para reintentar.'
+  && !legacyCache.value)
+const cachedReference = computed(() => cachedVerticalReference(videos.value))
+watch([legacyCache, publicationsReady, cachedReference, refreshing], ([old, available, reference, busy]) => {
+  if (!connected.value || !snapshot.value) return
+  if (old || (available && reference === undefined)) {
+    if (!busy && !upgradingCache) {
+      upgradingCache = true
+      void refresh()
+    } else if (!busy && available) {
+      referenceError.value = 'No se pudo consultar tu último «Me gusta». Pulsa Actualizar para reintentar.'
+    }
+    return
+  }
+  if (available && entryReference.value === undefined && videos.value.length) {
+    entryReference.value = reference
+    referenceError.value = ''
   }
 }, { immediate: true })
 
 async function refreshQueue() {
   await refresh()
-  if (referenceError.value) referenceAttempt.value++
+  const reference = cachedReference.value
+  if (reference === undefined || (error.value && error.value.kind !== 'partial_channel')) return
+  if (reference?.id !== entryReference.value?.id || reference?.likedAt !== entryReference.value?.likedAt) {
+    history.value = []
+    review.value = null
+  }
+  nextVote = undefined
+  entryReference.value = reference
+  referenceError.value = ''
 }
 
 const playbackReference = computed(() => entryReference.value === undefined && referenceError.value
@@ -117,17 +126,15 @@ watch([hiddenIds, hiddenVideoIds], () => {
   review.value = reviewed === undefined ? null : history.value.indexOf(reviewed)
 })
 
-async function changeChannelVisibility(channelId: string, hidden: boolean) {
+async function hideChannel(channelId: string) {
   if (savingChannel.value || refreshing.value) return
   const owner = accountId.value
   savingChannel.value = true
   channelError.value = ''
   try {
-    if (hidden) autoplay.value = true
-    if (hidden) await updateRule(channelId, 'hideShorts', true)
-    else if (channelRule(channelId).excluded) await updateRule(channelId, 'excluded', false)
-    else await updateRule(channelId, 'short', true)
-    if (hidden && owner === accountId.value) {
+    autoplay.value = true
+    await updateRule(channelId, 'hideShorts', true)
+    if (owner === accountId.value) {
       await nextTick()
       const target = stage.value ?? emptyQueue.value
       target?.focus({ preventScroll: true })
@@ -151,7 +158,14 @@ function storeProgress(next: VerticalProgress) {
 }
 
 function checkpoint(video: PublishedVideo, seconds: number, finished = false) {
-  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference: playbackReference.value ?? null })
+  if (nextVote && Date.parse(video.publishedAt) > Date.parse(nextVote.publishedAt)) {
+    entryReference.value = nextVote.reference
+    nextVote = undefined
+  }
+  const reference = playbackReference.value ?? null
+  const saved = progress.value?.reference
+  const keepProvisional = saved?.provisional && saved.id === reference?.id && saved.likedAt === reference.likedAt
+  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference: keepProvisional ? saved : reference })
 }
 
 watch(() => current.value?.id, () => {
@@ -195,7 +209,7 @@ async function like() {
   const video = current.value
   const owner = accountId.value
   if (!video || !owner || voteBusy.value || liked.value) return
-  voter ??= createYouTubeVoter(voteClientId.value)
+  voter ??= createYouTubeActions(voteClientId.value)
   const session = voter
   voteBusy.value = true
   voteError.value = ''
@@ -206,7 +220,14 @@ async function like() {
     }
     if (session !== voter) return
     likedHere.value.add(video.id)
-    await markCachedVideoLiked(owner, video.id)
+    const likedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString()
+    nextVote = { reference: { id: video.id, likedAt, provisional: true }, publishedAt: video.publishedAt }
+    await markCachedVideoLiked(owner, video.id, likedAt)
+    // Playback can advance while Google confirms the vote.
+    const active = current.value
+    if (session === voter && review.value === null && active && progress.value?.id === active.id && active.id !== video.id) {
+      checkpoint(active, progress.value.seconds, progress.value.finished)
+    }
   } catch (cause) {
     if (session === voter && current.value?.id === video.id) {
       voteError.value = likedHere.value.has(video.id)
@@ -237,7 +258,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="text-slate-800">
+  <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refreshQueue" />
+  <main v-else class="text-slate-800">
     <section v-if="current" ref="stage" tabindex="-1" aria-labelledby="playing-title" class="playback-screen">
       <VerticalPlayer
         :key="accountId ?? undefined" :video="current"
@@ -260,69 +282,82 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="mx-auto w-full max-w-2xl space-y-4 px-4 py-5 sm:px-6">
-      <h1 class="text-3xl font-semibold text-slate-950">Mis Shorts</h1>
+    <div class="shorts-panel mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
+      <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 class="text-3xl font-semibold text-slate-950">Mis Shorts</h1>
+        <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700 underline underline-offset-4">
+          <ArrowLeft class="size-4" aria-hidden="true" /> Volver al panel
+        </NuxtLink>
+      </header>
       <YoutubeConnectionPanel
         v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
         :disconnecting="false" :show-help="false" @connect="auth.connect" @reauthorize="auth.reauthorize"
         @disconnect="disconnectAccount"
       />
       <template v-else>
-        <div v-if="current" class="space-y-2">
-          <div aria-live="polite">
-            <h2 id="playing-title" class="text-xl font-semibold text-slate-950">{{ current.title }}</h2>
-            <p class="text-sm text-slate-600">
-              {{ channel?.title }} · <ShortPublicationDate :key="current.id" :published-at="current.publishedAt" />
+        <div class="shorts-tools grid gap-4">
+          <div class="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-soft">
+            <template v-if="current">
+              <div aria-live="polite">
+                <h2 id="playing-title" class="break-words text-xl font-semibold text-slate-950">{{ current.title }}</h2>
+                <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+                  <span v-if="channel" class="inline-flex min-w-0 items-center gap-1.5">
+                    <TvMinimalPlay class="size-4 shrink-0" aria-hidden="true" /> {{ channel.title }}
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <CalendarDays class="size-4 shrink-0" aria-hidden="true" /> <ShortPublicationDate :key="current.id" :published-at="current.publishedAt" />
+                  </span>
+                </div>
+              </div>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <a :href="current.url" target="_blank" rel="noopener" class="queue-button">
+                  <ExternalLink class="size-4 shrink-0" aria-hidden="true" /> Ver en YouTube<span class="sr-only"> (se abre en otra pestaña)</span>
+                </a>
+                <button class="queue-button" type="button" :disabled="savingChannel || refreshing" @click="hideChannel(current.channelId)">
+                  <EyeOff class="size-4 shrink-0" aria-hidden="true" />
+                  {{ onlyShorts(channelRule(current.channelId)) ? 'Excluir canal' : 'No ver Shorts de este canal' }}
+                </button>
+              </div>
+            </template>
+            <p v-else-if="!ready" role="status">
+              {{ referenceError || (error && error.kind !== 'partial_channel' ? 'La cola no está disponible. Puedes volver a actualizarla.' : 'Cargando tus Shorts…') }}
+            </p>
+            <p v-else ref="emptyQueue" tabindex="-1" role="status">
+              {{ failedChannelIds.length ? 'No quedan Shorts pendientes entre los vídeos disponibles.'
+                : hiddenChannels.length ? 'No quedan Shorts pendientes de los canales que has elegido ver.'
+                  : videos.length ? 'Estás al día. No quedan Shorts pendientes.' : 'No hay Shorts en tus suscripciones en los últimos 30 días.' }}
             </p>
           </div>
-          <p>{{ pending.length }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}</p>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button class="queue-button" type="button" :disabled="savingChannel || refreshing" @click="changeChannelVisibility(current.channelId, true)">
-              {{ onlyShorts(channelRule(current.channelId)) ? 'Excluir canal' : 'No ver Shorts de este canal' }}
-            </button>
-            <a :href="current.url" target="_blank" rel="noopener" class="inline-flex min-h-11 items-center text-sm font-semibold underline">
-              Ver en YouTube<span class="sr-only"> (se abre en otra pestaña)</span>
-            </a>
+          <div class="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-5">
+            <div class="flex flex-wrap items-center gap-2">
+              <ListVideo class="size-5 shrink-0 text-slate-600" aria-hidden="true" />
+              <h2 class="font-semibold text-slate-950">Cola de Shorts</h2>
+              <span v-if="ready" class="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                {{ formatInteger(pending.length) }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}
+              </span>
+            </div>
+            <p class="mt-2 text-sm text-slate-600">Tus suscripciones · Últimos 30 días · Más antiguos primero</p>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button type="button" class="queue-button" :disabled="refreshing || savingChannel" @click="refreshQueue">
+                <RefreshCw class="size-4 shrink-0" aria-hidden="true" /> {{ refreshing ? 'Actualizando…' : 'Actualizar' }}
+              </button>
+              <NuxtLink to="/canales-ocultos/" class="queue-button">
+                <Users class="size-4 shrink-0" aria-hidden="true" /> Canales ocultos ({{ formatInteger(hiddenChannels.length) }})
+              </NuxtLink>
+            </div>
           </div>
         </div>
-        <p v-else-if="!ready" role="status">
-          {{ referenceError || (error && error.kind !== 'partial_channel' ? 'La cola no está disponible. Puedes volver a actualizarla.' : 'Cargando tus Shorts…') }}
-        </p>
-        <p v-else ref="emptyQueue" tabindex="-1" role="status" class="rounded-md border bg-white p-4">
-          {{ failedChannelIds.length ? 'No quedan Shorts pendientes entre los vídeos disponibles.'
-            : hiddenChannels.length ? 'No quedan Shorts pendientes de los canales que has elegido ver.'
-              : videos.length ? 'Estás al día. No quedan Shorts pendientes.' : 'No hay Shorts en tus suscripciones en los últimos 30 días.' }}
-        </p>
-        <p v-if="error && error.kind !== 'partial_channel'" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
-        <p v-if="channelError" role="alert" class="text-sm text-red-800">{{ channelError }}</p>
-        <p v-if="voteError" role="alert" class="text-sm text-red-800">{{ voteError }}</p>
-        <p v-if="referenceError && ready && progress" role="status">Se conserva tu posición guardada. {{ referenceError }}</p>
-        <p v-if="storageFailed" role="alert">No se ha podido guardar tu posición.</p>
-        <p v-if="failedChannelIds.length" role="status" class="text-sm text-slate-600">
-          {{ failedChannelIds.length === 1 ? 'No se pudo actualizar 1 canal.' : `No se pudieron actualizar ${failedChannelIds.length} canales.` }}
-        </p>
-        <details v-if="hiddenChannels.length" class="rounded-md border bg-white px-3">
-          <summary class="cursor-pointer py-3 font-semibold">Canales ocultos ({{ hiddenChannels.length }})</summary>
-          <ul class="divide-y">
-            <li v-for="item in hiddenChannels" :key="item.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>{{ item.title }}</span>
-              <button
-                class="queue-button" type="button" :disabled="savingChannel || refreshing"
-                :aria-label="channelRule(item.id).excluded ? `Volver a incluir canal ${item.title}` : `Volver a ver Shorts de ${item.title}`" @click="changeChannelVisibility(item.id, false)"
-              >
-                {{ channelRule(item.id).excluded ? 'Volver a incluir canal' : 'Volver a ver' }}
-              </button>
-            </li>
-          </ul>
-        </details>
-        <p class="text-sm text-slate-600">Tus suscripciones · Últimos 30 días · Más antiguos primero</p>
-        <button type="button" class="queue-button" :disabled="refreshing || savingChannel" @click="refreshQueue">
-          {{ refreshing ? 'Actualizando…' : 'Actualizar' }}
-        </button>
+        <div class="mt-3 space-y-2">
+          <p v-if="error && error.kind !== 'partial_channel'" role="alert" class="text-sm text-red-800">{{ error.message }}</p>
+          <p v-if="channelError" role="alert" class="text-sm text-red-800">{{ channelError }}</p>
+          <p v-if="voteError" role="alert" class="text-sm text-red-800">{{ voteError }}</p>
+          <p v-if="referenceError && ready && progress" role="status">Se conserva tu posición guardada. {{ referenceError }}</p>
+          <p v-if="storageFailed" role="alert">No se ha podido guardar tu posición.</p>
+          <p v-if="failedChannelIds.length" role="status" class="text-sm text-slate-600">
+            {{ failedChannelIds.length === 1 ? 'No se pudo actualizar 1 canal.' : `No se pudieron actualizar ${formatInteger(failedChannelIds.length)} canales.` }}
+          </p>
+        </div>
       </template>
-      <NuxtLink to="/" class="flex min-h-11 w-fit items-center gap-2 text-sm font-semibold underline underline-offset-4">
-        <ArrowLeft class="size-4" aria-hidden="true" /> Volver al panel
-      </NuxtLink>
       <FirefoxInstallHelp />
     </div>
   </main>
@@ -345,6 +380,14 @@ onBeforeUnmount(() => {
 }
 .play-button.primary {
   @apply bg-red-700 hover:bg-red-800;
+}
+.shorts-panel {
+  container: shorts-panel / inline-size;
+}
+@container shorts-panel (min-width: 46rem) {
+  .shorts-tools {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
 }
 .queue-button {
   @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60;

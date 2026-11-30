@@ -228,6 +228,51 @@ describe('YouTube Data API client', () => {
     expect(pages).toEqual(['first', 'second'])
   })
 
+  it('creates a private watch later playlist and retries a saved video without duplicating it', async () => {
+    const writes: unknown[] = []
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input))
+      const playlists = url.pathname.endsWith('/playlists')
+      if (init?.method === 'POST') {
+        writes.push(JSON.parse(String(init.body)))
+        return jsonResponse({ id: playlists ? 'own-list' : 'saved' })
+      }
+      if (playlists) {
+        expect(url.searchParams.get('mine')).toBe('true')
+        return jsonResponse({ items: writes.length ? [{ id: 'own-list', snippet: { title: 'watch later - propia' } }] : [] })
+      }
+      expect(url.searchParams.get('videoId')).toBe('video-1')
+      expect(url.searchParams.get('playlistId')).toBe('own-list')
+      return jsonResponse({ items: writes.length === 2 ? [{ id: 'saved' }] : [] })
+    })
+    const client = createClient(fetcher)
+    await client.addToPlaylist('watch later - propia', 'video-1')
+    await client.addToPlaylist('watch later - propia', 'video-1')
+    expect(writes).toEqual([
+      { snippet: { title: 'watch later - propia' }, status: { privacyStatus: 'private' } },
+      { snippet: { playlistId: 'own-list', resourceId: { kind: 'youtube#video', videoId: 'video-1' } } }
+    ])
+  })
+
+  it('uses the existing Podcasts playlist across pages and reports a missing list before writing', async () => {
+    const writes: unknown[] = []
+    let available = true
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/playlists')) {
+        if (!url.searchParams.has('pageToken')) return jsonResponse({ items: [], nextPageToken: 'two' })
+        return jsonResponse({ items: available ? [{ id: 'pod-list', snippet: { title: 'podcasts' } }] : [] })
+      }
+      if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)))
+      return jsonResponse({ items: [] })
+    })
+    const client = createClient(fetcher)
+    await client.addToPlaylist('Podcasts', 'episode')
+    available = false
+    await expect(client.addToPlaylist('Podcasts', 'other')).rejects.toThrow(/No se encontró/)
+    expect(writes).toEqual([{ snippet: { playlistId: 'pod-list', resourceId: { kind: 'youtube#video', videoId: 'episode' } } }])
+  })
+
   it('sends one explicit YouTube vote and accepts the empty success response', async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
     await createClient(fetcher).likeVideo('vertical')

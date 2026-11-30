@@ -28,7 +28,7 @@ import {
   type YouTubeSyncManager,
   type YouTubeSyncState
 } from '~/lib/youtubeSync'
-import { clearVerticalProgress, writeVerticalProgress } from '~/lib/verticalQueue'
+import { clearVerticalProgress, writeVerticalProgress } from '~/lib/verticalProgress'
 import { watchloadData } from '~/lib/watchloadData'
 import type { PersonalSettings } from '../../shared/personal'
 import type { VerticalProgress } from '~/lib/verticalQueue'
@@ -48,14 +48,15 @@ export interface YouTubeWatchloadData {
   summary: ReturnType<typeof buildEligibleWatchload>['summary']
 }
 
-export function useYoutubeWatchload() {
+export function useYoutubeWatchload(preferCache = false) {
   const config = useRuntimeConfig()
-  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload()
+  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload(preferCache)
   const auth = useYoutubeAuth()
   const mockMode = import.meta.dev && isExplicitTrue(config.public.useYoutubeMock)
   const accountId = ref<string | null>(null)
   const syncState = ref<YouTubeSyncState | null>(null)
   const identityLoading = ref(false)
+  const mounted = ref(false)
   const identityError = ref<YouTubeSyncError | null>(null)
   const rankingByName = ref(false)
   const hiddenVideoIds = shallowRef(new Set<string>())
@@ -75,6 +76,13 @@ export function useYoutubeWatchload() {
   const error = computed(() => identityError.value ?? syncState.value?.error ?? null)
   const refreshing = computed(() => syncState.value?.refreshing ?? false)
   const failedChannelIds = computed(() => syncState.value?.snapshot?.failedChannelIds ?? [])
+
+  const startupState = computed(() => {
+    if (!mounted.value) return 'loading'
+    if (syncState.value?.snapshot || (!mockMode && auth.status.value !== 'connected')) return 'ready'
+    if (error.value && !identityLoading.value && !refreshing.value) return 'error'
+    return 'loading'
+  })
 
   function ensureSyncManager(): YouTubeSyncManager {
     if (!cache) {
@@ -109,7 +117,7 @@ export function useYoutubeWatchload() {
       unsubscribeSync?.()
       const manager = ensureSyncManager()
       unsubscribeSync = manager.subscribe(nextAccountId, handleSyncState)
-      await manager.open(nextAccountId)
+      await manager.open(nextAccountId, preferCache)
     } catch (error) {
       if (version !== sessionVersion) {
         return
@@ -266,6 +274,7 @@ export function useYoutubeWatchload() {
   }
 
   onMounted(() => {
+    mounted.value = true
     window.addEventListener('storage', syncPreferences)
     if (mockMode) {
       void openSession()
@@ -295,6 +304,7 @@ export function useYoutubeWatchload() {
 
   return {
     personal: false,
+    startupState,
     profile: ref<PersonalSettings | null>(null),
     voteClientId: computed(() => String(config.public.googleClientId)),
     rankingByName,
@@ -320,10 +330,9 @@ export function useYoutubeWatchload() {
     failedChannelIds,
     identityLoading: computed(() => identityLoading.value),
     mockMode,
-    getVerticalReference: (ids: string[], signal: AbortSignal) => client().getVerticalReference(ids, { signal }),
-    markCachedVideoLiked: (id: string, videoId: string) => {
-      if (mockMode) markMockVideoLiked(videoId)
-      return cache?.markVideoLiked(id, videoId)
+    markCachedVideoLiked: (id: string, videoId: string, likedAt: string) => {
+      if (mockMode) markMockVideoLiked(videoId, likedAt)
+      return cache?.markVideoLiked(id, videoId, likedAt)
     },
     refresh,
     refreshing,

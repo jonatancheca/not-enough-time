@@ -18,6 +18,8 @@ export interface PublishedVideo {
   /** Older snapshots only distinguished confirmed verticals. */
   isVertical?: boolean
   likedByMe?: boolean
+  /** A null value records a confirmed absence of a vote. Older snapshots omit this field. */
+  verticalLikedAt?: string | null
   liveStatus: YouTubeLiveStatus
   scheduledStartTime?: string
   actualStartTime?: string
@@ -35,6 +37,8 @@ export interface YouTubeUploadReference {
 export interface VerticalLike {
   id: string
   likedAt: string
+  /** A vote just sent from the player, awaiting YouTube's playlist timestamp. */
+  provisional?: true
 }
 
 export interface YouTubeRequestOptions {
@@ -50,6 +54,7 @@ export interface YouTubeClient {
     options?: YouTubeRequestOptions
   ): Promise<YouTubeUploadReference[]>
   getVideoLikes(videoIds: string[], options?: YouTubeRequestOptions): Promise<Map<string, boolean>>
+  listVerticalLikes(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike[]>
   listVideoDetails(videoIds: string[], options?: YouTubeRequestOptions): Promise<PublishedVideo[]>
 }
 

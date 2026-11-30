@@ -1,12 +1,11 @@
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { watchloadData } from '~/lib/watchloadData'
-import type { VerticalLike } from '~/lib/youtubeTypes'
 import type { VerticalProgress } from '~/lib/verticalQueue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
 import type { PersonalDashboard, PersonalSession } from '../../shared/personal'
 
-export function usePersonalWatchload() {
+export function usePersonalWatchload(preferCache = false) {
   const session = ref<PersonalSession & { clientId?: string }>({ status: 'disconnected', accountId: null, generation: null })
   const status = ref<YouTubeAuthStatus>('disconnected')
   const authError = ref<string | null>(null)
@@ -14,12 +13,20 @@ export function usePersonalWatchload() {
   const syncState = shallowRef<YouTubeSyncState | null>(null)
   const settings = ref<PersonalDashboard['settings'] | null>(null)
   const loading = ref(false)
+  const sessionChecked = ref(false)
+  const startupState = computed(() => {
+    if (syncState.value?.snapshot) return 'ready'
+    if (loading.value) return 'loading'
+    if (error.value && (!sessionChecked.value || status.value === 'connected')) return 'error'
+    return sessionChecked.value ? 'ready' : 'loading'
+  })
   let saveQueue: Promise<unknown> = Promise.resolve()
   let disposed = false
 
   const headers = () => ({ 'x-net-generation': session.value.generation ?? '' })
   async function inspect() {
     const result = await $fetch<PersonalSession & { clientId: string }>('/api/personal/session')
+    sessionChecked.value = true
     session.value = result
     status.value = result.status
     if (status.value !== 'connected') {
@@ -38,7 +45,7 @@ export function usePersonalWatchload() {
       await inspect()
       if (status.value !== 'connected' || !session.value.accountId) return
       const result = await $fetch<PersonalDashboard>(force ? '/api/personal/refresh' : '/api/personal/dashboard', {
-        method: force ? 'POST' : 'GET', headers: headers()
+        method: force ? 'POST' : 'GET', headers: { ...headers(), ...(preferCache ? { 'x-net-cache': 'shorts' } : {}) }
       })
       if (disposed) return
       settings.value = result.settings
@@ -48,9 +55,9 @@ export function usePersonalWatchload() {
         stale: result.status === 'stale', partial: result.status === 'partial', refreshing: false, error: error.value
       }
     } catch {
-      authError.value = 'No se pudo cargar la conexión. Vuelve a abrir la aplicación o pulsa Actualizar.'
+      authError.value = 'No se pudieron cargar los datos de YouTube. Vuelve a intentarlo.'
       error.value = new YouTubeSyncError(authError.value, { kind: 'network' })
-      await inspect().catch(() => {})
+      if (sessionChecked.value) await inspect().catch(() => {})
     } finally {
       loading.value = false
     }
@@ -106,6 +113,7 @@ export function usePersonalWatchload() {
 
   return {
     personal: true,
+    startupState,
     profile: settings,
     accountId: computed(() => settings.value?.preferences.accountId ?? null),
     auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
@@ -115,7 +123,7 @@ export function usePersonalWatchload() {
     data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null)),
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
-    markCachedVideoLiked: (_owner: string, id: string) => save('liked', { id }),
+    markCachedVideoLiked: (_owner: string, id: string, likedAt: string) => save('liked', { id, likedAt }),
     rankingByName: computed(() => settings.value?.rankingByName ?? false),
     async setRankingByName(byName: boolean) {
       const generation = session.value.generation
@@ -126,10 +134,6 @@ export function usePersonalWatchload() {
       if (settings.value) settings.value.minutes = minutes
       void save('minutes', { minutes }).catch(() => {})
     },
-    getVerticalReference: (videoIds: string[], signal: AbortSignal) =>
-      $fetch<{ reference: VerticalLike | null }>('/api/personal/vertical-reference', {
-        method: 'POST', headers: headers(), body: { videoIds }, signal, retry: 0
-      }).then((result) => result.reference),
     saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
     hiddenVideoIds: computed(() => new Set(settings.value?.hiddenVideoIds ?? [])),
     async setVideoHidden(id: string, hidden: boolean) {

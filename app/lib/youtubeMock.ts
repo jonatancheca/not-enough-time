@@ -220,15 +220,13 @@ function mockVerticalLikes(): VerticalLike[] {
   return stored ? JSON.parse(stored) : [{ id: 'science-solar', likedAt: '2000-01-01T00:00:00.000Z' }]
 }
 
-export function markMockVideoLiked(id: string) {
+export function markMockVideoLiked(id: string, likedAt: string) {
   const votes = mockVerticalLikes().filter((vote) => vote.id !== id)
-  votes.unshift({ id, likedAt: new Date().toISOString() })
+  votes.unshift({ id, likedAt })
   getBrowserLocalStorage()?.setItem(mockLikesKey, JSON.stringify(votes))
 }
 
-export function createMockYouTubeClient(now = new Date()): YouTubeClient & {
-  getVerticalReference(videoIds: string[]): Promise<VerticalLike | null>
-} {
+export function createMockYouTubeClient(now = new Date()): YouTubeClient {
   const videos = buildVideos(now)
 
   return {
@@ -253,9 +251,9 @@ export function createMockYouTubeClient(now = new Date()): YouTubeClient & {
       const likedIds = new Set(['dev-testing', 'history-archive', ...mockVerticalLikes().map((vote) => vote.id)])
       return new Map(videoIds.map((id) => [id, likedIds.has(id)]))
     },
-    async getVerticalReference(videoIds) {
+    async listVerticalLikes(videoIds) {
       const eligible = new Set(videoIds)
-      return mockVerticalLikes().find((vote) => eligible.has(vote.id)) ?? null
+      return mockVerticalLikes().filter((vote) => eligible.has(vote.id))
     },
     async listVideoDetails(videoIds) {
       const idSet = new Set(videoIds)

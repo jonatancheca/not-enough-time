@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GoogleOAuth2Api } from '../app/lib/youtubeAuth'
 import { loadGoogleOAuth2 } from '../app/lib/googleIdentity'
-import { createYouTubeVoter, YOUTUBE_VOTE_SCOPE } from '../app/lib/youtubeVote'
+import { createYouTubeActions, YOUTUBE_VOTE_SCOPE } from '../app/lib/youtubeVote'
 
 vi.mock('../app/lib/googleIdentity', () => ({ loadGoogleOAuth2: vi.fn() }))
 
@@ -37,7 +37,7 @@ afterEach(() => {
 describe('YouTube voting authorization', () => {
   it('requires an explicit vote, checks the account and reuses the session grant', async () => {
     const { fetcher, grants } = setup('owner')
-    const voter = createYouTubeVoter('client')
+    const voter = createYouTubeActions('client')
     expect(grants()).toBe(0)
     await voter.like('owner', 'first')
     await voter.like('owner', 'second')
@@ -50,14 +50,14 @@ describe('YouTube voting authorization', () => {
 
   it('refuses a grant for another channel before posting a rating', async () => {
     const { fetcher } = setup('other')
-    await expect(createYouTubeVoter('client').like('owner', 'video')).rejects.toThrow(/misma cuenta/)
+    await expect(createYouTubeActions('client').like('owner', 'video')).rejects.toThrow(/misma cuenta/)
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe('GET')
   })
 
   it('keeps a denied vote off YouTube', async () => {
     const { fetcher } = setup('owner', false)
-    await expect(createYouTubeVoter('client').like('owner', 'video')).rejects.toThrow(/no concedió/)
+    await expect(createYouTubeActions('client').like('owner', 'video')).rejects.toThrow(/no concedió/)
     expect(fetcher).not.toHaveBeenCalled()
   })
 })

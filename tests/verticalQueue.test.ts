@@ -35,6 +35,17 @@ describe('vertical queue', () => {
     expect(matchingVerticalProgress(legacy, null)).toBe(legacy)
   })
 
+  it('reconciles an in-player vote with its confirmed time and restarts for a later re-vote', () => {
+    const reference = { id: 'liked', likedAt: '2026-11-30T12:00:02.000Z' }
+    const saved = { id: 'advanced', publishedAt: now.toISOString(), seconds: 17, finished: false,
+      reference: { ...reference, provisional: true as const } }
+    const confirmed = { ...reference, likedAt: '2026-11-30T12:00:00.000Z' }
+    expect(matchingVerticalProgress(saved, confirmed)).toBe(saved)
+    expect(matchingVerticalProgress({ ...saved, reference }, confirmed)).toBeNull()
+    expect(matchingVerticalProgress(saved, { ...confirmed, likedAt: '2026-11-30T13:00:00.000Z' })).toBeNull()
+    expect(matchingVerticalProgress(saved, { ...confirmed, id: 'other' })).toBeNull()
+  })
+
   it('resumes a liked current video, then preserves pending videos with the same timestamp', () => {
     const first = video('a', 3)
     const second = video('b', 3, { likedByMe: true })

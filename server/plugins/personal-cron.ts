@@ -1,3 +1,4 @@
+import { cachedVerticalReference, getVerticalVideos } from '../../app/lib/verticalQueue'
 import { createServer } from 'node:http'
 import { readConnection } from '../utils/personalDatabase'
 import { personalDb, personalSnapshot } from '../utils/personalYoutube'
@@ -33,7 +34,12 @@ export default defineNitroPlugin((nitro) => {
       }
 
       const { updatedAt, subscriptions, videos } = state.snapshot
-      response.end(`${updatedAt} canales=${subscriptions.length} vídeos=${videos.length}\n`)
+      const shorts = getVerticalVideos(videos, new Date())
+      if (cachedVerticalReference(shorts) === undefined) {
+        response.writeHead(502).end('Actualización incompleta: faltan los votos de Shorts.\n')
+        return
+      }
+      response.end(`${updatedAt} canales=${subscriptions.length} vídeos=${videos.length} shorts=${shorts.length}\n`)
     } catch {
       response.writeHead(500).end('Error interno al actualizar YouTube.\n')
     }

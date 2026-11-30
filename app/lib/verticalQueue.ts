@@ -1,45 +1,10 @@
 import { videoOrientation } from './contentRules'
-import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences'
 import { isWithinWindow, WATCHLOAD_WINDOWS } from './watchload'
 import type { PublishedVideo, VerticalLike } from './youtubeTypes'
 
 import type { VerticalProgress } from '../../shared/personal'
 
 export type { VerticalProgress } from '../../shared/personal'
-
-export function verticalProgressKey(accountId: string) {
-  return `${APP_STORAGE_PREFIX}vertical-progress:${encodeURIComponent(accountId)}`
-}
-
-export function readVerticalProgress(accountId: string): VerticalProgress | null {
-  try {
-    const raw = getBrowserLocalStorage()?.getItem(verticalProgressKey(accountId))
-    if (!raw) return null
-    const value = JSON.parse(raw)
-    if (typeof value?.id !== 'string' || !value.id || typeof value.publishedAt !== 'string'
-      || !Number.isFinite(Date.parse(value.publishedAt)) || !Number.isFinite(value.seconds)
-      || value.seconds < 0 || typeof value.finished !== 'boolean') return null
-    return value
-  } catch {
-    return null
-  }
-}
-
-export function writeVerticalProgress(accountId: string, progress: VerticalProgress | null) {
-  try {
-    const storage = getBrowserLocalStorage()
-    if (!storage) return false
-    if (progress) storage.setItem(verticalProgressKey(accountId), JSON.stringify(progress))
-    else storage.removeItem(verticalProgressKey(accountId))
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function clearVerticalProgress(accountId: string) {
-  return writeVerticalProgress(accountId, null)
-}
 
 function comparePublication(a: Pick<PublishedVideo, 'id' | 'publishedAt'>, b: Pick<PublishedVideo, 'id' | 'publishedAt'>) {
   return Date.parse(a.publishedAt) - Date.parse(b.publishedAt) || a.id.localeCompare(b.id, 'en')
@@ -50,8 +15,24 @@ export function getVerticalVideos(videos: PublishedVideo[], now: Date) {
     && isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS.month)).sort(comparePublication)
 }
 
+export function cachedVerticalReference(videos: PublishedVideo[]): VerticalLike | null | undefined {
+  let latest: VerticalLike | null = null
+  for (const video of videos) {
+    if (video.verticalLikedAt === undefined) return undefined
+    if (video.verticalLikedAt && (!latest || video.verticalLikedAt > latest.likedAt)) {
+      latest = { id: video.id, likedAt: video.verticalLikedAt }
+    }
+  }
+  return latest
+}
+
 export function matchingVerticalProgress(progress: VerticalProgress | null, reference: VerticalLike | null) {
-  return progress?.reference?.id === reference?.id && progress?.reference?.likedAt === reference?.likedAt ? progress : null
+  const saved = progress?.reference
+  if (saved?.id !== reference?.id) return null
+  if (saved?.likedAt === reference?.likedAt) return progress
+  // YouTube timestamps a vote when it is processed, before the player receives confirmation.
+  if (saved?.provisional && reference && Math.abs(Date.parse(saved.likedAt) - Date.parse(reference.likedAt)) <= 60_000) return progress
+  return null
 }
 
 export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalProgress | null, reference: VerticalLike | null) {
