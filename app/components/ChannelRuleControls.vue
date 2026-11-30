@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CircleX, RotateCcw } from '@lucide/vue'
 import { CONTENT_CATEGORIES, showsAllCategories, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 
 defineProps<{ channelTitle: string, rule: ChannelContentRule }>()
@@ -6,9 +7,9 @@ const emit = defineEmits<{ ruleChange: [field: ChannelRuleField, value: boolean]
 </script>
 
 <template>
-  <fieldset class="grid min-w-0 gap-2 text-sm sm:grid-cols-2 xl:grid-cols-4">
+  <fieldset class="grid min-w-0 grid-cols-2 gap-2 text-sm md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
     <legend class="sr-only">Qué ver de {{ channelTitle }}</legend>
-    <label class="flex min-w-0 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700">
+    <label class="col-span-2 flex min-w-0 md:col-span-1 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700">
       <input
         type="checkbox" class="size-6 shrink-0 accent-red-600"
         :aria-label="`Ver todos los formatos de ${channelTitle}`"
@@ -19,7 +20,7 @@ const emit = defineEmits<{ ruleChange: [field: ChannelRuleField, value: boolean]
     </label>
     <label
       v-for="category in CONTENT_CATEGORIES" :key="category.key"
-      class="flex min-w-0 items-center gap-2 rounded-md border border-slate-200 p-3 text-slate-700"
+      class="flex min-w-0 items-center gap-1.5 rounded-md border border-slate-200 px-2 py-3 text-slate-700 sm:gap-2 sm:px-3"
     >
       <input
         type="checkbox" class="size-6 shrink-0 accent-red-600"
@@ -30,10 +31,11 @@ const emit = defineEmits<{ ruleChange: [field: ChannelRuleField, value: boolean]
       {{ category.label }}
     </label>
     <button
-      type="button" class="min-h-11 justify-self-start rounded-md border border-slate-300 px-3 font-semibold text-slate-700 hover:bg-slate-50"
+      type="button" class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-slate-300 px-2 sm:px-3 font-semibold text-slate-700 hover:bg-slate-50"
       :aria-label="`${rule.excluded ? 'Volver a incluir canal' : 'Excluir canal'} ${channelTitle}`"
       @click="emit('ruleChange', 'excluded', !rule.excluded)"
     >
+      <component :is="rule.excluded ? RotateCcw : CircleX" class="size-4 shrink-0" aria-hidden="true" />
       {{ rule.excluded ? 'Volver a incluir canal' : 'Excluir canal' }}
     </button>
   </fieldset>
