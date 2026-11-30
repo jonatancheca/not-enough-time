@@ -167,6 +167,43 @@ test('changes the latest publication as channel and format exclusions are toggle
   await expect(latest).toContainText(horizontal)
 })
 
+test.describe('Short publication time', () => {
+  test.use({ timezoneId: 'America/New_York', hasTouch: true })
+
+  test('reveals the local time with hover, keyboard and touch', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-30T10:35:19Z'))
+    await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+    await page.goto('./shorts/')
+
+    const date = page.getByRole('button', { name: 'Hora de publicación del 27/11/2026' })
+    const hour = page.getByText('23:35', { exact: true })
+    await expect(date.locator('time')).toHaveAttribute('datetime', '2026-11-28T04:35:19.000Z')
+    await expect(hour).toBeHidden()
+    await date.hover()
+    await expect(hour).toBeVisible()
+    await page.locator('#playing-title').hover()
+    await expect(hour).toBeHidden()
+
+    await page.getByRole('button', { name: 'Siguiente' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(date).toBeFocused()
+    await expect(date).toHaveAccessibleDescription('23:35')
+    await expect(hour).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(hour).toBeHidden()
+    await page.keyboard.press('Tab')
+    await date.tap()
+    await expect(hour).toBeVisible()
+    await date.tap()
+    await expect(hour).toBeHidden()
+
+    await page.getByRole('button', { name: 'Siguiente' }).click()
+    const nextDate = page.getByRole('button', { name: 'Hora de publicación del 29/11/2026' })
+    await nextDate.tap()
+    await expect(nextDate).toHaveAccessibleDescription('11:35')
+  })
+})
+
 test('vertical queue resumes the same second, votes independently and advances on end', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({

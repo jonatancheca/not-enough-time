@@ -271,7 +271,9 @@ onBeforeUnmount(() => {
         <div v-if="current" class="space-y-2">
           <div aria-live="polite">
             <h2 id="playing-title" class="text-xl font-semibold text-slate-950">{{ current.title }}</h2>
-            <p class="text-sm text-slate-600">{{ channel?.title }} · {{ new Date(current.publishedAt).toLocaleDateString('es-ES') }}</p>
+            <p class="text-sm text-slate-600">
+              {{ channel?.title }} · <ShortPublicationDate :key="current.id" :published-at="current.publishedAt" />
+            </p>
           </div>
           <p>{{ pending.length }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}</p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
