@@ -11,9 +11,12 @@ Como usuario del servicio y desde una copia del repositorio en homelab01:
 ```sh
 base="$HOME/.local/share/not-enough-time/backup-tools"
 install -d -m 700 "$base/ops" "$base/shared"
-install -m 600 ops/backup-r2.py ops/personal-backup.mjs "$base/ops/"
+install -m 600 ops/backup-r2.py ops/personal-backup.mjs ops/provision-kuma.py "$base/ops/"
 install -m 600 shared/personalToken.ts "$base/shared/"
 install -m 600 ops/not-enough-time-backup.service ops/not-enough-time-backup.timer "$HOME/.config/systemd/user/"
+python3 "$base/ops/provision-kuma.py"
+# Tras crear monitores, reinicia Kuma para cargarlos.
+systemctl --user restart uptime-kuma
 systemctl --user daemon-reload
 systemctl --user enable --now not-enough-time-backup.timer
 systemctl --user start not-enough-time-backup.service
@@ -21,7 +24,7 @@ systemctl --user list-timers not-enough-time-backup.timer
 journalctl --user -u not-enough-time-backup.service -n 25
 ```
 
-El servicio usa Node 24, Python 3 y `~/.local/bin/rclone` con el remoto `cloudflare-r2`. Configura el bucket `not-enough-time-backup` con acceso privado y concede lectura, escritura, listado y borrado de sus objetos al trabajo. En Uptime Kuma, crea el monitor push **Backup Not Enough Time** con intervalo de 26 horas y guarda su token en `~/.config/not-enough-time/backup-kuma-token` con permisos 0600. Se usa el servicio local en `127.0.0.1:3002`.
+El servicio usa Node 24, Python 3 y `~/.local/bin/rclone` con el remoto `cloudflare-r2`. Configura el bucket `not-enough-time-backup` con acceso privado y concede lectura, escritura, listado y borrado de sus objetos al trabajo. El script de aprovisionamiento se ejecuta por SSH como propietario del servicio Uptime Kuma. Añade los dos monitores en una transacción en la base local de Kuma, con el propietario de **Backup MisHistorias** y sus notificaciones predeterminadas. Al repetirlo verifica los monitores existentes. El monitor push **Backup Not Enough Time** admite 26 horas entre copias. Su token se genera en el servidor y se guarda con permisos 0600 en `~/.config/not-enough-time/backup-kuma-token`. El trabajo lo envía al servicio local en `127.0.0.1:3002`.
 
 El monitor HTTP de palabra clave **Not Enough Time** consulta cada minuto el manifiesto del origen en `http://127.0.0.1:3070/manifest.webmanifest`. Exige HTTP 200 y el texto `Not Enough Time`. Así detecta una caída de la aplicación sin necesitar el permiso de ningún perfil.
 
