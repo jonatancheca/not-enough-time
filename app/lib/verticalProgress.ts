@@ -23,11 +23,11 @@ export function readVerticalProgress(accountId: string): VerticalProgress | null
   }
 }
 
-export function writeVerticalProgress(accountId: string, progress: VerticalProgress | null) {
+export function writeVerticalProgress(accountId: string, progress: VerticalProgress | null, mode: 'checkpoint' | 'reset' = 'checkpoint') {
   try {
     const storage = getBrowserLocalStorage()
     if (!storage) return false
-    if (progress) storage.setItem(verticalProgressKey(accountId), JSON.stringify(mergeVerticalProgress(readVerticalProgress(accountId), progress)))
+    if (progress) storage.setItem(verticalProgressKey(accountId), JSON.stringify(mergeVerticalProgress(readVerticalProgress(accountId), progress, mode)))
     else storage.removeItem(verticalProgressKey(accountId))
     return true
   } catch {

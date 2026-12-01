@@ -79,7 +79,8 @@ export function createYouTubeActions(
   }
 
   return {
-    like: (accountId: string, videoId: string) => run(accountId, (client) => client.likeVideo(videoId, options)),
+    setLiked: (accountId: string, videoId: string, liked: boolean) => run(accountId, (client) => client.setVideoLiked(videoId, liked, options)),
+    removeFromWatchLater: (accountId: string, videoId: string) => run(accountId, (client) => client.removeFromWatchLater(videoId, options)),
     addToPlaylist: (accountId: string, title: VideoPlaylist, videoId: string) =>
       run(accountId, (client) => client.addToPlaylist(title, videoId, options)),
     close() {

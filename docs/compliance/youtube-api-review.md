@@ -87,7 +87,7 @@ Los requisitos de retención, revocación y borrado se aplican tanto al almacena
 
 La fase actual debe usar Google Auth Platform en estado **Testing** y permitir
 solo cuentas añadidas explícitamente como test users. La aplicación solicita
-`youtube.readonly` para consultar datos y `youtube.force-ssl` de forma incremental cuando se pulsa «Me gusta en YouTube» o se guarda un vídeo en una lista desde Vídeos recientes. Se usan `playlists.list`, `playlistItems.list` y `playlistItems.insert`. `playlists.insert` crea «watch later - propia» como privada la primera vez que se elige. El progreso se guarda por cuenta en SQLite en el servidor personal y en localStorage en la edición estática.
+`youtube.readonly` para consultar datos y `youtube.force-ssl` de forma incremental cuando se pulsa «Me gusta en YouTube» o se guarda un vídeo en una lista desde Vídeos recientes. Se usan `playlists.list`, `playlistItems.list`, `playlistItems.insert` y `playlistItems.delete`. El mosaico consulta ambas listas y retira de «watch later - propia» el vídeo votado desde su tarjeta. `playlists.insert` crea «watch later - propia» como privada la primera vez que se elige. El progreso se guarda por cuenta en SQLite en el servidor personal y en localStorage en la edición estática.
 
 La aplicación exige aceptación explícita del aviso de privacidad y de los
 términos antes de iniciar OAuth. El servidor personal carga el cliente OAuth desde su configuración privada. La edición estática usa `NUXT_PUBLIC_GOOGLE_CLIENT_ID`.

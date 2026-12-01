@@ -61,6 +61,13 @@ export function openPersonalDatabase(filename: string) {
         owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
       );`)
+    db.exec(`CREATE TABLE IF NOT EXISTS video_catalog_cache (
+      owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
+      key TEXT NOT NULL, updated INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(owner,key)
+    )`)
+    if (!db.prepare('PRAGMA table_info(hidden_video)').all().some((column) => column.name === 'reason')) {
+      db.exec('ALTER TABLE hidden_video ADD COLUMN reason TEXT NOT NULL DEFAULT \'legacy\'')
+    }
     const connectionColumns = db.prepare('PRAGMA table_info(connection)').all()
     if (connectionColumns.some((column) => column.name === 'minutes' && column.notnull === 1)) {
       db.exec(`ALTER TABLE connection RENAME COLUMN minutes TO legacy_minutes;
@@ -101,13 +108,13 @@ export function personalSettings(db: DatabaseSync, connection: Connection): Pers
   }
 }
 
-export function saveVerticalProgress(db: DatabaseSync, generation: string, next: VerticalProgress) {
+export function saveVerticalProgress(db: DatabaseSync, generation: string, next: VerticalProgress, mode: 'checkpoint' | 'reset' = 'checkpoint') {
   db.exec('BEGIN IMMEDIATE')
   try {
     const current = readConnection(db)
     if (current?.generation === generation) {
       const previous: VerticalProgress | null = current.progress ? JSON.parse(current.progress) : null
-      const merged = mergeVerticalProgress(previous, next)
+      const merged = mergeVerticalProgress(previous, next, mode)
       db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(merged), generation)
     }
     db.exec('COMMIT')
@@ -146,12 +153,30 @@ export function saveChannelRule(db: DatabaseSync, owner: string, channel: string
   }
 }
 
-export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string, hidden: boolean) {
+export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string, hidden: boolean, playlist = false) {
   if (hidden) {
-    db.prepare('INSERT INTO hidden_video(owner,video_id) VALUES(?,?) ON CONFLICT DO NOTHING').run(owner, videoId)
+    db.prepare(`INSERT INTO hidden_video(owner,video_id,reason) VALUES(?,?,?)
+      ON CONFLICT(owner,video_id) DO UPDATE SET reason=excluded.reason WHERE hidden_video.reason != 'discard'`)
+      .run(owner, videoId, playlist ? 'playlist' : 'discard')
+    if (playlist) db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=\'personal-lists\'').run(owner)
   } else {
     db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=?').run(owner, videoId)
   }
+}
+
+export function setCachedVideoLike(db: DatabaseSync, owner: string, videoId: string, likedAt: string | null) {
+  const info = 'info:' + videoId
+  if (likedAt !== null) {
+    db.prepare('INSERT OR REPLACE INTO video_catalog_cache(owner,key,updated,value) VALUES(?,?,?,?)').run(owner, info, Date.now(), 'null')
+  } else {
+    db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, info)
+  }
+  db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, 'personal-lists')
+  db.prepare(`UPDATE cache SET snapshot=json_set(snapshot, '$.videos[' || vote.key || '].likedByMe', json(?),
+    '$.videos[' || vote.key || '].verticalLikedAt', ?) FROM (
+      SELECT video.key FROM cache, json_each(cache.snapshot, '$.videos') AS video
+      WHERE cache.owner=? AND json_extract(video.value, '$.id')=? LIMIT 1
+    ) AS vote WHERE owner=?`).run(JSON.stringify(likedAt !== null), likedAt, owner, videoId, owner)
 }
 
 export function personalCache(db: DatabaseSync, connection: Connection): YouTubeCacheStore {

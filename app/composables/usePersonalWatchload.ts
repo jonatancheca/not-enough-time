@@ -1,15 +1,16 @@
+import type { PublishedVideo } from '~/lib/youtubeTypes'
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { requestPersonalVoteToken } from '~/lib/personalVote'
 import { watchloadData } from '~/lib/watchloadData'
 import type { VerticalProgress } from '~/lib/verticalQueue'
 import type { YouTubeAuthStatus } from '~/lib/youtubeAuth'
-import type { PersonalDashboard, PersonalSession } from '../../shared/personal'
+import type { PersonalDashboard, PersonalSession, ShortPublication } from '../../shared/personal'
 
 // Client-side navigation can open the dashboard while the player is still saving.
 let saveQueue: Promise<unknown> = Promise.resolve()
 
-export function usePersonalWatchload(preferCache = false) {
+export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
   const session = ref<PersonalSession & { clientId?: string }>({ status: 'disconnected', accountId: null, generation: null })
   const status = ref<YouTubeAuthStatus>('disconnected')
   const authError = ref<string | null>(null)
@@ -47,7 +48,7 @@ export function usePersonalWatchload(preferCache = false) {
     try {
       await saveQueue
       await inspect()
-      if (status.value !== 'connected' || !session.value.accountId) return
+      if (status.value !== 'connected' || !session.value.accountId || catalogOnly) return
       const result = await $fetch<PersonalDashboard>(force ? '/api/personal/refresh' : '/api/personal/dashboard', {
         method: force ? 'POST' : 'GET', headers: { ...headers(), ...(preferCache ? { 'x-net-cache': 'shorts' } : {}) }
       })
@@ -87,13 +88,15 @@ export function usePersonalWatchload(preferCache = false) {
     }
   }
 
-  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
+  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
     const requestHeaders = headers()
     const saved = saveQueue.then(() => $fetch<T>('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
     }))
     saveQueue = saved.catch(() => {
-      error.value = new YouTubeSyncError('No se pudo guardar el cambio en el servidor. Pulsa Actualizar y vuelve a intentarlo.', { kind: 'network' })
+      if (action !== 'reset-progress') {
+        error.value = new YouTubeSyncError('No se pudo guardar el cambio en el servidor. Pulsa Actualizar y vuelve a intentarlo.', { kind: 'network' })
+      }
     })
     return saved
   }
@@ -117,12 +120,15 @@ export function usePersonalWatchload(preferCache = false) {
 
   return {
     personal: true,
+    catalogPage: (cursor: string | null) => $fetch<{ videos: PublishedVideo[], next: string | null }>('/api/personal/videos', {
+      method: 'POST', headers: headers(), body: { cursor }
+    }),
     startupState,
     profile: settings,
-    accountId: computed(() => settings.value?.preferences.accountId ?? null),
+    accountId: computed(() => catalogOnly ? session.value.accountId : settings.value?.preferences.accountId ?? null),
     auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
     async requestVoteToken(signal: AbortSignal, showConsentLink: (url: string) => void) {
-      const owner = settings.value?.preferences.accountId
+      const owner = catalogOnly ? session.value.accountId : settings.value?.preferences.accountId
       const active = await $fetch<PersonalSession & { clientId?: string }>('/api/personal/session', { signal })
       signal.throwIfAborted()
       if (!owner || owner !== active.accountId || active.status !== 'connected' || !active.generation) {
@@ -144,7 +150,7 @@ export function usePersonalWatchload(preferCache = false) {
     data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null, settings.value?.progress ?? null, hiddenVideoIds.value)),
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
-    markCachedVideoLiked: (_owner: string, id: string, likedAt: string) => save('liked', { id, likedAt }),
+    setCachedVideoLike: (_owner: string, id: string, likedAt: string | null) => save('liked', { id, likedAt }),
     rankingByName: computed(() => settings.value?.rankingByName ?? false),
     async setRankingByName(byName: boolean) {
       const generation = session.value.generation
@@ -158,10 +164,16 @@ export function usePersonalWatchload(preferCache = false) {
       if (!disposed && settings.value && session.value.generation === generation) settings.value.minutes = minutes
     },
     saveProgress: (progress: VerticalProgress) => save('progress', { ...progress }),
-    hiddenVideoIds,
-    async setVideoHidden(id: string, hidden: boolean) {
+    async resetProgress({ id, publishedAt }: ShortPublication) {
       const generation = session.value.generation
-      await save('hidden-video', { id, hidden })
+      const progress = await save<VerticalProgress>('reset-progress', { id, publishedAt })
+      if (!disposed && settings.value && session.value.generation === generation) settings.value.progress = progress
+      return progress
+    },
+    hiddenVideoIds,
+    async setVideoHidden(id: string, hidden: boolean, playlist = false) {
+      const generation = session.value.generation
+      await save('hidden-video', { id, hidden, ...(playlist && { playlist }) })
       if (disposed || !settings.value || session.value.generation !== generation) return
       const ids = new Set(settings.value.hiddenVideoIds)
       if (hidden) ids.add(id)

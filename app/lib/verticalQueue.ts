@@ -37,7 +37,14 @@ export function manualShortMark(progress: VerticalProgress | null) {
   return laterPublication(progress.watchedThrough ?? null, completed)
 }
 
-export function mergeVerticalProgress(previous: VerticalProgress | null, next: VerticalProgress): VerticalProgress {
+export function resetToLikedShort({ id, publishedAt }: ShortPublication): VerticalProgress {
+  return { id, publishedAt, seconds: 0, finished: true, reference: { id }, watchedThrough: { id, publishedAt }, resetId: crypto.randomUUID() }
+}
+
+export function mergeVerticalProgress(previous: VerticalProgress | null, next: VerticalProgress, mode: 'checkpoint' | 'reset' = 'checkpoint'): VerticalProgress {
+  if (mode === 'reset') return next
+  // An older player can still send a checkpoint after another tab has reset the queue.
+  if (previous && previous.resetId !== next.resetId) return previous
   const watchedThrough = laterPublication(manualShortMark(previous), manualShortMark(next))
   const keepsLegacyPosition = !watchedThrough && previous?.watchedThrough === undefined && previous?.id === next.id
     && previous.reference?.id === next.reference?.id

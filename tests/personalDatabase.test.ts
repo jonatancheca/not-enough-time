@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, saveVerticalProgress, setVideoHidden } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
+import { resetToLikedShort } from '../app/lib/verticalQueue'
 
 describe('personal SQLite storage', () => {
   let dir: string
@@ -15,6 +16,25 @@ describe('personal SQLite storage', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('distinguishes old hides, playlist saves and explicit discards when reopening SQLite', () => {
+    const filename = join(dir, 'catalog.sqlite3')
+    let db = openPersonalDatabase(filename)
+    db.prepare('INSERT INTO connection(singleton,owner,generation) VALUES(1,\'owner\',\'session\')').run()
+    db.exec('ALTER TABLE hidden_video DROP COLUMN reason; INSERT INTO hidden_video VALUES(\'owner\',\'old\')')
+    db.close()
+    db = openPersonalDatabase(filename)
+    setVideoHidden(db, 'owner', 'saved', true, true)
+    setVideoHidden(db, 'owner', 'discarded', true)
+    setVideoHidden(db, 'owner', 'discarded', true, true)
+    expect(db.prepare('SELECT video_id,reason FROM hidden_video ORDER BY video_id').all()).toEqual([
+      { video_id: 'discarded', reason: 'discard' }, { video_id: 'old', reason: 'legacy' }, { video_id: 'saved', reason: 'playlist' }
+    ])
+    db.prepare('INSERT INTO video_catalog_cache VALUES(\'owner\',\'info:test\',1,\'null\')').run()
+    db.exec('DELETE FROM connection')
+    expect(db.prepare('SELECT * FROM video_catalog_cache').all()).toEqual([])
+    db.close()
   })
 
   it('reopens the profile, resumes playback and decrypts a durable grant', async () => {
@@ -62,10 +82,16 @@ describe('personal SQLite storage', () => {
       expect(personalSettings(db, readConnection(db)!).progress?.watchedThrough).toEqual({ id: progress.id, publishedAt: progress.publishedAt })
       expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       const cache = personalCache(db, c)
-      const snapshot: YouTubeCacheSnapshot = { version: 1, accountId: c.owner, subscriptions: [], videos: [],
+      const short = { id: 'short', channelId: 'subscription', title: 'Short', publishedAt: progress.publishedAt, liveStatus: 'none' as const,
+        durationIso: 'PT1M', durationSeconds: 60, thumbnailUrl: '', url: '' }
+      const snapshot: YouTubeCacheSnapshot = { version: 1, accountId: c.owner, subscriptions: [], videos: [short],
         channelUpdatedAt: {}, updatedAt: new Date(0).toISOString(), lastCompleteSyncAt: null, failedChannelIds: [] }
       await cache.put(snapshot)
       expect(await cache.get(c.owner)).toEqual(snapshot)
+      setCachedVideoLike(db, c.owner, short.id, progress.publishedAt)
+      expect((await cache.get(c.owner))?.videos[0]).toEqual({ ...short, likedByMe: true, verticalLikedAt: progress.publishedAt })
+      setCachedVideoLike(db, c.owner, short.id, null)
+      expect((await cache.get(c.owner))?.videos[0]).toEqual({ ...short, likedByMe: false, verticalLikedAt: null })
       expect(await cache.purgeExpired()).toBe(1)
       expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       db.prepare('DELETE FROM connection').run()
@@ -73,6 +99,24 @@ describe('personal SQLite storage', () => {
       await cache.put(snapshot)
       expect(await cache.get(c.owner)).toBeNull()
       expect(db.prepare('SELECT * FROM channel_rule').all()).toEqual([])
+    } finally { db.close() }
+  })
+
+  it('persists a Shorts reset and ignores checkpoints from before that reset', () => {
+    const filename = join(dir, 'personal.sqlite3')
+    let db = openPersonalDatabase(filename)
+    try {
+      db.prepare('INSERT INTO connection(singleton,owner,generation) VALUES(1,?,?)').run('owner', 'generation')
+      const old = { id: 'later', publishedAt: '2026-11-30T12:00:00Z', seconds: 0, finished: true }
+      saveVerticalProgress(db, 'generation', old)
+      const reset = resetToLikedShort({ id: 'liked', publishedAt: '2026-11-20T12:00:00Z' })
+      saveVerticalProgress(db, 'generation', reset, 'reset')
+      saveVerticalProgress(db, 'generation', old)
+      db.close()
+      db = openPersonalDatabase(filename)
+      expect(personalSettings(db, readConnection(db)!).progress).toEqual(reset)
+      saveVerticalProgress(db, 'generation', { ...old, resetId: reset.resetId })
+      expect(personalSettings(db, readConnection(db)!).progress?.watchedThrough?.id).toBe(old.id)
     } finally { db.close() }
   })
 

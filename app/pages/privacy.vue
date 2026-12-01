@@ -76,11 +76,13 @@ useSeoMeta({
               También se consulta la orientación de los vídeos cuando está disponible. El reproductor oficial usa la sesión de YouTube del navegador.
             </p>
             <p class="mt-3">
-              Al votar en Mis Shorts o guardar en una lista desde Vídeos recientes, la aplicación solicita el permiso adicional
+              Al votar en Mis Shorts o Mis vídeos, o guardar en una lista desde Vídeos recientes, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto o añadir el vídeo a la lista elegida en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
+              Mis vídeos consulta el contenido de «Podcasts» y «watch later - propia». Dar «Me gusta» desde una tarjeta retira el vídeo de «watch later - propia» si estaba guardado.
               El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual. Al pulsar «Siguiente», guarda el identificador y la fecha de publicación del Short que dejas para estimar qué Shorts has visto.
             </p>
             <p v-if="personal" class="mt-3">
+              El servidor conserva en SQLite las páginas del mosaico, las pertenencias a estas listas y los votos consultados. La caché se reutiliza durante una hora y se purga a los 30 días.
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.
               Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube. Al autorizar un voto, el servidor conserva el token de escritura en memoria hasta que lo recoge el reproductor o pasan diez minutos.
             </p>

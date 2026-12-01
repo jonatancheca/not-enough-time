@@ -40,12 +40,12 @@ describe('YouTube voting authorization', () => {
     const { fetcher, grants } = setup('owner')
     const voter = createYouTubeActions('client')
     expect(grants()).toBe(0)
-    await voter.like('owner', 'first')
-    await voter.like('owner', 'second')
+    await voter.setLiked('owner', 'first', true)
+    await voter.setLiked('owner', 'first', false)
     expect(grants()).toBe(1)
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'POST', 'POST'])
     voter.close()
-    await expect(voter.like('owner', 'late')).rejects.toThrow()
+    await expect(voter.setLiked('owner', 'late', false)).rejects.toThrow()
     expect(fetcher).toHaveBeenCalledTimes(3)
   })
 
@@ -58,24 +58,24 @@ describe('YouTube voting authorization', () => {
       complete = resolve
     })).mockResolvedValue(token)
     const voter = createYouTubeActions('client', consent)
-    const timedOut = expect(voter.like('owner', 'abandoned')).rejects.toThrow(/Google no respondió/)
+    const timedOut = expect(voter.setLiked('owner', 'abandoned', true)).rejects.toThrow(/Google no respondió/)
     await vi.advanceTimersByTimeAsync(120_000)
     await timedOut
     complete(token)
-    await voter.like('owner', 'retry')
+    await voter.setLiked('owner', 'retry', true)
     expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => new URL(String(url)).searchParams.get('id'))).toEqual(['retry'])
   })
 
   it('refuses a grant for another channel before posting a rating', async () => {
     const { fetcher } = setup('other')
-    await expect(createYouTubeActions('client').like('owner', 'video')).rejects.toThrow(/misma cuenta/)
+    await expect(createYouTubeActions('client').setLiked('owner', 'video', false)).rejects.toThrow(/misma cuenta/)
     expect(fetcher).toHaveBeenCalledTimes(1)
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe('GET')
   })
 
   it('keeps a denied vote off YouTube', async () => {
     const { fetcher } = setup('owner', false)
-    await expect(createYouTubeActions('client').like('owner', 'video')).rejects.toThrow(/no concedió/)
+    await expect(createYouTubeActions('client').setLiked('owner', 'video', true)).rejects.toThrow(/no concedió/)
     expect(fetcher).not.toHaveBeenCalled()
   })
 })

@@ -2,9 +2,10 @@
 import { loadYouTubePlayer, type YouTubePlayer } from '~/lib/youtubePlayer'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
-const props = defineProps<{ video: PublishedVideo, start: number, autoplay: boolean }>()
+const props = defineProps<{ video: PublishedVideo, start: number, autoplay: boolean, resetId?: string, mosaic?: boolean }>()
 const emit = defineEmits<{
-  position: [id: string, seconds: number]
+  ended: []
+  position: [id: string, seconds: number, resetId?: string]
 }>()
 const frame = ref<HTMLIFrameElement | null>(null)
 const error = ref('')
@@ -54,7 +55,7 @@ function save() {
   if (!started || !player || !isSelectedVideo()) return
   const seconds = player.getCurrentTime()
   if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) {
-    emit('position', props.video.id, Math.floor(seconds))
+    emit('position', props.video.id, Math.floor(seconds), props.resetId)
   }
 }
 
@@ -80,16 +81,19 @@ onMounted(async () => {
             error.value = ''
           }
           if (data === 2 || data === 0) save()
-          if (data === 0) started = false
+          if (data === 0) {
+            started = false
+            emit('ended')
+          }
         },
         onError() {
-          if (active) error.value = 'Este vídeo no se puede reproducir aquí. Puedes abrirlo en YouTube o pasar al siguiente.'
+          if (active) error.value = 'Este vídeo no se puede reproducir aquí. Puedes abrirlo en YouTube.'
         }
       }
     })
-    timer = setInterval(save, 1000)
+    if (!props.mosaic) timer = setInterval(save, 1000)
   } catch {
-    if (active) error.value = 'No se pudo conectar con los controles de YouTube. Puedes avanzar con «Siguiente».'
+    if (active) error.value = 'No se pudo conectar con los controles de YouTube.'
   }
 })
 

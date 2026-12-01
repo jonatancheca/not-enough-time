@@ -1,3 +1,4 @@
+import type { CatalogClient, VideoPlaylist } from './youtubeApi'
 import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences'
 import { parseYouTubeDurationToSeconds } from './watchload'
 import type { PublishedVideo, SubscribedChannel, VerticalLike, YouTubeClient } from './youtubeTypes'
@@ -220,16 +221,37 @@ function mockVerticalLikes(): VerticalLike[] {
   return stored ? JSON.parse(stored) : [{ id: 'science-solar', likedAt: '2000-01-01T00:00:00.000Z' }]
 }
 
-export function markMockVideoLiked(id: string, likedAt: string) {
+export function setMockVideoLike(id: string, likedAt: string | null) {
   const votes = mockVerticalLikes().filter((vote) => vote.id !== id)
-  votes.unshift({ id, likedAt })
+  if (likedAt !== null) votes.unshift({ id, likedAt })
   getBrowserLocalStorage()?.setItem(mockLikesKey, JSON.stringify(votes))
 }
 
-export function createMockYouTubeClient(now = new Date()): YouTubeClient {
+function mockPlaylist(title: VideoPlaylist): string[] {
+  return JSON.parse(getBrowserLocalStorage()?.getItem(APP_STORAGE_PREFIX + 'mock-list:' + title) ?? '[]')
+}
+
+export function changeMockPlaylist(title: VideoPlaylist, id: string, add: boolean) {
+  const ids = new Set(mockPlaylist(title))
+  if (add) ids.add(id)
+  else ids.delete(id)
+  getBrowserLocalStorage()?.setItem(APP_STORAGE_PREFIX + 'mock-list:' + title, JSON.stringify([...ids]))
+}
+
+export function createMockYouTubeClient(now = new Date()): YouTubeClient & CatalogClient {
   const videos = buildVideos(now)
 
   return {
+    async findPlaylists() {
+      return { 'Podcasts': ['Podcasts'], 'watch later - propia': ['watch later - propia'] }
+    },
+    async listUploadPlaylists(ids) {
+      return ids.map((id) => ({ playlistId: id, channelId: id }))
+    },
+    async playlistPage(playlistId) {
+      const list = playlistId === 'Podcasts' || playlistId === 'watch later - propia' ? mockPlaylist(playlistId) : null
+      return { items: videos.filter((video) => list ? list.includes(video.id) : video.channelId === playlistId) }
+    },
     async getMyChannelId() {
       return delay('mock-youtube-account')
     },

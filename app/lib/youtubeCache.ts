@@ -31,7 +31,7 @@ export interface IndexedDbYouTubeCacheOptions {
 }
 
 export interface IndexedDbYouTubeCacheStore extends YouTubeCacheStore {
-  markVideoLiked(accountId: string, videoId: string, likedAt: string): Promise<void>
+  setVideoLike(accountId: string, videoId: string, likedAt: string | null): Promise<void>
   close(): void
 }
 
@@ -101,7 +101,7 @@ export function createIndexedDbYouTubeCache(
     await done
   }
 
-  async function markVideoLiked(accountId: string, videoId: string, likedAt: string) {
+  async function setVideoLike(accountId: string, videoId: string, likedAt: string | null) {
     const database = await openDatabase()
     const transaction = database.transaction(SNAPSHOT_STORE, 'readwrite')
     const done = transactionDone(transaction)
@@ -111,7 +111,7 @@ export function createIndexedDbYouTubeCache(
       const snapshot = parseSnapshot(request.result, accountId)
       const video = snapshot?.videos.find((item) => item.id === videoId)
       if (snapshot && video) {
-        video.likedByMe = true
+        video.likedByMe = likedAt !== null
         video.verticalLikedAt = likedAt
         store.put(snapshot)
       }
@@ -168,7 +168,7 @@ export function createIndexedDbYouTubeCache(
     get,
     put,
     delete: deleteSnapshot,
-    markVideoLiked,
+    setVideoLike,
     purgeExpired,
     close() {
       void databasePromise?.then((database) => database.close())

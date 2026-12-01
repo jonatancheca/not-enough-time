@@ -69,9 +69,18 @@ Publicación que la persona ha decidido apartar de «Vídeos recientes» y de la
 _Evitar_: Vídeo visto, canal excluido
 
 **Short de referencia**:
-El más reciente por orden de publicación entre el último Short que la persona dejó al pulsar «Siguiente» y los Shorts disponibles con «Me gusta». Ese Short y los anteriores en la cola cuentan como vistos para todos los canales de la cuenta.
+El más reciente por orden de publicación entre la marca de avance y los Shorts disponibles con «Me gusta». Ese Short y los anteriores en la cola cuentan como vistos para todos los canales de la cuenta.
 _Evitar_: Último vídeo visto estimado, último Short publicado
+
+**Marca de avance de Shorts**:
+Short hasta el que la persona ha avanzado con «Siguiente». Al restablecer la fecha del último visto, la marca pasa al Short disponible con «Me gusta» de publicación más reciente.
 
 **Cola de Shorts**:
 Secuencia de Shorts disponibles de los canales suscritos, del más antiguo al más reciente y con un orden estable entre publicaciones simultáneas. Continúa después del Short de referencia y conserva el punto de reproducción del Short actual hasta que la persona decide avanzar.
 _Evitar_: Tiempo pendiente estimado por canal
+
+**Mis vídeos**
+Selección personal de vídeos horizontales de los canales que permiten «Vídeos» y de la lista «watch later - propia», de cualquier antigüedad. Guardar un vídeo en esa lista lo incluye incluso si su canal está excluido o la persona no lo sigue. Se omiten los directos, los vídeos descartados con «No quiero verlo», los vistos y los de «Podcasts».
+
+**Vídeo visto en «Mis vídeos»**
+Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».

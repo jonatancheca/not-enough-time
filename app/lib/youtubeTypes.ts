@@ -10,6 +10,7 @@ export interface PublishedVideo {
   channelId: string
   title: string
   publishedAt: string
+  channelTitle?: string
   durationIso: string
   durationSeconds: number
   thumbnailUrl: string

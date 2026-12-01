@@ -20,7 +20,7 @@ import { rankingOrderKey, readRankingByName, writeRankingByName } from '~/lib/ra
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
 import { createIndexedDbYouTubeCache } from '~/lib/youtubeCache'
 import { createYouTubeSnapshotLoader, loadYouTubeAccountId } from '~/lib/youtubeLoader'
-import { createMockYouTubeClient, markMockVideoLiked } from '~/lib/youtubeMock'
+import { createMockYouTubeClient, setMockVideoLike } from '~/lib/youtubeMock'
 import {
   createYouTubeSyncManager,
   normalizeYouTubeSyncError,
@@ -30,17 +30,17 @@ import {
 } from '~/lib/youtubeSync'
 import { clearVerticalProgress, readVerticalProgress, verticalProgressKey, writeVerticalProgress } from '~/lib/verticalProgress'
 import { watchloadData } from '~/lib/watchloadData'
-import type { PersonalSettings } from '../../shared/personal'
-import type { VerticalProgress } from '~/lib/verticalQueue'
+import type { PersonalSettings, ShortPublication } from '../../shared/personal'
+import { resetToLikedShort, type VerticalProgress } from '~/lib/verticalQueue'
 import { clearDailyCapacityMinutes, dailyCapacityStorageKey, loadDailyCapacityMinutes, saveDailyCapacityMinutes } from '~/lib/viewingCapacity'
 
 export const MOCK_YOUTUBE_ACCOUNT_ID = 'mock-youtube-account'
 
 export type YouTubeWatchloadData = NonNullable<ReturnType<typeof watchloadData>>
 
-export function useYoutubeWatchload(preferCache = false) {
+export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
   const config = useRuntimeConfig()
-  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload(preferCache)
+  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload(preferCache, catalogOnly)
   const auth = useYoutubeAuth()
   const mockMode = import.meta.dev && isExplicitTrue(config.public.useYoutubeMock)
   const accountId = ref<string | null>(null)
@@ -307,6 +307,7 @@ export function useYoutubeWatchload(preferCache = false) {
 
   return {
     personal: false,
+    catalogPage: undefined,
     startupState,
     profile: ref<PersonalSettings | null>(null),
     requestVoteToken: undefined,
@@ -326,6 +327,12 @@ export function useYoutubeWatchload(preferCache = false) {
     saveProgress: async (progress: VerticalProgress) => {
       if (!accountId.value || !writeVerticalProgress(accountId.value, progress)) throw new Error('No se pudo guardar la posición.')
     },
+    async resetProgress(reference: ShortPublication) {
+      const progress = resetToLikedShort(reference)
+      if (!accountId.value || !writeVerticalProgress(accountId.value, progress, 'reset')) throw new Error('No se pudo restablecer la fecha.')
+      verticalProgress.value = progress
+      return progress
+    },
     accountId: computed(() => accountId.value),
     auth,
     channelRule,
@@ -336,19 +343,19 @@ export function useYoutubeWatchload(preferCache = false) {
     failedChannelIds,
     identityLoading: computed(() => identityLoading.value),
     mockMode,
-    markCachedVideoLiked: (id: string, videoId: string, likedAt: string) => {
-      if (mockMode) markMockVideoLiked(videoId, likedAt)
-      return cache?.markVideoLiked(id, videoId, likedAt)
+    setCachedVideoLike: (id: string, videoId: string, likedAt: string | null) => {
+      if (mockMode) setMockVideoLike(videoId, likedAt)
+      return cache?.setVideoLike(id, videoId, likedAt)
     },
     refresh,
     refreshing,
     syncState: computed(() => syncState.value),
     updateRule,
     hiddenVideoIds,
-    async setVideoHidden(id: string, hidden: boolean) {
+    async setVideoHidden(id: string, hidden: boolean, playlist = false) {
       const owner = accountId.value
       if (!owner) throw new Error('Conecta la cuenta para guardar el cambio.')
-      storeHiddenVideo(owner, id, hidden)
+      storeHiddenVideo(owner, id, hidden, playlist)
       hiddenVideoIds.value = readHiddenVideos(owner)
     }
   }

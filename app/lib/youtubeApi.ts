@@ -54,13 +54,25 @@ interface YouTubeListResponse {
   nextPageToken?: string
 }
 
+export interface CatalogPage {
+  items: YouTubeUploadReference[]
+  nextPageToken?: string
+}
+
+export interface CatalogClient extends Pick<YouTubeClient, 'listVideoDetails' | 'getVideoLikes'> {
+  listUploadPlaylists(channelIds: string[], options?: YouTubeRequestOptions): Promise<UploadPlaylist[]>
+  findPlaylists(options?: YouTubeRequestOptions): Promise<Record<VideoPlaylist, string[]>>
+  playlistPage(playlistId: string, pageToken?: string, options?: YouTubeRequestOptions): Promise<CatalogPage>
+}
+
 interface UploadPlaylist {
   channelId: string
   playlistId: string
 }
 
-export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient & {
-  likeVideo(videoId: string, options?: YouTubeRequestOptions): Promise<void>
+export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTubeClient & CatalogClient & {
+  removeFromWatchLater(videoId: string, options?: YouTubeRequestOptions): Promise<void>
+  setVideoLiked(videoId: string, liked: boolean, options?: YouTubeRequestOptions): Promise<void>
   addToPlaylist(title: VideoPlaylist, videoId: string, options?: YouTubeRequestOptions): Promise<void>
   getVerticalReference(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike | null>
 } {
@@ -68,7 +80,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
   const now = options.now ?? (() => new Date())
 
   async function send(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     resource: string,
     query: Record<string, string>,
     requestOptions?: YouTubeRequestOptions,
@@ -124,8 +136,8 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     return response
   }
 
-  async function likeVideo(videoId: string, requestOptions?: YouTubeRequestOptions) {
-    await send('POST', 'videos/rate', { id: videoId, rating: 'like' }, requestOptions)
+  async function setVideoLiked(videoId: string, liked: boolean, requestOptions?: YouTubeRequestOptions) {
+    await send('POST', 'videos/rate', { id: videoId, rating: liked ? 'like' : 'none' }, requestOptions)
   }
 
   async function request(
@@ -151,8 +163,8 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     }
   }
 
-  async function addToPlaylist(title: VideoPlaylist, videoId: string, requestOptions?: YouTubeRequestOptions) {
-    const matches = new Set<string>()
+  async function findPlaylists(requestOptions?: YouTubeRequestOptions) {
+    const result: Record<VideoPlaylist, string[]> = { 'Podcasts': [], 'watch later - propia': [] }
     let pageToken: string | undefined
     do {
       const page = await request('playlists', {
@@ -160,12 +172,51 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
         fields: 'nextPageToken,items(id,snippet/title)', ...(pageToken ? { pageToken } : {})
       }, requestOptions)
       for (const item of page.items) {
-        if (isRecord(item) && typeof item.id === 'string' && isRecord(item.snippet)
-          && stringValue(item.snippet.title)?.toLowerCase() === title.trim().toLowerCase()) matches.add(item.id)
+        if (!isRecord(item) || typeof item.id !== 'string' || !isRecord(item.snippet)) continue
+        const title = stringValue(item.snippet.title)?.trim().toLowerCase()
+        if (title === 'podcasts') result.Podcasts.push(item.id)
+        if (title === 'watch later - propia') result['watch later - propia'].push(item.id)
       }
       pageToken = page.nextPageToken
     } while (pageToken)
 
+    return result
+  }
+
+  async function playlistPage(playlistId: string, pageToken?: string, options?: YouTubeRequestOptions): Promise<CatalogPage> {
+    const page = await request('playlistItems', {
+      playlistId, part: 'snippet,contentDetails', maxResults: String(MAX_BATCH_SIZE),
+      ...(pageToken && { pageToken })
+    }, options)
+    return {
+      items: page.items.flatMap((item) => normalizeUploadReference(item, '') ?? []),
+      nextPageToken: page.nextPageToken
+    }
+  }
+
+  async function removeFromWatchLater(videoId: string, options?: YouTubeRequestOptions) {
+    const matches = (await findPlaylists(options))['watch later - propia']
+    if (matches.length > 1) throw new Error('Tienes varias listas «watch later - propia». Dales nombres distintos.')
+    const playlistId = matches[0]
+    if (!playlistId) return
+    const entries = new Set<string>()
+    let pageToken: string | undefined
+    do {
+      const page = await request('playlistItems', { playlistId, videoId, part: 'id', maxResults: '50', ...(pageToken && { pageToken }) }, options)
+      for (const item of page.items) if (isRecord(item) && typeof item.id === 'string') entries.add(item.id)
+      pageToken = page.nextPageToken
+    } while (pageToken)
+    for (const id of entries) {
+      try {
+        await send('DELETE', 'playlistItems', { id }, options)
+      } catch (error) {
+        if (!(error instanceof YouTubeApiError && error.status === 404 && error.reason === 'playlistItemNotFound')) throw error
+      }
+    }
+  }
+
+  async function addToPlaylist(title: VideoPlaylist, videoId: string, requestOptions?: YouTubeRequestOptions) {
+    const matches = (await findPlaylists(requestOptions))[title]
     let [playlistId] = matches
     if (!playlistId && title === 'watch later - propia') {
       const response = await send('POST', 'playlists', { part: 'snippet,status' }, requestOptions, {
@@ -178,7 +229,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
       playlistId = stringValue(playlist.id)
     }
     if (!playlistId) throw new Error(`No se encontró la lista «${title}» en tu cuenta de YouTube.`)
-    if (matches.size > 1) throw new Error(`Tienes varias listas llamadas «${title}». Dales nombres distintos para poder elegir la correcta.`)
+    if (matches.length > 1) throw new Error(`Tienes varias listas llamadas «${title}». Dales nombres distintos para poder elegir la correcta.`)
 
     const existing = await request('playlistItems', {
       playlistId, videoId, part: 'id', maxResults: '1'
@@ -436,7 +487,11 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
   return {
     getMyChannelId,
-    likeVideo,
+    findPlaylists,
+    listUploadPlaylists,
+    playlistPage,
+    removeFromWatchLater,
+    setVideoLiked,
     addToPlaylist,
     listMySubscriptions,
     listRecentUploads,
@@ -564,6 +619,7 @@ function normalizeVideo(value: unknown): PublishedVideo | null {
     durationIso,
     durationSeconds,
     orientation,
+    channelTitle: stringValue(value.snippet.channelTitle),
     thumbnailUrl: imageUrl,
     url: `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`,
     liveStatus,

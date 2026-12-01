@@ -11,6 +11,60 @@ test.beforeEach(async ({ page }) => {
   await blockExternalTestRequests(page)
 })
 
+async function mockPlayer(page: Page) {
+  await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({
+    contentType: 'text/html', body: '<html lang="es"><title>Vídeo</title></html>'
+  }))
+  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.YT = { Player: class {
+      constructor(frame, { events }) {
+        this.videoId = new URL(frame.src).pathname.split('/').pop()
+        queueMicrotask(() => events.onReady())
+        this.listener = event => events.onStateChange({ data: event.detail })
+        window.addEventListener('fixture-player-state', this.listener)
+        frame.dataset.fixtureReady = 'true'
+      }
+      getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.videoId }
+      loadVideoById({ videoId }) { this.videoId = videoId }
+      cueVideoById({ videoId }) { this.videoId = videoId }
+      getCurrentTime() { return 17 }
+      destroy() { window.removeEventListener('fixture-player-state', this.listener) }
+    } }; window.onYouTubeIframeAPIReady()`
+  }))
+}
+
+test('Mis vídeos opens an old saved video and its card vote removes it from the playlist', async ({ page }) => {
+  await mockPlayer(page)
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded-mosaic')) {
+      localStorage.setItem('not-enough-time:mock-list:watch later - propia', JSON.stringify(['science-old']))
+      sessionStorage.setItem('seeded-mosaic', '1')
+    }
+  })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Ver mis vídeos' }).click()
+  const title = 'Este vídeo queda fuera de la ventana mensual'
+  const play = page.getByRole('button', { name: 'Reproducir ' + title })
+  await expect(play).toBeVisible()
+  await play.click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByTitle('Reproductor de YouTube · ' + title)).toBeVisible()
+  await page.getByRole('button', { name: 'Cerrar', exact: true }).click()
+  await expect(play).toBeFocused()
+  await play.click()
+  await expect(page.locator('iframe[data-fixture-ready]')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-player-state', { detail: 0 })))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(play).toBeFocused()
+  await page.getByRole('button', { name: 'Me gusta · ' + title }).click()
+  await expect(play).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('not-enough-time:mock-list:watch later - propia'))).toBe('[]')
+  await page.reload()
+  await expect(page.getByRole('button', { name: /^Reproducir / }).first()).toBeVisible()
+  await expect(play).toHaveCount(0)
+})
+
 test('dashboard fixture is accessible and responsive without real YouTube requests', async ({ page }) => {
   const youtubeRequests: string[] = []
   page.on('request', (request) => {
@@ -328,26 +382,7 @@ test.describe('Short publication time', () => {
 
 test('vertical queue resumes the same second, votes independently and waits for manual advance', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 })
-  await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({
-    contentType: 'text/html', body: '<html lang="es"><title>Vídeo</title></html>'
-  }))
-  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
-    contentType: 'text/javascript',
-    body: `window.YT = { Player: class {
-      constructor(frame, { events }) {
-        this.videoId = new URL(frame.src).pathname.split('/').pop()
-        queueMicrotask(() => events.onReady())
-        this.listener = event => events.onStateChange({ data: event.detail })
-        window.addEventListener('fixture-player-state', this.listener)
-        frame.dataset.fixtureReady = 'true'
-      }
-      getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.videoId }
-      loadVideoById({ videoId }) { this.videoId = videoId }
-      cueVideoById({ videoId }) { this.videoId = videoId }
-      getCurrentTime() { return 17 }
-      destroy() { window.removeEventListener('fixture-player-state', this.listener) }
-    } }; window.onYouTubeIframeAPIReady()`
-  }))
+  await mockPlayer(page)
   await page.goto('./')
   await page.getByRole('link', { name: 'Ver mis Shorts' }).click()
   await expect(page).toHaveURL(/\/shorts\/$/)
@@ -367,8 +402,14 @@ test('vertical queue resumes the same second, votes independently and waits for 
   await playerState(2)
   await page.reload()
   await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /start=17/)
+  await expect(page.locator('iframe[data-fixture-ready]')).toBeVisible()
+  await playerState(1)
+  await page.getByRole('button', { name: 'reset fecha último visto' }).click()
+  await expect(page.locator('iframe[data-fixture-ready]')).toHaveAttribute('src', /start=0&/)
+  await page.reload()
+  await expect(page.locator('iframe[data-fixture-ready]')).toHaveAttribute('src', /start=0&/)
   await page.getByRole('button', { name: 'Me gusta en YouTube' }).click()
-  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Me gusta en YouTube', pressed: true })).toBeEnabled()
   await expect(title).toHaveText('Analizando diez prototipos jugables en una tarde')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(title).toHaveText('Tres cenas rápidas con arroz y verduras')
@@ -391,6 +432,65 @@ test('vertical queue resumes the same second, votes independently and waits for 
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
   await page.reload()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+})
+
+test('removes a previously liked Short, keeps it on screen and updates the reset reference', async ({ page }) => {
+  await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+  await page.goto('./shorts/')
+  await page.getByRole('button', { name: 'Anterior' }).click()
+  const title = page.locator('#playing-title')
+  const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
+  const reset = page.getByRole('button', { name: 'reset fecha último visto' })
+  await expect(title).toHaveText('La energía solar vista desde una azotea')
+  await expect(like).toHaveAttribute('aria-pressed', 'true')
+  await like.press('Space')
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+  await expect(title).toHaveText('La energía solar vista desde una azotea')
+  await expect(reset).toBeDisabled()
+  await page.reload()
+  await expect(title).toHaveText('La energía solar vista desde una azotea')
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+  await like.click()
+  await expect(reset).toBeEnabled()
+  await like.click()
+  await page.getByRole('button', { name: 'Actualizar', exact: true }).click()
+  await expect(reset).toHaveAccessibleDescription(/No hay Shorts disponibles con «Me gusta»/)
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('resets the completed Shorts queue and dashboard to the latest available like', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'not-enough-time:mock-vertical-likes'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, '[]')
+  })
+  await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('./shorts/')
+  const reset = page.getByRole('button', { name: 'reset fecha último visto' })
+  const next = page.getByRole('button', { name: 'Siguiente' })
+  await expect(reset).toBeDisabled()
+  await expect(reset).toHaveAccessibleDescription('No hay Shorts disponibles con «Me gusta» para restablecer la fecha.')
+  await next.click()
+  await expect(page.locator('#playing-title')).toHaveText('Analizando diez prototipos jugables en una tarde')
+  const likedDate = await page.locator('#playing-title + div time').getAttribute('datetime')
+  await page.getByRole('button', { name: 'Me gusta en YouTube' }).click()
+  await expect(reset).toBeEnabled()
+  await next.click()
+  await next.click()
+  await next.click()
+  await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
+  await reset.click()
+  await expect(page.locator('#playing-title')).toHaveText('Tres cenas rápidas con arroz y verduras')
+  await expect(page.getByText('2 pendientes', { exact: true })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  await page.reload()
+  await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /kitchen-rice.*start=0&/)
+  await page.getByRole('link', { name: 'Volver al panel' }).click()
+  const kitchen = page.locator('#ranking-cocina-de-semana')
+  await kitchen.getByRole('button', { name: 'Detalles estimación' }).click()
+  const shorts = kitchen.locator('dd').filter({ hasText: 'Shorts vistos hasta el' })
+  await expect(shorts).toContainText('24 min pendientes')
+  await expect(shorts.locator('time')).toHaveAttribute('datetime', likedDate!)
 })
 
 test('combines the recent format with the rules for each channel', async ({ page }) => {

@@ -56,7 +56,7 @@ useSeoMeta({
             </p>
             <p class="mt-3">
               Al conectar tu cuenta, autorizas la consulta de tus suscripciones, vídeos y «Me gusta».
-              Puedes autorizar a la aplicación a registrar tu «Me gusta» o guardar un vídeo en la lista de YouTube que selecciones. Si eliges «watch later - propia» y todavía no existe, la aplicación crea esa lista como privada.
+              Puedes autorizar a la aplicación a registrar tu «Me gusta» o guardar un vídeo en la lista de YouTube que selecciones. En Mis vídeos, dar «Me gusta» desde una tarjeta también retira ese vídeo de «watch later - propia». Si eliges «watch later - propia» y todavía no existe, la aplicación crea esa lista como privada.
               No intentes eludir límites, restricciones,
               medidas de seguridad o cuotas de Google o YouTube mediante esta aplicación.
             </p>

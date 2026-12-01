@@ -488,10 +488,14 @@ async function changeVideoVisibility(id: string, title: string, hidden: boolean,
         youtubeActions ??= createYouTubeActions(voteClientId.value)
         await youtubeActions.addToPlaylist(owner, playlist, id)
       }
+      if (import.meta.dev && mockMode) {
+        const { changeMockPlaylist } = await import('~/lib/youtubeMock')
+        changeMockPlaylist(playlist, id, true)
+      }
       addedToPlaylist = true
       if (data.value?.accountId !== owner || !hasHydrated.value) return
     }
-    await setVideoHidden(id, hidden)
+    await setVideoHidden(id, hidden, Boolean(playlist))
     if (data.value?.accountId !== owner || !hasHydrated.value) return
     dismissUndo(id)
     if (playlist) {
@@ -562,14 +566,18 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3 max-sm:portrait:gap-2">
           <ThemePreferenceSelect />
+          <NuxtLink to="/videos/" aria-label="Ver mis vídeos" class="inline-flex min-h-11 items-center gap-2 rounded-md border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 max-sm:portrait:px-3">
+            <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
+            <span class="max-sm:portrait:hidden">Ver mis vídeos</span><span class="hidden max-sm:portrait:inline">Vídeos</span>
+          </NuxtLink>
           <NuxtLink
-            to="/shorts/"
-            class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800"
+            to="/shorts/" aria-label="Ver mis Shorts"
+            class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3"
           >
-            <PlayCircle class="size-4" aria-hidden="true" />
-            Ver mis Shorts
+            <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
+            <span class="max-sm:portrait:hidden">Ver mis Shorts</span><span class="hidden max-sm:portrait:inline">Shorts</span>
           </NuxtLink>
           <div
             v-if="mockMode"

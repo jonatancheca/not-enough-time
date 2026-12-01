@@ -219,6 +219,70 @@ test('terms are generated, public and linked to governing policies', async ({ pa
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
+routedPlayerTest('personal mosaic pages on scroll and retries playlist removal without voting twice', async ({ page }) => {
+  const cursors: (string | null)[] = []
+  let votes = 0
+  let removals = 0
+  let cached = false
+  await page.route('**/videos/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+  })
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'mosaic', clientId: 'fixture' }
+  }))
+  await page.route('**/api/personal/videos', (route) => {
+    const { cursor } = route.request().postDataJSON()
+    expect(route.request().headers()['x-net-generation']).toBe('mosaic')
+    cursors.push(cursor)
+    const titles = cursor ? ['Antiguo'] : Array.from({ length: 36 }, (_, i) => 'Contenido ' + i)
+    return route.fulfill({ json: { next: cursor ? null : 'next', videos: titles.map((title, i) => ({
+      id: cursor ? 'old' : 'v' + i, title, channelId: 'canal', channelTitle: 'Canal', publishedAt: '2021-01-01T10:00:00Z',
+      thumbnailUrl: '', url: 'https://youtu.be/old', durationSeconds: 100, durationIso: 'PT100S', liveStatus: 'none', orientation: 'horizontal'
+    })) } })
+  })
+  await page.route('**/api/personal/vote-prepare', (route) => route.fulfill({ json: { url: 'about:blank' } }))
+  await page.route('**/api/personal/vote-grant', (route) => route.fulfill({ json: { grant: {
+    access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
+  } } }))
+  await page.route('**/api/personal/liked', (route) => {
+    cached = route.request().postDataJSON().id === 'old'
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'owner' }] } })
+    if (url.pathname.endsWith('/rate')) {
+      expect(url.searchParams.get('id')).toBe('old')
+      votes++
+      return route.fulfill({ status: 204 })
+    }
+    if (url.pathname.endsWith('/playlists')) return route.fulfill({ json: { items: [{ id: 'saved', snippet: { title: 'watch later - propia' } }] } })
+    if (route.request().method() === 'DELETE') {
+      expect(url.searchParams.get('id')).toBe('entry')
+      removals++
+      return route.fulfill(removals === 1 ? { status: 503, json: {} } : { status: 204 })
+    }
+    expect(url.searchParams.get('playlistId')).toBe('saved')
+    expect(url.searchParams.get('videoId')).toBe('old')
+    return route.fulfill({ json: { items: [{ id: 'entry' }] } })
+  })
+  await page.goto('./videos/')
+  await expect(page.getByRole('button', { name: 'Reproducir Contenido 0', exact: true })).toBeVisible()
+  expect(cursors).toEqual([null])
+  await page.getByRole('button', { name: 'Cargar más vídeos' }).scrollIntoViewIfNeeded()
+  const like = page.getByRole('button', { name: 'Me gusta · Antiguo' })
+  await expect(like).toBeVisible()
+  expect(cursors).toEqual([null, 'next'])
+  await like.click()
+  await expect(page.getByRole('alert')).toContainText('El «Me gusta» está guardado')
+  await expect(like).toHaveCount(0)
+  await page.getByRole('button', { name: /Completar retirada/ }).click()
+  await expect.poll(() => cached).toBe(true)
+  expect(votes).toBe(1)
+  expect(removals).toBe(2)
+})
+
 routedPlayerTest('recent videos stay visible until the chosen playlist and hidden state are saved', async ({ page }) => {
   const hidden: string[] = []
   const saved: string[] = []
@@ -294,7 +358,8 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
 })
 
 routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
-  const votes: string[] = []
+  const votes = new Set<string>()
+  let failRemoval = true
   const ids = ['older', 'reference', 'current', 'later', 'horizontal']
   const startedAt = Date.now()
   const date = (id: string) => new Date(startedAt - (5 - ids.indexOf(id)) * 86400000).toISOString()
@@ -338,7 +403,18 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
     } else if (endpoint === 'rate') {
       expect(request.method()).toBe('POST')
       expect(request.headers().authorization).toBe('Bearer vote-fixture')
-      votes.push(url.searchParams.get('id')!)
+      const id = url.searchParams.get('id')!
+      if (url.searchParams.get('rating') === 'none') {
+        if (failRemoval) {
+          failRemoval = false
+          await route.fulfill({ status: 503 })
+          return
+        }
+        votes.delete(id)
+      } else {
+        expect(url.searchParams.get('rating')).toBe('like')
+        votes.add(id)
+      }
       await route.fulfill({ status: 204 })
       return
     }
@@ -351,9 +427,17 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
   await like.click()
   await expect(page.getByRole('alert')).toContainText('Google no concedió')
-  expect(votes).toEqual([])
+  expect(votes.size).toBe(0)
   await like.click()
-  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await expect(like).toHaveAttribute('aria-pressed', 'true')
+  await like.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(like).toHaveAttribute('aria-pressed', 'true')
+  await like.click()
+  await expect(like).toHaveAttribute('aria-pressed', 'false')
+  expect(votes.size).toBe(0)
+  await like.click()
+  await expect(like).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('#playing-title')).toHaveText('current')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.locator('#playing-title')).toHaveText('later')
@@ -367,7 +451,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await expect(page.locator('#playing-title')).toHaveText('later')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.getByText('Estás al día.', { exact: false })).toBeVisible()
-  expect(votes).toEqual(['current'])
+  expect([...votes]).toEqual(['current'])
   await page.getByRole('link', { name: 'Volver al panel' }).click()
   await expect(page.locator('#ranking-channel').getByRole('img', { name: /100 % visto estimado/ })).toBeVisible()
   await page.goto('./shorts/')
@@ -436,7 +520,7 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
   const title = page.locator('#playing-title')
   await previous.click()
   await expect(title).toHaveText(anchor.id)
-  await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Me gusta en YouTube', pressed: true })).toBeEnabled()
   await previous.click()
   await expect(title).toHaveText(olderLike.id)
   await expect(previous).toBeDisabled()
@@ -506,12 +590,16 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     })
     await page.route('https://www.googleapis.com/youtube/v3/channels?*', (route) => route.fulfill({ json: { items: [{ id: 'owner' }] } }))
     await page.route('https://www.googleapis.com/youtube/v3/videos/rate?*', (route) => {
-      votes.push(new URL(route.request().url()).searchParams.get('id')!)
+      const { searchParams } = new URL(route.request().url())
+      expect(searchParams.get('id')).toBe(newest.id)
+      votes.push(searchParams.get('rating')!)
       return route.fulfill({ status: 204 })
     })
     await page.route('**/api/personal/liked', (route) => {
       expect(route.request().headers()['x-net-generation']).toBe('renewed')
-      cached.push(route.request().postDataJSON().id)
+      const { id, likedAt } = route.request().postDataJSON()
+      expect(id).toBe(newest.id)
+      cached.push(likedAt === null ? 'none' : 'like')
       return route.fulfill({ status: 204 })
     })
     const like = page.getByRole('button', { name: 'Me gusta en YouTube' })
@@ -540,10 +628,12 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     expect(tickets[1]).not.toBe(tickets[0])
     approved = tickets[1]
     await second.close()
-    await expect(page.getByRole('button', { name: 'Te gusta en YouTube' })).toBeDisabled()
+    await expect(like).toHaveAttribute('aria-pressed', 'true')
+    await like.click()
+    await expect(like).toHaveAttribute('aria-pressed', 'false')
     await expect(title).toHaveText(newest.id)
-    await expect.poll(() => cached).toEqual([newest.id])
-    expect(votes).toEqual([newest.id])
+    await expect.poll(() => cached).toEqual(['like', 'none'])
+    expect(votes).toEqual(['like', 'none'])
   })
 })
 

@@ -103,7 +103,7 @@ export async function personalCallback(event: H3Event) {
 
 let access: { generation: string, value: string, expires: number } | undefined
 let refreshing: { generation: string, promise: Promise<string> } | undefined
-async function accessToken(c: Connection): Promise<string> {
+export async function accessToken(c: Connection): Promise<string> {
   if (access?.generation === c.generation && access.expires > Date.now() + 30000) return access.value
   if (!c.credential) throw createError({ statusCode: 401 })
   if (refreshing?.generation === c.generation) return refreshing.promise
@@ -117,6 +117,7 @@ async function accessToken(c: Connection): Promise<string> {
     .catch((error) => {
       if (error.statusCode === 401) {
         personalDb().prepare('UPDATE connection SET credential=NULL WHERE generation=?').run(c.generation)
+        personalDb().prepare('DELETE FROM video_catalog_cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)').run(c.owner, c.generation)
         personalDb().prepare('DELETE FROM cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)').run(c.owner, c.generation)
       }
       throw error

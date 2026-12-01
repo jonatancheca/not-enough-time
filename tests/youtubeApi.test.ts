@@ -8,6 +8,25 @@ const now = new Date('2026-09-19T12:00:00.000Z')
 const cutoff = new Date('2026-08-20T12:00:00.000Z').toISOString()
 
 describe('YouTube Data API client', () => {
+  it('removes only matching entries from the custom watch-later playlist, including duplicates', async () => {
+    const deleted: string[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/playlists')) return jsonResponse({ items: [
+        { id: 'my-saved', snippet: { title: 'watch later - propia' } }, { id: 'my-podcasts', snippet: { title: 'Podcasts' } }
+      ] })
+      if (init?.method === 'DELETE') {
+        deleted.push(url.searchParams.get('id')!)
+        return new Response(null, { status: 204 })
+      }
+      expect(url.searchParams.get('playlistId')).toBe('my-saved')
+      expect(url.searchParams.get('videoId')).toBe('selected')
+      return jsonResponse({ items: [{ id: 'entry-one' }, { id: 'entry-two' }] })
+    })
+    await createClient(fetcher).removeFromWatchLater('selected')
+    expect(deleted).toEqual(['entry-one', 'entry-two'])
+  })
+
   it('loads the stable channel ID for the authorized account', async () => {
     const fetcher = vi.fn(async () => jsonResponse({ items: [{ id: 'owner-channel-id' }] }))
     const client = createClient(fetcher)
@@ -273,14 +292,14 @@ describe('YouTube Data API client', () => {
     expect(writes).toEqual([{ snippet: { playlistId: 'pod-list', resourceId: { kind: 'youtube#video', videoId: 'episode' } } }])
   })
 
-  it('sends one explicit YouTube vote and accepts the empty success response', async () => {
+  it.each([[true, 'like'], [false, 'none']] as const)('sets liked to %s using the YouTube rating %s', async (liked, rating) => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
-    await createClient(fetcher).likeVideo('vertical')
+    await createClient(fetcher).setVideoLiked('vertical', liked)
     const [input, init] = fetcher.mock.calls[0]!
     const url = new URL(String(input))
     expect(init?.method).toBe('POST')
     expect(url.pathname).toBe('/youtube/v3/videos/rate')
-    expect(Object.fromEntries(url.searchParams)).toEqual({ id: 'vertical', rating: 'like' })
+    expect(Object.fromEntries(url.searchParams)).toEqual({ id: 'vertical', rating })
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer memory-token')
   })
 

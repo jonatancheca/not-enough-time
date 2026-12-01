@@ -1,6 +1,8 @@
+import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
-import { readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setVideoHidden } from '../../utils/personalDatabase'
+import { resetToLikedShort } from '../../../app/lib/verticalQueue'
+import { readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -44,6 +46,9 @@ export default defineEventHandler(async (event) => {
   const invalid = () => createError({ statusCode: 400, statusMessage: 'Invalid settings' })
   if (!body || typeof body !== 'object') throw invalid()
   switch (action) {
+    case 'videos':
+      if (body.cursor != null && !validId(body.cursor)) throw invalid()
+      return personalVideoCatalog(c, body.cursor)
     case 'vote-prepare':
       return preparePersonalVoteConsent(body.ticket, c.generation)
     case 'vote-grant':
@@ -62,7 +67,7 @@ export default defineEventHandler(async (event) => {
       break
     case 'hidden-video':
       if (!validId(body.id) || typeof body.hidden !== 'boolean') throw invalid()
-      setVideoHidden(db, c.owner, body.id, body.hidden)
+      setVideoHidden(db, c.owner, body.id, body.hidden, body.playlist === true)
       break
     case 'rule': {
       const fields = ['excluded', 'short', 'long', 'live', 'all', 'hideShorts']
@@ -70,9 +75,16 @@ export default defineEventHandler(async (event) => {
       if ((body.field === 'all' || body.field === 'hideShorts') && !body.value) throw invalid()
       return saveChannelRule(db, c.owner, body.channel, body.field, body.value)
     }
+    case 'reset-progress': {
+      if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))) throw invalid()
+      const progress = resetToLikedShort({ id: body.id, publishedAt: new Date(body.publishedAt).toISOString() })
+      saveVerticalProgress(db, c.generation, progress, 'reset')
+      return progress
+    }
     case 'progress': {
       if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))
         || !Number.isFinite(body.seconds) || body.seconds < 0 || typeof body.finished !== 'boolean') throw invalid()
+      if (body.resetId !== undefined && !validId(body.resetId)) throw invalid()
       const ref = body.reference
       if (ref != null && !validId(ref.id)) throw invalid()
       const mark = body.watchedThrough
@@ -80,17 +92,15 @@ export default defineEventHandler(async (event) => {
       saveVerticalProgress(db, c.generation, {
         id: body.id, publishedAt: new Date(body.publishedAt).toISOString(), seconds: body.seconds, finished: body.finished,
         reference: ref ? { id: ref.id } : null,
+        resetId: body.resetId,
         watchedThrough: mark ? { id: mark.id, publishedAt: new Date(mark.publishedAt).toISOString() } : null
       })
       break
     }
     case 'liked': {
-      if (!validId(body.id) || (body.likedAt !== undefined && (typeof body.likedAt !== 'string' || !Number.isFinite(Date.parse(body.likedAt))))) throw invalid()
-      db.prepare(`UPDATE cache SET snapshot=json_set(snapshot, '$.videos[' || vote.key || '].likedByMe', json('true'),
-        '$.videos[' || vote.key || '].verticalLikedAt', ?) FROM (
-          SELECT video.key FROM cache, json_each(cache.snapshot, '$.videos') AS video
-          WHERE cache.owner=? AND json_extract(video.value, '$.id')=? LIMIT 1
-        ) AS vote WHERE owner=?`).run(new Date(body.likedAt ?? Date.now()).toISOString(), c.owner, body.id, c.owner)
+      if (!validId(body.id) || (body.likedAt != null && (typeof body.likedAt !== 'string' || !Number.isFinite(Date.parse(body.likedAt))))) throw invalid()
+      const likedAt = body.likedAt === null ? null : new Date(body.likedAt ?? Date.now()).toISOString()
+      setCachedVideoLike(db, c.owner, body.id, likedAt)
       break
     }
     default: throw createError({ statusCode: 404 })

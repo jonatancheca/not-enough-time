@@ -10,6 +10,7 @@ export interface VerticalProgress extends ShortPublication {
   finished: boolean
   reference?: { id: string } | null
   watchedThrough?: ShortPublication | null
+  resetId?: string
 }
 
 export interface PersonalSession {
