@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import '~/assets/css/privacy-storage.css'
+
 const personal = useRuntimeConfig().public.personalServer === true || String(useRuntimeConfig().public.personalServer) === 'true'
 useSeoMeta({
   title: 'Aviso de privacidad · Not Enough Time',
@@ -25,7 +27,7 @@ useSeoMeta({
             Aviso de privacidad
           </h1>
           <p class="mt-3 text-sm text-slate-500">
-            Última actualización: 30 de noviembre de 2026.
+            Última actualización: 1 de diciembre de 2026.
           </p>
         </header>
 
@@ -97,46 +99,46 @@ useSeoMeta({
               {{ personal ? 'Datos guardados en tu servidor' : 'Datos guardados en este navegador' }}
             </h2>
             <div
-              class="mt-4 overflow-x-auto rounded-sm"
+              class="storage-region mt-4 overflow-x-auto rounded-sm"
               role="region"
               aria-label="Resumen de datos guardados"
               tabindex="0"
             >
-              <table class="w-full min-w-[36rem] border-collapse text-left text-sm">
+              <table class="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr class="border-b border-slate-300 text-slate-950">
-                    <th class="px-3 py-3 font-semibold">Dato</th>
-                    <th class="px-3 py-3 font-semibold">Ubicación y duración</th>
-                    <th class="px-3 py-3 font-semibold">Borrado</th>
+                    <th scope="col" class="px-3 py-3 font-semibold">Dato</th>
+                    <th scope="col" class="px-3 py-3 font-semibold">Ubicación y duración</th>
+                    <th scope="col" class="px-3 py-3 font-semibold">Borrado</th>
                   </tr>
                 </thead>
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Orden de los canales, reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</td>
-                    <td class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
-                    <td class="px-3 py-3">Desconectar</td>
+                    <th scope="row" class="px-3 py-3">Orden de los canales, reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</th>
+                    <td data-label="Ubicación y duración:" class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
+                    <td data-label="Borrado:" class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr class="border-b border-slate-200">
-                    <td class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</td>
-                    <td class="px-3 py-3">
+                    <th scope="row" class="px-3 py-3">Suscripciones, publicaciones e indicador de «Me gusta» de la cuenta</th>
+                    <td data-label="Ubicación y duración:" class="px-3 py-3">
                       {{ personal ? 'SQLite en el servidor de esta instalación.' : 'IndexedDB de este navegador.' }} La caché se considera actual durante una hora y caduca a los 30 días sin actualizarse.
                     </td>
-                    <td class="px-3 py-3">Desconectar</td>
+                    <td data-label="Borrado:" class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr v-if="personal">
-                    <td class="px-3 py-3">Token de renovación de Google</td>
-                    <td class="px-3 py-3">Cifrado en SQLite mientras la conexión siga autorizada</td>
-                    <td class="px-3 py-3">Desconectar</td>
+                    <th scope="row" class="px-3 py-3">Token de renovación de Google</th>
+                    <td data-label="Ubicación y duración:" class="px-3 py-3">Cifrado en SQLite mientras la conexión siga autorizada</td>
+                    <td data-label="Borrado:" class="px-3 py-3">Desconectar</td>
                   </tr>
                   <tr v-else>
-                    <td class="px-3 py-3">Token de lectura de Google</td>
-                    <td class="px-3 py-3">Memoria de la pestaña durante la sesión</td>
-                    <td class="px-3 py-3">Recargar, cerrar la pestaña o desconectar</td>
+                    <th scope="row" class="px-3 py-3">Token de lectura de Google</th>
+                    <td data-label="Ubicación y duración:" class="px-3 py-3">Memoria de la pestaña durante la sesión</td>
+                    <td data-label="Borrado:" class="px-3 py-3">Recargar, cerrar la pestaña o desconectar</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p v-if="personal" class="mt-4">En localhost los datos se guardan en este equipo. En homelab01, el correo verificado por Cloudflare Access identifica tu perfil privado. Tus dispositivos comparten los datos de ese perfil. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
+            <p v-if="personal" class="mt-4">Si usas la aplicación en tu equipo, los datos se guardan en él. En la versión alojada, el correo que verifica Cloudflare Access identifica tu perfil privado y te permite acceder a los mismos datos desde tus dispositivos. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
             <p v-else class="mt-4">
               Los datos permanecen en el dispositivo y perfil de navegador donde se usó la
               aplicación. Google y YouTube procesan las solicitudes conforme a sus propias

@@ -1,0 +1,31 @@
+{
+  "name": "not-enough-time-branding",
+  "main": ".cache/branding/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "not-enough-time.jonatancheca.com",
+      "custom_domain": true
+    }
+  ],
+  "build": {
+    "command": "node scripts/build-branding.mjs"
+  },
+  "rules": [
+    {
+      "type": "Text",
+      "globs": [
+        "**/*.html"
+      ],
+      "fallthrough": true
+    },
+    {
+      "type": "Data",
+      "globs": [
+        "**/*.png"
+      ],
+      "fallthrough": true
+    }
+  ]
+}

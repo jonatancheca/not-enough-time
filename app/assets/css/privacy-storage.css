@@ -1,0 +1,55 @@
+.storage-region {
+  container-type: inline-size;
+}
+
+.storage-region table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  overflow-wrap: normal;
+}
+
+.storage-region thead th:last-child {
+  width: 8rem;
+}
+
+.storage-region tbody th {
+  font-weight: 600;
+  text-align: start;
+  vertical-align: top;
+}
+
+@container (width < 33rem) {
+  .storage-region table,
+  .storage-region tbody,
+  .storage-region tr,
+  .storage-region tbody th,
+  .storage-region td {
+    display: block;
+  }
+
+  .storage-region thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .storage-region tbody tr {
+    padding: .8rem 0;
+    border-bottom: 1px solid #94a3b8;
+  }
+
+  .storage-region tbody th,
+  .storage-region td {
+    border: 0;
+    padding: .25rem 0;
+  }
+
+  .storage-region td::before {
+    content: attr(data-label) " ";
+    content: attr(data-label) " " / "";
+    font-weight: 600;
+  }
+}

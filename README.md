@@ -51,9 +51,12 @@ Cada persona invitada entra con Cloudflare Access y conecta su propio canal de Y
 - [Glosario del dominio](./CONTEXT.md)
 - [ADR sobre el tiempo pendiente estimado](./docs/adr/0002-estimar-pendiente-con-me-gusta.md)
 - [ADR: integración de YouTube solo en el navegador](./docs/adr/0001-use-browser-only-youtube-integration.md)
-- [Aviso de privacidad de la aplicación](https://notenoughtime.jonatancheca.com/privacy/)
-- [Términos de uso](https://notenoughtime.jonatancheca.com/terms/)
+- [Portada pública para Google Branding](https://not-enough-time.jonatancheca.com/)
+- [Aviso de privacidad de la aplicación](https://not-enough-time.jonatancheca.com/privacy/)
+- [Términos de uso](https://not-enough-time.jonatancheca.com/terms/)
 - [Revisión de cumplimiento de YouTube API](./docs/compliance/youtube-api-review.md)
+
+La web pública sirve la portada y los avisos legales de la edición personal. Para actualizarla tras editar esos textos, ejecuta `pnpm dlx wrangler deploy --config wrangler.branding.jsonc` desde la raíz con acceso a la cuenta de Cloudflare.
 
 ## Requisitos
 
@@ -211,7 +214,7 @@ asociadas a los identificadores obtenidos mediante YouTube.
 
 Los controles del navegador para borrar datos del sitio eliminan cualquier almacenamiento local restante del origen.
 
-La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://notenoughtime.jonatancheca.com/privacy/)
+La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://not-enough-time.jonatancheca.com/privacy/)
 para ver los datos consultados y los enlaces a las políticas de Google y
 YouTube.
 
