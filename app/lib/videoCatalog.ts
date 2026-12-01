@@ -35,7 +35,7 @@ async function cached<T>(cache: CatalogCache, key: string, load: () => Promise<T
   return value
 }
 
-const newest = (a: YouTubeUploadReference, b: YouTubeUploadReference) =>
+export const compareCatalogVideos = (a: YouTubeUploadReference, b: YouTubeUploadReference) =>
   b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id)
 
 async function playlistContents(client: CatalogClient, id: string) {
@@ -46,7 +46,7 @@ async function playlistContents(client: CatalogClient, id: string) {
     for (const item of page.items) items.set(item.id, item)
     token = page.nextPageToken
   } while (token)
-  return [...items.values()].sort(newest)
+  return [...items.values()].sort(compareCatalogVideos)
 }
 
 async function personalLists(client: CatalogClient) {
@@ -77,7 +77,7 @@ export async function videoCatalogPage(
     : uploads.map(({ playlistId }): Position => ({ playlist: playlistId, offset: 0 }))
   const savedIds = new Set(lists.watchLater.map((v) => v.id))
   const podcasts = new Set(lists.podcasts)
-  const saved = lists.watchLater.filter((item) => !previous?.savedAfter || newest(item, previous.savedAfter) > 0)
+  const saved = lists.watchLater.filter((item) => !previous?.savedAfter || compareCatalogVideos(item, previous.savedAfter) > 0)
   let savedIndex = 0
 
   async function loadHead(position: Position) {
@@ -85,7 +85,7 @@ export async function videoCatalogPage(
       const page = await cached<CatalogPage>(cache, 'page:' + position.playlist + ':' + (position.token ?? ''), async () => {
         try {
           const result = await client.playlistPage(position.playlist, position.token)
-          return { ...result, items: result.items.sort(newest) }
+          return { ...result, items: result.items.sort(compareCatalogVideos) }
         } catch (error) {
           if (error instanceof YouTubeApiError && error.status === 404 && error.reason === 'playlistNotFound') return { items: [] }
           throw error
@@ -113,7 +113,7 @@ export async function videoCatalogPage(
     let source: Position | undefined
     for (const [position, page] of heads) {
       const head = page.items[position.offset]!
-      if (!next || newest(head, next) < 0) {
+      if (!next || compareCatalogVideos(head, next) < 0) {
         next = head
         source = position
       }
@@ -150,7 +150,7 @@ export async function videoCatalogPage(
     const inWatchLater = savedIds.has(id)
     const watchLaterOnly = inWatchLater && (!includedChannels.has(video.channelId) || hidden.get(id) === 'legacy')
     return [{ ...video, inWatchLater, watchLaterOnly }]
-  }).sort(newest)
+  }).sort(compareCatalogVideos)
   const cursor: CatalogCursor | null = heads.size || savedIndex < saved.length
     ? { positions: [...heads.keys()], savedAfter: saved[savedIndex - 1] ?? previous?.savedAfter }
     : null

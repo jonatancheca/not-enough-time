@@ -86,6 +86,12 @@ export function updateContentRule(
   return { ...preferences, channelRules: { ...preferences.channelRules, [channelId]: rule } }
 }
 
+// Removing the rule restores a new subscription to the «Nuevos» filter.
+export function undoNewChannelExclusion(rule: ChannelContentRule | undefined): ChannelContentRule | null {
+  if (!rule || (rule.excluded && showsAllCategories(rule))) return null
+  return { ...rule, excluded: false }
+}
+
 export function videoOrientation(video: Pick<PublishedVideo, 'orientation' | 'isVertical'>) {
   return video.orientation ?? (video.isVertical ? 'vertical' : 'unknown')
 }

@@ -2,9 +2,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { changeChannelRule, createChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '../../app/lib/contentRules'
+import { changeChannelRule, createChannelContentRule, undoNewChannelExclusion, type ChannelContentRule, type ChannelRuleField } from '../../app/lib/contentRules'
 import type { YouTubeCacheSnapshot, YouTubeCacheStore } from '../../app/lib/youtubeCache'
 import { YOUTUBE_CACHE_RETENTION_MS } from '../../app/lib/youtubeCache'
+import type { HiddenReason } from '../../app/lib/videoCatalog'
 import type { PersonalSettings, VerticalProgress } from '../../shared/personal'
 import { mergeVerticalProgress } from '../../app/lib/verticalQueue'
 
@@ -154,18 +155,37 @@ export function saveChannelRule(db: DatabaseSync, owner: string, channel: string
     const rule = changeChannelRule(row ? channelRuleFromRow(row) : createChannelContentRule(), field, value)
     writeChannelRule(db, owner, channel, rule)
     db.exec('COMMIT')
-    return rule
+    return { ...rule, wasNew: !row }
   } catch (error) {
     db.exec('ROLLBACK')
     throw error
   }
 }
 
+export function restoreNewChannel(db: DatabaseSync, owner: string, channel: string) {
+  const row = db.prepare('SELECT * FROM channel_rule WHERE owner=? AND channel=?').get(owner, channel)
+  const rule = undoNewChannelExclusion(row && channelRuleFromRow(row))
+  if (rule) writeChannelRule(db, owner, channel, rule)
+  else db.prepare('DELETE FROM channel_rule WHERE owner=? AND channel=?').run(owner, channel)
+  return rule
+}
+
 export function invalidateCatalogLists(db: DatabaseSync, owner: string) {
   db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, 'personal-lists')
 }
 
+export function restoreDiscard(db: DatabaseSync, owner: string, videoId: string, previous: HiddenReason | null) {
+  if (previous === null) {
+    db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=? AND reason=?').run(owner, videoId, 'discard')
+  } else {
+    db.prepare('UPDATE hidden_video SET reason=? WHERE owner=? AND video_id=? AND reason=?').run(previous, owner, videoId, 'discard')
+  }
+  return hiddenVideoSettings(db, owner)
+}
+
 export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string, hidden: boolean, playlist = false) {
+  const row = db.prepare('SELECT reason FROM hidden_video WHERE owner=? AND video_id=?').get(owner, videoId)
+  const previous = row ? row.reason as HiddenReason : null
   if (hidden) {
     db.prepare(`INSERT INTO hidden_video(owner,video_id,reason) VALUES(?,?,?)
       ON CONFLICT(owner,video_id) DO UPDATE SET reason=excluded.reason WHERE hidden_video.reason != 'discard'`)
@@ -174,7 +194,7 @@ export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string,
   } else {
     db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=?').run(owner, videoId)
   }
-  return hiddenVideoSettings(db, owner)
+  return { ...hiddenVideoSettings(db, owner), previous }
 }
 
 export function setCachedVideoLike(db: DatabaseSync, owner: string, videoId: string, likedAt: string | null) {

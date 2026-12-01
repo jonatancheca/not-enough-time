@@ -251,7 +251,12 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
     access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
   } } }))
   await page.route('**/api/personal/hidden-video', (route) => {
-    expect(route.request().postDataJSON()).toEqual({ id: 'old', hidden: true, playlist: true })
+    const change = route.request().postDataJSON()
+    expect(change).toEqual(change.playlist ? { id: 'old', hidden: true, playlist: true } : { id: 'old', hidden: true })
+    return route.fulfill({ json: { hiddenVideoIds: ['old'], discardedVideoIds: change.playlist ? [] : ['old'], previous: change.playlist ? null : 'playlist' } })
+  })
+  await page.route('**/api/personal/undo-discard', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ id: 'old', previous: 'playlist' })
     return route.fulfill({ json: { hiddenVideoIds: ['old'], discardedVideoIds: [] } })
   })
   await page.route('**/api/personal/invalidate-catalog-lists', (route) => {
@@ -321,6 +326,11 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   await oldCard.getByRole('button', { name: '+ watch later', exact: true }).click()
   await expect(oldCard.getByRole('button', { name: 'En watch later' })).toBeEnabled()
   expect(inWatchLater).toBe(true)
+  await oldCard.getByRole('button', { name: 'No quiero verlo' }).click()
+  const undo = page.getByRole('button', { name: 'Deshacer', exact: true })
+  await expect(undo).toBeInViewport()
+  await undo.click()
+  await expect(oldCard.getByRole('button', { name: 'En watch later' })).toBeVisible()
   await like.click()
   await expect(page.getByRole('alert')).toContainText('El «Me gusta» está guardado')
   await expect(like).toHaveCount(0)
@@ -413,7 +423,7 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   expect([...hidden]).toEqual(['first', 'second'])
   const activity = page.locator('details').filter({ has: page.getByRole('heading', { name: 'Actividad y capacidad diaria' }) })
   await activity.locator(':scope > summary').click()
-  const pace = activity.locator('article').filter({ hasText: 'Ritmo diario requerido' })
+  const pace = activity.getByText('Ritmo diario requerido', { exact: true }).locator('../..')
   await expect(pace).toContainText('2 min')
   const formats = page.getByRole('group', { name: 'Formato de vídeos recientes' })
   await formats.getByRole('button', { name: 'Ocultados' }).click()

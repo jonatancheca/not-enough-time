@@ -2,7 +2,7 @@ import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { resetToLikedShort } from '../../../app/lib/verticalQueue'
-import { invalidateCatalogLists, readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
+import { invalidateCatalogLists, readConnection, restoreDiscard, restoreNewChannel, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -71,11 +71,18 @@ export default defineEventHandler(async (event) => {
     case 'hidden-video':
       if (!validId(body.id) || typeof body.hidden !== 'boolean') throw invalid()
       return setVideoHidden(db, c.owner, body.id, body.hidden, body.playlist === true)
+    case 'undo-discard':
+      if (!validId(body.id) || ![null, 'legacy', 'playlist', 'discard'].includes(body.previous)) throw invalid()
+      return restoreDiscard(db, c.owner, body.id, body.previous)
     case 'rule': {
       const fields = ['excluded', 'short', 'long', 'live', 'all', 'hideShorts']
       if (!validId(body.channel) || !fields.includes(body.field) || typeof body.value !== 'boolean') throw invalid()
       if ((body.field === 'all' || body.field === 'hideShorts') && !body.value) throw invalid()
       return saveChannelRule(db, c.owner, body.channel, body.field, body.value)
+    }
+    case 'undo-new-exclusion': {
+      if (!validId(body.channel)) throw invalid()
+      return { rule: restoreNewChannel(db, c.owner, body.channel) }
     }
     case 'reset-progress': {
       if (!validId(body.id) || typeof body.publishedAt !== 'string' || !Number.isFinite(Date.parse(body.publishedAt))) throw invalid()

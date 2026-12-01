@@ -11,11 +11,13 @@ import {
   createContentPreferences,
   getChannelContentRule,
   updateContentRule,
+  undoNewChannelExclusion,
   type AccountContentPreferences,
   type ChannelContentRule,
   type ChannelRuleField
 } from '~/lib/contentRules'
-import { hiddenReason, hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
+import { hiddenReason, hiddenVideoPrefix, readHiddenVideos, restoreDiscard, storeHiddenVideo } from '~/lib/hiddenVideos'
+import type { HiddenReason } from '~/lib/videoCatalog'
 import { rankingOrderKey, readRankingByName, writeRankingByName } from '~/lib/rankingOrder'
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
 import { createIndexedDbYouTubeCache } from '~/lib/youtubeCache'
@@ -250,7 +252,21 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
   }
 
   function updateRule(channelId: string, field: ChannelRuleField, value: boolean) {
-    updatePreferences((current) => updateContentRule(current, channelId, field, value))
+    let wasNew = false
+    updatePreferences((current) => {
+      wasNew = !current.channelRules[channelId]
+      return updateContentRule(current, channelId, field, value)
+    })
+    return wasNew
+  }
+
+  function restoreNewChannel(channelId: string) {
+    updatePreferences((current) => {
+      const rule = undoNewChannelExclusion(current.channelRules[channelId])
+      if (rule) current.channelRules[channelId] = rule
+      else Reflect.deleteProperty(current.channelRules, channelId)
+      return current
+    })
   }
 
   function updatePreferences(update: (current: AccountContentPreferences) => AccountContentPreferences) {
@@ -355,12 +371,19 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
     refresh,
     refreshing,
     syncState: computed(() => syncState.value),
-    updateRule,
+    restoreNewChannel, updateRule,
     hiddenVideoIds,
     async setVideoHidden(id: string, hidden: boolean, playlist = false) {
       const owner = accountId.value
       if (!owner) throw new Error('Conecta la cuenta para guardar el cambio.')
-      storeHiddenVideo(owner, id, hidden, playlist)
+      const previous = storeHiddenVideo(owner, id, hidden, playlist)
+      hiddenVideoIds.value = readHiddenVideos(owner)
+      return previous
+    },
+    async undoVideoDiscard(id: string, previous: HiddenReason | null) {
+      const owner = accountId.value
+      if (!owner) throw new Error('Conecta la cuenta para guardar el cambio.')
+      restoreDiscard(owner, id, previous)
       hiddenVideoIds.value = readHiddenVideos(owner)
     }
   }

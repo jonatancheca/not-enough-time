@@ -51,6 +51,7 @@ const {
   hiddenVideoIds,
   setVideoHidden,
   voteClientId,
+  restoreNewChannel,
   updateRule
 } = useYoutubeWatchload()
 const {
@@ -74,7 +75,11 @@ const includeLikedVideos = ref(false)
 const { open: rankingOpen, remember: rememberRanking } = useStoredDisclosure('ranking-open')
 const { open: recentVideosOpen, remember: rememberRecentVideos } = useStoredDisclosure('recent-videos-open')
 const rankingFilter = ref('')
-const newChannelsOnly = ref(false)
+const channelView = ref<'included' | 'new' | 'excluded'>('included')
+const newChannelsOnly = computed(() => channelView.value === 'new')
+const excludedChannelsOnly = computed(() => channelView.value === 'excluded')
+const rankingFilterInput = ref<HTMLInputElement | null>(null)
+const excludedChannelsButton = ref<HTMLButtonElement | null>(null)
 const newChannelsButton = ref<HTMLButtonElement | null>(null)
 const savingRankingOrder = ref(false)
 const rankingOrderBusy = computed(() => savingRankingOrder.value || (personal && refreshing.value))
@@ -86,8 +91,8 @@ let youtubeActions: ReturnType<typeof createYouTubeActions> | undefined
 const savingRules = ref(new Set<string>())
 const ruleRevision = ref(0)
 const actionError = ref('')
-const undoVideos = ref(new Map<string, string>())
-const undoTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const channelUndo = useTimedUndo<{ title: string, wasNew: boolean }>()
+const recentUndo = useTimedUndo<string>()
 let upgradedAccount: string | undefined
 const savingCapacity = ref(false)
 const showConnectionHelp = ref(false)
@@ -190,7 +195,8 @@ function normalizeChannelName(value: string) {
 const filteredRanking = computed(() => {
   const entries = data.value?.summary.channelRanking ?? []
   const query = normalizeChannelName(rankingFilter.value)
-  const matches = entries.filter(({ channel }) => (!newChannelsOnly.value || !data.value?.configuredChannelIds.has(channel.id))
+  const matches = entries.filter(({ channel }) => channelRule(channel.id).excluded === excludedChannelsOnly.value
+    && (!newChannelsOnly.value || !data.value?.configuredChannelIds.has(channel.id))
     && (!query || normalizeChannelName(channel.title).includes(query)))
   return rankingByName.value ? matches.toSorted(compareChannelNames) : matches
 })
@@ -274,13 +280,6 @@ const kpis = computed(() => {
       detail: formatVideoCount(summary?.videoCount ?? 0),
       icon: BarChart3,
       accent: 'bg-emerald-500'
-    },
-    {
-      label: 'Ritmo diario requerido',
-      value: summary ? formatDuration(summary.requiredDailySeconds) : '0 min',
-      detail: 'media diaria sin los descartados',
-      icon: Gauge,
-      accent: 'bg-amber-500'
     }
   ]
 })
@@ -407,7 +406,8 @@ onMounted(() => {
 watch(
   () => data.value?.accountId,
   () => {
-    clearUndos()
+    recentUndo.clear()
+    channelUndo.clear()
     youtubeActions?.close()
     youtubeActions = undefined
     playlistMessage.value = ''
@@ -415,7 +415,7 @@ watch(
     selectedFormat.value = 'horizontal'
     includeLikedVideos.value = false
     upgradedAccount = undefined
-    newChannelsOnly.value = false
+    channelView.value = 'included'
     rankingFilter.value = ''
     ranking.page = 1
     videos.page = 1
@@ -436,7 +436,8 @@ async function openChannelInRanking(channelId: string) {
   if (!entry) return
 
   rankingOpen.value = true
-  if (newChannelsOnly.value && data.value?.configuredChannelIds.has(channelId)) newChannelsOnly.value = false
+  if (channelRule(channelId).excluded) channelView.value = 'excluded'
+  else if (excludedChannelsOnly.value || data.value?.configuredChannelIds.has(channelId)) channelView.value = 'included'
   if (!normalizeChannelName(entry.channel.title).includes(normalizeChannelName(rankingFilter.value))) rankingFilter.value = ''
   await nextTick()
   await ranking.goToItem(entry)
@@ -461,19 +462,18 @@ function useStoredDisclosure(key: string) {
   return { open, remember }
 }
 
-function dismissUndo(id: string) {
-  clearTimeout(undoTimers.get(id))
-  undoTimers.delete(id)
-  undoVideos.value.delete(id)
+function toggleChannelView(view: 'new' | 'excluded') {
+  channelView.value = channelView.value === view ? 'included' : view
 }
 
-function clearUndos() {
-  for (const id of undoTimers.keys()) dismissUndo(id)
+function clearRankingFilter() {
+  rankingFilter.value = ''
+  rankingFilterInput.value?.focus()
 }
+
 onScopeDispose(() => {
   hasHydrated.value = false
   youtubeActions?.close()
-  clearUndos()
 })
 
 async function changeVideoVisibility(id: string, title: string, hidden: boolean, playlist?: VideoPlaylist) {
@@ -500,12 +500,11 @@ async function changeVideoVisibility(id: string, title: string, hidden: boolean,
     }
     await setVideoHidden(id, hidden, Boolean(playlist))
     if (data.value?.accountId !== owner || !hasHydrated.value) return
-    dismissUndo(id)
+    recentUndo.dismiss(id)
     if (playlist) {
       playlistMessage.value = `«${title}» guardado en «${playlist}» y ocultado de recientes.`
     } else if (hidden) {
-      undoVideos.value.set(id, title)
-      undoTimers.set(id, setTimeout(() => dismissUndo(id), 10_000))
+      recentUndo.add(id, title)
     }
   } catch (cause) {
     if (data.value?.accountId !== owner || !hasHydrated.value) return
@@ -522,20 +521,28 @@ async function changeVideoVisibility(id: string, title: string, hidden: boolean,
   }
 }
 
-async function changeRule(id: string, save: () => void | Promise<void>) {
-  if (savingRules.value.has(id)) return
-  const rowIndex = newChannelsOnly.value ? ranking.items.findIndex(({ channel }) => channel.id === id) : -1
+async function changeChannelRule(id: string, title: string, field: Parameters<typeof updateRule>[1], value: boolean, undoNew = false) {
+  const owner = data.value?.accountId
+  if (!owner || savingRules.value.has(id)) return
+  const rowIndex = ranking.items.findIndex(({ channel }) => channel.id === id)
   savingRules.value.add(id)
   actionError.value = ''
   try {
-    await save()
+    const wasNew = undoNew ? await restoreNewChannel(id) : await updateRule(id, field, value)
+    if (!hasHydrated.value || data.value?.accountId !== owner) return
+    if (field === 'excluded') {
+      if (value) channelUndo.add(id, { title, wasNew: wasNew === true })
+      else channelUndo.dismiss(id)
+    }
     await nextTick()
-    if (rowIndex >= 0 && newChannelsOnly.value && document.activeElement === document.body) {
+    if (rowIndex >= 0 && !document.getElementById(`ranking-${id}`) && document.activeElement === document.body) {
       const row = ranking.items[Math.min(rowIndex, ranking.items.length - 1)]
-      const target = row ? document.getElementById(`ranking-${row.channel.id}`) : newChannelsButton.value
-      target?.focus()
+      const filterButton = excludedChannelsOnly.value ? excludedChannelsButton.value : newChannelsButton.value
+      const target = row ? document.getElementById(`ranking-${row.channel.id}`) : filterButton
+      target?.focus({ preventScroll: true })
     }
   } catch {
+    if (!hasHydrated.value || data.value?.accountId !== owner) return
     ruleRevision.value++
     actionError.value = 'No se pudo guardar la regla del canal. Vuelve a intentarlo.'
   } finally {
@@ -543,7 +550,7 @@ async function changeRule(id: string, save: () => void | Promise<void>) {
   }
 }
 
-watch([rankingFilter, rankingByName, newChannelsOnly], () => {
+watch([rankingFilter, rankingByName, channelView], () => {
   ranking.page = 1
 })
 
@@ -629,7 +636,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </h2>
           </summary>
           <div class="grid gap-5 border-t border-slate-200 p-4 sm:p-5">
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <article
                 v-for="kpi in kpis"
                 :key="kpi.label"
@@ -788,28 +795,52 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               ref="newChannelsButton" type="button" :aria-pressed="newChannelsOnly"
               class="h-10 rounded-md border px-3 text-sm font-semibold"
               :class="newChannelsOnly ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
-              @click="newChannelsOnly = !newChannelsOnly"
+              @click="toggleChannelView('new')"
             >
               Nuevos
             </button>
-            <label class="ml-auto w-full text-sm sm:w-56">
-              <span class="sr-only">Filtrar por nombre del canal</span>
+            <button
+              ref="excludedChannelsButton" type="button" :aria-pressed="excludedChannelsOnly"
+              class="h-10 rounded-md border px-3 text-sm font-semibold"
+              :class="excludedChannelsOnly ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
+              @click="toggleChannelView('excluded')"
+            >
+              Ver excluidos
+            </button>
+            <search class="relative ml-auto w-full text-sm sm:w-56">
+              <label for="channel-filter" class="sr-only">Filtrar por nombre del canal</label>
               <input
-                v-model="rankingFilter"
-                type="search"
+                id="channel-filter" ref="rankingFilterInput" v-model="rankingFilter"
+                type="text" role="searchbox" inputmode="search" autocorrect="off" autocapitalize="none" spellcheck="false"
                 placeholder="Filtrar por nombre del canal"
-                class="h-10 w-full rounded-md border border-slate-300 px-3 text-slate-950 placeholder:text-gray-500"
+                class="h-10 w-full rounded-md border border-slate-300 py-2 pl-3 pr-10 text-slate-950 placeholder:text-gray-500"
               >
-            </label>
+              <button
+                v-if="rankingFilter" type="button" aria-label="Vaciar filtro de canales"
+                class="absolute right-0 top-0 flex h-10 w-10 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100"
+                @click="clearRankingFilter"
+              >
+                <CircleX class="size-4" aria-hidden="true" />
+              </button>
+            </search>
           </div>
           <p role="status" class="px-5 text-sm text-slate-600">
             <span class="sr-only">{{ rankingByName ? 'Canales ordenados por nombre.' : 'Canales ordenados por ranking.' }}</span>
-            <span v-if="rankingFilter.trim() || newChannelsOnly" class="block py-2">
+            <span v-if="rankingFilter.trim() || newChannelsOnly || excludedChannelsOnly" class="block py-2">
               <template v-if="filteredRanking.length">{{ formatChannelCount(filteredRanking.length) }}</template>
               <template v-else-if="newChannelsOnly && !rankingFilter.trim()">No quedan canales sin configurar.</template>
+              <template v-else-if="excludedChannelsOnly && !rankingFilter.trim()">No hay canales excluidos.</template>
               <template v-else>Ningún canal coincide con la búsqueda.</template>
             </span>
           </p>
+          <div aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
+            <div v-for="[id, { title, wasNew }] in channelUndo.entries" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
+              <span>Canal excluido · {{ title }}</span>
+              <button type="button" class="min-h-10 font-semibold underline" :disabled="savingRules.has(id) || isRefreshing" @click="changeChannelRule(id, title, 'excluded', false, wasNew)">
+                Deshacer
+              </button>
+            </div>
+          </div>
           <div class="divide-y divide-slate-100">
             <article
               v-for="{ entry, estimate } in rankingRows"
@@ -853,7 +884,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   :key="ruleRevision" :confirm-all="newChannelsOnly"
                   class="sm:col-span-2" :channel-title="entry.channel.title" :rule="channelRule(entry.channel.id)"
                   :disabled="savingRules.has(entry.channel.id) || isRefreshing"
-                  @rule-change="(field, value) => changeRule(entry.channel.id, () => updateRule(entry.channel.id, field, value))"
+                  @rule-change="(field, value) => changeChannelRule(entry.channel.id, entry.channel.title, field, value)"
                 />
               </ChannelRankingMetrics>
             </article>
@@ -928,7 +959,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </div>
             <div aria-live="polite">
               <p v-if="playlistMessage" class="px-5 py-2 text-sm text-slate-700">{{ playlistMessage }}</p>
-              <div v-for="[id, title] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
+              <div v-for="[id, title] in recentUndo.entries" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
                 <span>Ocultado · {{ title }}</span>
                 <button
                   type="button" class="min-h-10 font-semibold underline" :disabled="savingVideos.has(id) || isRefreshing"

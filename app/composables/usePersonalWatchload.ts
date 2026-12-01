@@ -1,4 +1,4 @@
-import type { CatalogVideo } from '~/lib/videoCatalog'
+import type { CatalogVideo, HiddenReason } from '~/lib/videoCatalog'
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { requestPersonalVoteToken } from '~/lib/personalVote'
@@ -89,7 +89,7 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
     }
   }
 
-  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'liked' | 'hidden-video' | 'invalidate-catalog-lists', body: Record<string, unknown>) {
+  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'undo-new-exclusion' | 'liked' | 'hidden-video' | 'undo-discard' | 'invalidate-catalog-lists', body: Record<string, unknown>) {
     const requestHeaders = headers()
     const saved = saveQueue.then(() => $fetch<T>('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
@@ -104,10 +104,20 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
 
   async function updateRule(channel: string, field: ChannelRuleField, value: boolean) {
     const generation = session.value.generation
-    const rule = await save<ChannelContentRule>('rule', { channel, field, value })
+    const { wasNew, ...rule } = await save<ChannelContentRule & { wasNew: boolean }>('rule', { channel, field, value })
     const profile = settings.value
     if (!profile || disposed || session.value.generation !== generation) return
     profile.preferences.channelRules[channel] = rule
+    return wasNew
+  }
+
+  async function restoreNewChannel(channel: string) {
+    const generation = session.value.generation
+    const { rule } = await save<{ rule: ChannelContentRule | null }>('undo-new-exclusion', { channel })
+    const profile = settings.value
+    if (!profile || disposed || session.value.generation !== generation) return
+    if (rule) profile.preferences.channelRules[channel] = rule
+    else Reflect.deleteProperty(profile.preferences.channelRules, channel)
   }
 
   onMounted(() => {
@@ -118,6 +128,13 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
   onScopeDispose(() => {
     disposed = true
   })
+
+  type HiddenSettings = Pick<PersonalDashboard['settings'], 'hiddenVideoIds' | 'discardedVideoIds'>
+  function applyHiddenSettings(result: HiddenSettings, generation: string | null) {
+    if (disposed || !settings.value || session.value.generation !== generation) return
+    settings.value.hiddenVideoIds = result.hiddenVideoIds
+    settings.value.discardedVideoIds = result.discardedVideoIds
+  }
 
   return {
     personal: true,
@@ -175,11 +192,15 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
     hiddenVideoIds,
     async setVideoHidden(id: string, hidden: boolean, playlist = false) {
       const generation = session.value.generation
-      const result = await save<Pick<PersonalDashboard['settings'], 'hiddenVideoIds' | 'discardedVideoIds'>>('hidden-video', { id, hidden, ...(playlist && { playlist }) })
-      if (disposed || !settings.value || session.value.generation !== generation) return
-      settings.value.hiddenVideoIds = result.hiddenVideoIds
-      settings.value.discardedVideoIds = result.discardedVideoIds
+      const result = await save<HiddenSettings & { previous: HiddenReason | null }>('hidden-video', { id, hidden, ...(playlist && { playlist }) })
+      applyHiddenSettings(result, generation)
+      return result.previous
     },
-    updateRule
+    async undoVideoDiscard(id: string, previous: HiddenReason | null) {
+      const generation = session.value.generation
+      const result = await save<HiddenSettings>('undo-discard', { id, previous })
+      applyHiddenSettings(result, generation)
+    },
+    restoreNewChannel, updateRule
   }
 }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, restoreDiscard, restoreNewChannel, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 import { resetToLikedShort } from '../app/lib/verticalQueue'
 
@@ -32,6 +32,12 @@ describe('personal SQLite storage', () => {
       { video_id: 'discarded', reason: 'discard' }, { video_id: 'old', reason: 'legacy' }, { video_id: 'saved', reason: 'playlist' }
     ])
     expect(personalSettings(db, readConnection(db)!).discardedVideoIds).toEqual(['discarded'])
+    for (const [id, reason] of [['old', 'legacy'], ['saved', 'playlist'], ['visible', null]] as const) {
+      const { previous } = setVideoHidden(db, 'owner', id, true)
+      expect(previous).toBe(reason)
+      restoreDiscard(db, 'owner', id, previous)
+      expect(db.prepare('SELECT reason FROM hidden_video WHERE owner=? AND video_id=?').get('owner', id)?.reason ?? null).toBe(reason)
+    }
     expect(setVideoHidden(db, 'owner', 'discarded', false).discardedVideoIds).toEqual([])
     db.prepare('INSERT INTO video_catalog_cache VALUES(\'owner\',\'info:test\',1,\'null\')').run()
     db.exec('DELETE FROM connection')
@@ -60,6 +66,9 @@ describe('personal SQLite storage', () => {
     db = openPersonalDatabase(filename)
     try {
       const c = readConnection(db)!
+      expect(saveChannelRule(db, c.owner, 'new-channel', 'excluded', true).wasNew).toBe(true)
+      restoreNewChannel(db, c.owner, 'new-channel')
+      expect(personalSettings(db, c).preferences.channelRules['new-channel']).toBeUndefined()
       expect(openToken(c.credential!, readKey())).toBe('test-refresh-grant')
       expect(() => openToken(c.credential!, randomBytes(32))).toThrow()
       expect(readFileSync(filename).includes('test-refresh-grant')).toBe(false)
@@ -70,7 +79,7 @@ describe('personal SQLite storage', () => {
       saveVerticalProgress(db, c.generation, { ...progress, finished: true })
       saveVerticalProgress(db, c.generation, { ...progress, id: 'stale', publishedAt: '2026-11-29T12:00:00Z' })
       expect(saveChannelRule(db, c.owner, 'subscription', 'hideShorts', true)).toMatchObject({ excluded: true })
-      expect(saveChannelRule(db, c.owner, 'subscription', 'excluded', false)).toEqual({
+      expect(saveChannelRule(db, c.owner, 'subscription', 'excluded', false)).toMatchObject({
         excluded: false, selectedCategories: { short: true, long: false, live: false }
       })
       expect(saveChannelRule(db, c.owner, 'subscription', 'all', true).selectedCategories).toEqual({ short: false, long: false, live: false })

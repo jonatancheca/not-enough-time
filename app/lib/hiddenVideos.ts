@@ -21,10 +21,21 @@ export function hiddenReason(accountId: string, id: string): HiddenReason {
   return value === 'discard' || value === 'playlist' ? value : 'legacy'
 }
 
-export function storeHiddenVideo(accountId: string, id: string, hidden: boolean, playlist = false) {
+export function storeHiddenVideo(accountId: string, id: string, hidden: boolean, playlist = false): HiddenReason | null {
   const storage = getBrowserLocalStorage()
   if (!storage) throw new Error('No se pudo acceder al almacenamiento de este navegador.')
   const key = hiddenVideoPrefix(accountId) + id
-  if (hidden) storage.setItem(key, playlist && storage.getItem(key) !== 'discard' ? 'playlist' : 'discard')
+  const previous = storage.getItem(key) === null ? null : hiddenReason(accountId, id)
+  if (hidden) storage.setItem(key, playlist && previous !== 'discard' ? 'playlist' : 'discard')
   else storage.removeItem(key)
+  return previous
+}
+
+export function restoreDiscard(accountId: string, id: string, previous: HiddenReason | null) {
+  const storage = getBrowserLocalStorage()
+  if (!storage) throw new Error('No se pudo acceder al almacenamiento de este navegador.')
+  const key = hiddenVideoPrefix(accountId) + id
+  if (storage.getItem(key) !== 'discard') return
+  if (previous === null) storage.removeItem(key)
+  else storage.setItem(key, previous)
 }

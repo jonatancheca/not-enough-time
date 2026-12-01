@@ -4,11 +4,11 @@ import { includesCategory } from '~/lib/contentRules'
 import { hiddenReason } from '~/lib/hiddenVideos'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from '~/lib/youtubeApi'
 import { createYouTubeActions } from '~/lib/youtubeVote'
-import { memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo } from '~/lib/videoCatalog'
+import { compareCatalogVideos, memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo, type HiddenReason } from '~/lib/videoCatalog'
 
 useSeoMeta({ title: 'Mis vídeos - sin algoritmos · Not Enough Time' })
 const { startupState, accountId, auth, personal, mockMode, catalogPage, invalidateCatalogLists, channelRule, hiddenVideoIds, syncState,
-  error, refresh, voteClientId, requestVoteToken, setCachedVideoLike, setVideoHidden, disconnectAccount } = useYoutubeWatchload(true, true)
+  error, refresh, voteClientId, requestVoteToken, setCachedVideoLike, setVideoHidden, undoVideoDiscard, disconnectAccount } = useYoutubeWatchload(true, true)
 const cards = shallowRef<CatalogVideo[]>([])
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const channels = computed(() => new Map(syncState.value?.snapshot?.subscriptions.map((channel) => [channel.id, channel.title])))
@@ -31,6 +31,29 @@ let voter: ReturnType<typeof createYouTubeActions> | undefined
 let observer: IntersectionObserver | undefined
 let resetRequired = false
 const removedIds = new Set<string>()
+const { entries: undoVideos, add: offerUndo, dismiss: dismissUndo, clear: clearUndos } =
+  useTimedUndo<{ video: CatalogVideo, previous: HiddenReason | null }>()
+
+async function undoDiscard(video: CatalogVideo, previous: HiddenReason | null) {
+  if (busy.value || !accountId.value) return
+  const generation = epoch
+  busy.value = video.id
+  actionError.value = ''
+  try {
+    await undoVideoDiscard(video.id, previous)
+    if (epoch !== generation) return
+    removedIds.delete(video.id)
+    if (!cards.value.some((card) => card.id === video.id)) {
+      cards.value = [...cards.value, video].sort(compareCatalogVideos)
+    }
+    dismissUndo(video.id)
+    notice.value = `«${video.title}» recuperado.`
+  } catch (cause) {
+    if (epoch === generation) actionError.value = cause instanceof Error ? cause.message : 'No se pudo recuperar el vídeo. Vuelve a intentarlo.'
+  } finally {
+    if (epoch === generation) busy.value = ''
+  }
+}
 
 function pendingKey(owner: string) {
   return 'not-enough-time:pending-watch-later:' + owner
@@ -151,8 +174,9 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
       playlistChanged = true
       cache.invalidateLists()
     }
+    let previous: HiddenReason | null = null
     if (removing) await invalidateCatalogLists?.()
-    else await setVideoHidden(video.id, true, Boolean(playlist))
+    else previous = await setVideoHidden(video.id, true, Boolean(playlist))
     if (epoch !== generation) return
 
     if (playlist === 'watch later - propia' && !(removing && video.watchLaterOnly)) {
@@ -160,8 +184,11 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
     } else {
       removeCard(video.id)
     }
+    if (!playlist && previous !== 'discard') {
+      offerUndo(video.id, { video, previous })
+    }
     if (removing) notice.value = `«${video.title}» retirado de «${playlist}».`
-    else notice.value = playlist ? `«${video.title}» guardado en «${playlist}».` : `«${video.title}» ocultado.`
+    else if (playlist) notice.value = `«${video.title}» guardado en «${playlist}».`
     await nextTick()
     observeEnd()
   } catch (cause) {
@@ -219,6 +246,7 @@ watch(() => startupState.value === 'ready' && connected.value ? accountId.value 
   notice.value = ''
   busy.value = ''
   removedIds.clear()
+  clearUndos()
   pending.value = owner && import.meta.client ? JSON.parse(sessionStorage.getItem(pendingKey(owner)) ?? '[]') : []
   restart()
 }, { immediate: true })
@@ -254,6 +282,14 @@ onScopeDispose(() => {
     <template v-else>
       <p v-if="actionError" role="alert" class="sticky top-2 z-10 rounded-md border bg-white p-3 text-red-800">{{ actionError }}</p>
       <p role="status" class="sr-only">{{ notice }}</p>
+      <div aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
+        <div v-for="[id, { video, previous }] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
+          <span>Ocultado · {{ video.title }}</span>
+          <button type="button" class="min-h-10 font-semibold underline" :disabled="Boolean(busy)" @click="undoDiscard(video, previous)">
+            Deshacer
+          </button>
+        </div>
+      </div>
       <button v-for="id in pending" v-show="!busy" :key="id" class="min-h-11 underline" type="button" @click="vote(id)">
         Completar retirada de «watch later - propia» · {{ id }}
       </button>
