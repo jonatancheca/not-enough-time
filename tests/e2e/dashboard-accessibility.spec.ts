@@ -62,6 +62,29 @@ test('Mis vídeos can save, move to Podcasts and discard videos across reloads',
 test.describe('Mis vídeos on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
+  test('keeps the back link labelled on desktop and icon-only in both phone orientations', async ({ page }) => {
+    await page.goto('./videos/')
+    const back = page.getByRole('link', { name: 'Volver al panel', exact: true })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(back.getByText('Volver al panel')).toBeVisible()
+
+    for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport)
+      await expect(back.getByText('Volver al panel')).toBeHidden()
+      await expect(back.locator('svg')).toBeVisible()
+      await expect(back).toHaveCSS('width', '44px')
+      await expect(back).toHaveCSS('height', '44px')
+      const heading = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+      const button = (await back.boundingBox())!
+      expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
+      expect(Math.abs(button.y + button.height / 2 - heading.y - heading.height / 2)).toBeLessThan(2)
+      await expectNoHorizontalOverflow(page)
+    }
+
+    await back.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Horas publicadas por tus suscripciones' })).toBeVisible()
+  })
+
   test('opens YouTube by default and remembers the chosen player across visits and rotation', async ({ page, context }) => {
     await mockPlayer(page)
     const url = 'https://www.youtube.com/watch?v=dev-cache-2026'

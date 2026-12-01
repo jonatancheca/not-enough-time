@@ -12,8 +12,7 @@ import {
   RefreshCw,
   ChevronDown,
   TrendingUp,
-  Trophy,
-  TvMinimalPlay
+  Trophy
 } from '@lucide/vue'
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import type { StateNoticeContent } from '~/components/StateNotice.vue'
@@ -523,9 +522,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
     <main class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-5 sm:px-6 lg:px-8">
       <header class="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-center lg:justify-between">
         <div class="flex items-center gap-4">
-          <div class="flex size-12 shrink-0 items-center justify-center rounded-md bg-red-600 text-white shadow-soft">
-            <TvMinimalPlay class="size-7" aria-hidden="true" />
-          </div>
+          <AppLogo />
           <div>
             <p class="text-sm font-semibold uppercase text-red-600">Not Enough Time</p>
             <h1 class="text-2xl font-semibold text-slate-950 sm:text-3xl">

@@ -301,12 +301,20 @@ onScopeDispose(() => {
       </button>
       <span id="mobile-player-hint" class="sr-only">Destino actual de los vídeos. Pulsa para cambiarlo.</span>
     </div>
-    <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <h1 class="text-3xl font-bold tracking-tight">
-        Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
-      </h1>
-      <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 font-semibold underline">
-        <ArrowLeft aria-hidden="true" class="size-4" /> Volver al panel
+    <header class="mb-6 flex items-center justify-between gap-3 border-b border-slate-200 pb-5">
+      <div class="flex min-w-0 items-center gap-2 sm:gap-4">
+        <AppLogo />
+        <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
+          Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
+        </h1>
+      </div>
+      <NuxtLink
+        to="/" aria-label="Volver al panel"
+        class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 font-semibold"
+        :class="mobileLayout ? 'size-11 rounded-md border border-slate-300 hover:bg-slate-100' : 'underline'"
+      >
+        <ArrowLeft aria-hidden="true" class="size-4" />
+        <span v-if="!mobileLayout">Volver al panel</span>
       </NuxtLink>
     </header>
     <YoutubeConnectionPanel
