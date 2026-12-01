@@ -2,6 +2,11 @@
 
 El servicio Nuxt se ejecuta con Node 24 como unidad de usuario de systemd en `127.0.0.1:3070`. Cloudflare Tunnel conecta ese puerto con `notenoughtime.jonatancheca.com`. La aplicación Access usa la política de invitaciones `coders`. El origen verifica la firma, el emisor, la audiencia y la caducidad del JWT de Access. El correo verificado identifica el perfil en SQLite. Cada perfil conecta su canal propio de YouTube. Las suscripciones y sus reglas son independientes, incluso cuando dos personas siguen al mismo canal.
 
+## Invitar a una persona
+
+1. Añade el correo con el que entrará en la aplicación a la política `coders` de Cloudflare Access.
+2. Mientras el proyecto OAuth esté en **Testing**, selecciona el proyecto de Not Enough Time en Google Cloud. En **Test users**, pulsa **Add users**, introduce el correo de la cuenta de Google con la que autorizará YouTube y guarda el cambio. Este correo puede ser distinto del que usa en Cloudflare. [Abrir Audience en Google Cloud](https://console.cloud.google.com/auth/audience).
+
 ## SQLite y credenciales
 
 La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden de los canales, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. El panel muestra la última copia guardada, incluso si tiene más de una hora. El botón «Actualizar» consulta YouTube. Al entrar sin una copia disponible, se hace la primera descarga. Las instantáneas caducadas se purgan a los treinta días. Las personas invitadas empiezan con un perfil vacío.
@@ -15,7 +20,7 @@ En el cliente OAuth **Web application** de Google, registra el origen `https://n
 1. En un directorio nuevo, instala las dependencias con `corepack pnpm install --frozen-lockfile` y compila con `corepack pnpm build`. El resultado es `.output/`.
 2. Ejecuta `node ops/prepare-storage.mjs` con el usuario del servicio. Conserva la clave de cifrado junto a las copias de seguridad de SQLite.
 3. Apunta `~/.local/share/not-enough-time/current` al directorio de salida de la versión elegida. Instala `ops/not-enough-time.service` en `~/.config/systemd/user/`.
-4. En `~/.config/not-enough-time/service.env`, define `NET_ORIGIN` con el origen HTTPS, `NET_ACCESS_ISSUER` con el origen HTTPS del equipo Cloudflare, `NET_ACCESS_AUD` con la audiencia de la aplicación y `NET_OWNER_EMAIL` con el correo verificado del propietario de los datos anteriores. La primera migración usa ese correo para asignar la conexión, los ajustes, el progreso y las cachés. Las invitaciones posteriores se gestionan en la política Access de esta aplicación. En desarrollo por loopback, el perfil predeterminado se llama `local`. Para probar un segundo perfil, arranca el servidor con `NET_LOCAL_PROFILE` definido en su entorno.
+4. En `~/.config/not-enough-time/service.env`, define `NET_ORIGIN` con el origen HTTPS, `NET_ACCESS_ISSUER` con el origen HTTPS del equipo Cloudflare, `NET_ACCESS_AUD` con la audiencia de la aplicación y `NET_OWNER_EMAIL` con el correo verificado del propietario de los datos anteriores. La primera migración usa ese correo para asignar la conexión, los ajustes, el progreso y las cachés. En desarrollo por loopback, el perfil predeterminado se llama `local`. Para probar un segundo perfil, arranca el servidor con `NET_LOCAL_PROFILE` definido en su entorno.
 5. Ejecuta `systemctl --user daemon-reload` y `systemctl --user enable --now not-enough-time`. Después de cambiar la versión, ejecuta `systemctl --user restart not-enough-time`.
 
 Antes de migrar una instalación de un solo perfil, guarda una copia consistente de SQLite en el directorio privado de copias de seguridad. Si debes volver a una versión anterior a la migración, detén el servicio y restaura también esa copia. Para volver a una versión con el mismo esquema, apunta `current` a su directorio de salida y reinicia la unidad. La base y la configuración pertenecen a la instalación y se conservan entre versiones.

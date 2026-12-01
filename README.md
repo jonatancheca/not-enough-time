@@ -80,8 +80,7 @@ En **Google Auth Platform** del mismo proyecto:
 
 1. Completa **Branding** con el nombre de la aplicación, correo de soporte y los
    datos que solicite Google.
-2. En **Audience**, usa el estado **Testing** para esta fase personal y añade
-   explícitamente cada cuenta que vaya a probar la aplicación.
+2. Mantén el proyecto en **Testing** y registra como usuario de prueba la cuenta de Google con la que cada persona conectará YouTube. [Abrir Audience en Google Cloud](https://console.cloud.google.com/auth/audience).
 3. En **Data Access**, añade el permiso de lectura y el permiso opcional que Google solicita al votar o guardar un vídeo en una lista:
 
    ```text
