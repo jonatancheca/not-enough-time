@@ -14,14 +14,14 @@ export default defineEventHandler(async (event) => {
   if (endpoint.protocol === 'https:') {
     const issuer = process.env.NET_ACCESS_ISSUER
     const audience = process.env.NET_ACCESS_AUD
-    const email = process.env.NET_OWNER_EMAIL
-    if (!issuer || !audience || !email) throw createError({ statusCode: 503, statusMessage: 'Access pending configuration' })
+    if (!issuer || !audience) throw createError({ statusCode: 503, statusMessage: 'Access pending configuration' })
     const token = getHeader(event, 'cf-access-jwt-assertion')
     if (!token) throw createError({ statusCode: 403 })
     try {
       keys ??= createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer))
       const { payload } = await jwtVerify(token, keys, { issuer, audience, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })
-      if (typeof payload.email !== 'string' || payload.email.toLowerCase() !== email.toLowerCase()) throw new Error()
+      if (typeof payload.email !== 'string' || !payload.email.trim()) throw new Error()
+      event.context.personalProfile = payload.email.trim().toLowerCase()
     } catch {
       throw createError({ statusCode: 403 })
     }
@@ -30,6 +30,7 @@ export default defineEventHandler(async (event) => {
     if (loopbackOrigin(host) !== endpoint.origin || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer ?? '')) {
       throw createError({ statusCode: 403 })
     }
+    event.context.personalProfile = process.env.NET_LOCAL_PROFILE?.trim().toLowerCase() || 'local'
     // Set the OAuth state cookie on the same host that receives Google's callback.
     if (local && !process.env.NET_ORIGIN && endpoint.hostname !== '127.0.0.1') {
       if (event.method !== 'GET' && event.method !== 'HEAD') throw createError({ statusCode: 403 })

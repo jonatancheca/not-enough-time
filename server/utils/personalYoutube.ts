@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { personalConfigDir, personalDatabaseFile } from './personalStorage'
 import { join } from 'node:path'
@@ -11,7 +11,12 @@ import { openPersonalDatabase, openToken, personalCache, readConnection, sealTok
 
 let database: ReturnType<typeof openPersonalDatabase>
 export function personalDb() {
-  database ??= openPersonalDatabase(personalDatabaseFile())
+  if (!database) {
+    const legacyProfile = process.env.NET_ORIGIN?.startsWith('https:')
+      ? process.env.NET_OWNER_EMAIL?.trim().toLowerCase()
+      : 'local'
+    database = openPersonalDatabase(personalDatabaseFile(), legacyProfile)
+  }
   return database
 }
 
@@ -51,9 +56,14 @@ export function googleAuthorizationUrl(event: H3Event, state: string, verifier: 
   return url.href
 }
 
+function connectionState(profile: string, generation: string | undefined, verifier: string) {
+  return createHmac('sha256', key()).update(JSON.stringify([profile, generation, verifier])).digest('base64url')
+}
+
 export function personalAuthorization(event: H3Event) {
   const verifier = randomBytes(32).toString('base64url')
-  const state = randomBytes(32).toString('base64url')
+  const profile = event.context.personalProfile
+  const state = connectionState(profile, readConnection(personalDb(), profile)?.generation, verifier)
   setCookie(event, stateCookie, state + '.' + verifier, personalStateCookieOptions(event))
   return { url: googleAuthorizationUrl(event, state, verifier, YOUTUBE_READONLY_SCOPE, true) }
 }
@@ -82,48 +92,64 @@ export async function personalCallback(event: H3Event) {
   deleteCookie(event, stateCookie, { path: callbackPath })
   if (!state || !verifier || typeof query.state !== 'string' || Buffer.byteLength(query.state) !== Buffer.byteLength(state)
     || !timingSafeEqual(Buffer.from(query.state), Buffer.from(state))) throw createError({ statusCode: 400, statusMessage: 'Invalid OAuth state' })
-  if (typeof query.code !== 'string') return sendRedirect(event, '/?youtube=denied', 303)
+  const profile = event.context.personalProfile
   const db = personalDb()
-  const before = readConnection(db)
+  const before = readConnection(db, profile)
+  if (state !== connectionState(profile, before?.generation, verifier)) throw createError({ statusCode: 409, statusMessage: 'Session changed' })
+  if (typeof query.code !== 'string') return sendRedirect(event, '/?youtube=denied', 303)
   const token = await exchangePersonalCode(event, query.code, verifier)
   const owner = await createYouTubeApiClient({ getAccessToken: () => token.access }).getMyChannelId()
-  const current = readConnection(db)
+  const current = readConnection(db, profile)
   if (before?.generation !== current?.generation || (current && current.owner !== owner)) {
     return sendRedirect(event, '/?youtube=account', 303)
   }
   const encrypted = token.refresh ? sealToken(token.refresh, key()) : current?.credential
   if (!encrypted) throw createError({ statusCode: 409, statusMessage: 'Google did not grant offline access' })
   const generation = randomUUID()
-  db.prepare(`INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)
-    ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation,credential=excluded.credential`)
-    .run(owner, generation, encrypted)
-  access = { generation, value: token.access, expires: token.expires }
+  const saved = db.prepare(`INSERT INTO connection(profile,owner,generation,credential) VALUES(?,?,?,?)
+    ON CONFLICT(profile) DO UPDATE SET generation=excluded.generation,credential=excluded.credential
+      WHERE connection.owner=excluded.owner
+    ON CONFLICT(owner) DO NOTHING`).run(profile, owner, generation, encrypted)
+  if (!saved.changes) return sendRedirect(event, '/?youtube=linked', 303)
+  if (current) forgetSession(current.generation)
+  access.set(generation, { value: token.access, expires: token.expires })
   return sendRedirect(event, '/', 303)
 }
 
-let access: { generation: string, value: string, expires: number } | undefined
-let refreshing: { generation: string, promise: Promise<string> } | undefined
+const access = new Map<string, { value: string, expires: number }>()
+const refreshing = new Map<string, Promise<string>>()
+const sync = new Map<string, YouTubeSyncManager>()
+
+function forgetSession(generation: string) {
+  access.delete(generation)
+  refreshing.delete(generation)
+  sync.delete(generation)
+}
+
 export async function accessToken(c: Connection): Promise<string> {
-  if (access?.generation === c.generation && access.expires > Date.now() + 30000) return access.value
+  const cached = access.get(c.generation)
+  if (cached && cached.expires > Date.now() + 30000) return cached.value
   if (!c.credential) throw createError({ statusCode: 401 })
-  if (refreshing?.generation === c.generation) return refreshing.promise
+  const pending = refreshing.get(c.generation)
+  if (pending) return pending
   const promise = exchange({ grant_type: 'refresh_token', refresh_token: openToken(c.credential, key()) })
     .then((token) => {
-      if (readConnection(personalDb())?.generation !== c.generation) throw createError({ statusCode: 409 })
+      if (readConnection(personalDb(), c.profile)?.generation !== c.generation) throw createError({ statusCode: 409 })
       if (token.refresh) personalDb().prepare('UPDATE connection SET credential=? WHERE generation=?').run(sealToken(token.refresh, key()), c.generation)
-      access = { generation: c.generation, value: token.access, expires: token.expires }
+      access.set(c.generation, { value: token.access, expires: token.expires })
       return token.access
     })
     .catch((error) => {
       if (error.statusCode === 401) {
+        access.delete(c.generation)
         personalDb().prepare('UPDATE connection SET credential=NULL WHERE generation=?').run(c.generation)
         personalDb().prepare('DELETE FROM video_catalog_cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)').run(c.owner, c.generation)
         personalDb().prepare('DELETE FROM cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)').run(c.owner, c.generation)
       }
       throw error
     })
-    .finally(() => { if (refreshing?.generation === c.generation) refreshing = undefined })
-  refreshing = { generation: c.generation, promise }
+    .finally(() => { refreshing.delete(c.generation) })
+  refreshing.set(c.generation, promise)
   return promise
 }
 
@@ -131,28 +157,24 @@ export async function personalVerticalReference(c: Connection, videoIds: string[
   const token = await accessToken(c)
   const client = createYouTubeApiClient({ getAccessToken: () => token })
   const reference = await client.getVerticalReference(videoIds)
-  if (readConnection(personalDb())?.generation !== c.generation) throw createError({ statusCode: 409 })
+  if (readConnection(personalDb(), c.profile)?.generation !== c.generation) throw createError({ statusCode: 409 })
   return reference
 }
 
-let sync: { generation: string, manager: YouTubeSyncManager } | undefined
 export async function personalSnapshot(c: Connection, force: boolean) {
-  if (sync?.generation !== c.generation) {
-    const load = createYouTubeSnapshotLoader({ getClient: () => createYouTubeApiClient({
-      getAccessToken: () => access?.generation === c.generation ? access.value : null
-    }) })
-    const manager = createYouTubeSyncManager({
+  let manager = sync.get(c.generation)
+  if (!manager) {
+    manager = createYouTubeSyncManager({
       store: personalCache(personalDb(), c),
       load: async (context) => {
-        const current = readConnection(personalDb())
-        if (current?.generation !== c.generation) throw createError({ statusCode: 409 })
-        await accessToken(current)
-        return load(context)
+        const current = readConnection(personalDb(), c.profile)
+        if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 409 })
+        const token = await accessToken(current)
+        return createYouTubeSnapshotLoader({ getClient: () => createYouTubeApiClient({ getAccessToken: () => token }) })(context)
       }
     })
-    sync = { generation: c.generation, manager }
+    sync.set(c.generation, manager)
   }
-  const manager = sync.manager
   if (force) return manager.refresh(c.owner)
   const cached = await manager.open(c.owner, true)
   return cached.snapshot ? cached : manager.whenIdle(c.owner)
@@ -165,8 +187,7 @@ export async function clearPersonalConnection(c: Connection) {
     })
     if (!response.ok && response.status !== 400) throw createError({ statusCode: 502, statusMessage: 'Google revocation failed' })
   }
-  if (sync?.generation === c.generation) await sync.manager.disconnect(c.owner)
+  await sync.get(c.generation)?.disconnect(c.owner)
   personalDb().prepare('DELETE FROM connection WHERE generation=?').run(c.generation)
-  if (access?.generation === c.generation) access = undefined
-  if (sync?.generation === c.generation) sync = undefined
+  forgetSession(c.generation)
 }

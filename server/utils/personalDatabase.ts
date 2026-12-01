@@ -10,6 +10,7 @@ import type { PersonalSettings, VerticalProgress } from '../../shared/personal'
 import { mergeVerticalProgress } from '../../app/lib/verticalQueue'
 
 export interface Connection {
+  profile: string
   owner: string
   generation: string
   credential: string | null
@@ -32,7 +33,13 @@ export function openToken(value: string, key: Buffer) {
   return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString('utf8')
 }
 
-export function openPersonalDatabase(filename: string) {
+const connectionSchema = `(
+  profile TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL UNIQUE,
+  generation TEXT NOT NULL UNIQUE, credential TEXT, minutes INTEGER, progress TEXT,
+  ranking_by_name INTEGER NOT NULL DEFAULT 0 CHECK (ranking_by_name IN (0, 1))
+)`
+
+export function openPersonalDatabase(filename: string, legacyProfile?: string) {
   const appId = 0x4e455431
   const existing = existsSync(filename)
   mkdirSync(dirname(resolve(filename)), { recursive: true, mode: 0o700 })
@@ -41,13 +48,10 @@ export function openPersonalDatabase(filename: string) {
     if (existing && db.prepare('PRAGMA application_id').get()?.application_id !== appId) {
       throw new Error('El archivo SQLite existente no pertenece a Not Enough Time.')
     }
-    db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;')
+    db.exec('PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;')
     db.exec('BEGIN IMMEDIATE')
     db.exec(`PRAGMA application_id=${appId};
-      CREATE TABLE IF NOT EXISTS connection (
-        singleton INTEGER PRIMARY KEY CHECK(singleton = 1), owner TEXT NOT NULL UNIQUE,
-        generation TEXT NOT NULL UNIQUE, credential TEXT, minutes INTEGER, progress TEXT
-      );
+      CREATE TABLE IF NOT EXISTS connection ${connectionSchema};
       CREATE TABLE IF NOT EXISTS channel_rule (
         owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
         channel TEXT NOT NULL, excluded INTEGER NOT NULL DEFAULT 0,
@@ -85,7 +89,17 @@ export function openPersonalDatabase(filename: string) {
       }
       db.exec('ALTER TABLE channel_rule DROP COLUMN hideVerticals')
     }
-    db.exec('COMMIT')
+    if (connectionColumns.some((column) => column.name === 'singleton')) {
+      db.exec(`CREATE TABLE profile_connection ${connectionSchema}`)
+      if (db.prepare('SELECT 1 FROM connection').get()) {
+        if (!legacyProfile) throw new Error('Configura el perfil del propietario antes de migrar SQLite.')
+        db.prepare(`INSERT INTO profile_connection(profile,owner,generation,credential,minutes,progress,ranking_by_name)
+          SELECT ?,owner,generation,credential,minutes,progress,ranking_by_name FROM connection`).run(legacyProfile)
+      }
+      db.exec('DROP TABLE connection; ALTER TABLE profile_connection RENAME TO connection')
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Hay datos personales sin conexión asociada.')
+    }
+    db.exec('COMMIT; PRAGMA foreign_keys=ON;')
   } catch (error) {
     db.close()
     throw error
@@ -93,8 +107,14 @@ export function openPersonalDatabase(filename: string) {
   return db
 }
 
-export function readConnection(db: DatabaseSync): Connection | undefined {
-  return db.prepare('SELECT owner, generation, credential, minutes, progress, ranking_by_name AS rankingByName FROM connection').get() as unknown as Connection | undefined
+const connectionFields = 'profile, owner, generation, credential, minutes, progress, ranking_by_name AS rankingByName'
+
+export function readConnection(db: DatabaseSync, profile: string): Connection | undefined {
+  return db.prepare(`SELECT ${connectionFields} FROM connection WHERE profile=?`).get(profile) as unknown as Connection | undefined
+}
+
+export function connectedProfiles(db: DatabaseSync): Connection[] {
+  return db.prepare(`SELECT ${connectionFields} FROM connection WHERE credential IS NOT NULL ORDER BY profile`).all() as unknown as Connection[]
 }
 
 function hiddenVideoSettings(db: DatabaseSync, owner: string) {
@@ -120,9 +140,9 @@ export function personalSettings(db: DatabaseSync, connection: Connection): Pers
 export function saveVerticalProgress(db: DatabaseSync, generation: string, next: VerticalProgress, mode: 'checkpoint' | 'reset' = 'checkpoint') {
   db.exec('BEGIN IMMEDIATE')
   try {
-    const current = readConnection(db)
-    if (current?.generation === generation) {
-      const previous: VerticalProgress | null = current.progress ? JSON.parse(current.progress) : null
+    const current = db.prepare('SELECT progress FROM connection WHERE generation=?').get(generation)
+    if (current) {
+      const previous: VerticalProgress | null = current.progress ? JSON.parse(String(current.progress)) : null
       const merged = mergeVerticalProgress(previous, next, mode)
       db.prepare('UPDATE connection SET progress=? WHERE generation=?').run(JSON.stringify(merged), generation)
     }
@@ -215,7 +235,9 @@ export function setCachedVideoLike(db: DatabaseSync, owner: string, videoId: str
 export function personalCache(db: DatabaseSync, connection: Connection): YouTubeCacheStore {
   return {
     async get(owner) {
-      const row = db.prepare('SELECT snapshot FROM cache WHERE owner=?').get(owner)
+      if (owner !== connection.owner) return null
+      const row = db.prepare('SELECT snapshot FROM cache JOIN connection USING(owner) WHERE owner=? AND generation=? AND credential IS NOT NULL')
+        .get(owner, connection.generation)
       return row ? JSON.parse(String(row.snapshot)) as YouTubeCacheSnapshot : null
     },
     async put(snapshot) {
@@ -225,11 +247,12 @@ export function personalCache(db: DatabaseSync, connection: Connection): YouTube
         .run(Date.parse(snapshot.updatedAt), JSON.stringify(snapshot), snapshot.accountId, connection.generation)
     },
     async delete(owner) {
+      if (owner !== connection.owner) return
       db.prepare('DELETE FROM cache WHERE owner=? AND EXISTS(SELECT 1 FROM connection WHERE generation=?)')
         .run(owner, connection.generation)
     },
     async purgeExpired(now = new Date()) {
-      return Number(db.prepare('DELETE FROM cache WHERE updated <= ?').run(now.getTime() - YOUTUBE_CACHE_RETENTION_MS).changes)
+      return Number(db.prepare('DELETE FROM cache WHERE owner=? AND updated <= ?').run(connection.owner, now.getTime() - YOUTUBE_CACHE_RETENTION_MS).changes)
     }
   }
 }

@@ -39,7 +39,7 @@ export function openPersonalVoteConsent(event: H3Event, launch: unknown) {
   if (!event.context.personalOrigin) throw createError({ statusCode: 404 })
   const attempt = typeof launch === 'string' && pending.get(launch)
   if (!attempt || Date.now() >= attempt.openUntil) return retryVotePage(event, 410)
-  const connection = readConnection(personalDb())
+  const connection = readConnection(personalDb(), event.context.personalProfile)
   if (!connection?.credential || connection.generation !== attempt.generation) return retryVotePage(event, 409)
   const { generation, state, verifier } = attempt
   const options = personalStateCookieOptions(event)
@@ -49,7 +49,7 @@ export function openPersonalVoteConsent(event: H3Event, launch: unknown) {
 
 export async function startPersonalVoteConsent(event: H3Event) {
   const body = await readBody(event)
-  const connection = readConnection(personalDb())
+  const connection = readConnection(personalDb(), event.context.personalProfile)
   if (!connection?.credential || connection.generation !== body?.generation) throw createError({ statusCode: 409 })
   return openPersonalVoteConsent(event, registerVoteConsent(body.ticket, connection.generation))
 }
@@ -64,12 +64,13 @@ export async function finishPersonalVoteConsent(event: H3Event, state: string) {
   if (!launch) return retryVotePage(event, 410)
   const attempt = pending.get(launch)
   if (attempt?.state !== state || attempt.generation !== generation || attempt.verifier !== verifier) return retryVotePage(event, 410)
+  if (readConnection(personalDb(), event.context.personalProfile)?.generation !== generation) return retryVotePage(event, 409)
   // Both browsers may open the URL. Only one callback may exchange the authorization code.
   pending.delete(launch)
 
   const { code } = getQuery(event)
   let result: VoteResult = { error: 'Google no concedió el permiso para votar.' }
-  if (typeof code === 'string' && readConnection(personalDb())?.generation === generation) {
+  if (typeof code === 'string' && readConnection(personalDb(), event.context.personalProfile)?.generation === generation) {
     try {
       const token = await exchangePersonalCode(event, code, verifier)
       if (token.scope?.split(/\s+/).includes(YOUTUBE_VOTE_SCOPE) && token.expires > Date.now()) {

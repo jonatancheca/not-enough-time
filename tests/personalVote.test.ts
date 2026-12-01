@@ -14,13 +14,13 @@ let configDir: string
 
 beforeAll(async () => {
   for (const name of ['createError', 'defineEventHandler', 'deleteCookie', 'getCookie', 'getHeader', 'getQuery', 'getRouterParam',
-    'readBody', 'send', 'sendRedirect', 'setCookie', 'setHeader', 'setResponseStatus'] as const) vi.stubGlobal(name, h3[name])
+    'readBody', 'send', 'sendNoContent', 'sendRedirect', 'setCookie', 'setHeader', 'setResponseStatus'] as const) vi.stubGlobal(name, h3[name])
   vi.stubEnv('NET_DATABASE', ':memory:')
   configDir = mkdtempSync(join(tmpdir(), 'vote-consent-'))
   vi.stubEnv('NET_CONFIG_DIR', configDir)
   writeFileSync(join(configDir, 'google.json'), JSON.stringify({ client_id: 'test', client_secret: 'fixture' }))
   writeFileSync(join(configDir, 'token.key'), Buffer.alloc(32).toString('base64'))
-  personalDb().prepare('INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)').run('owner', generation, 'read-grant')
+  personalDb().prepare('INSERT INTO connection(profile,owner,generation,credential) VALUES(\'local\',?,?,?)').run('owner', generation, 'read-grant')
   const router = h3.createRouter().use('/api/personal/:action', (await import('../server/api/personal/[action]')).default)
     .use('/api/personal/vote-consent', (await import('../server/api/personal/vote-consent/index')).default)
     .get('/api/personal/vote-consent/:launch', (await import('../server/api/personal/vote-consent/[launch].get')).default)
@@ -33,7 +33,7 @@ afterAll(() => {
   rmSync(configDir, { recursive: true, force: true })
 })
 
-const call = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), { personalOrigin: origin })
+const call = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), { personalOrigin: origin, personalProfile: 'local' })
 const prepare = (ticket: string, session = generation) => call('vote-prepare', {
   method: 'POST', headers: { 'x-net-generation': session, 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket })
 })
@@ -49,7 +49,7 @@ it('requires the same connection at preparation and at browser handoff', async (
   const { url } = await (await prepare(ticket)).json()
   personalDb().prepare('UPDATE connection SET generation=?').run(randomUUID())
   try {
-    expect((await request(new Request(origin + url), { personalOrigin: origin })).status).toBe(409)
+    expect((await request(new Request(origin + url), { personalOrigin: origin, personalProfile: 'local' })).status).toBe(409)
   } finally {
     personalDb().prepare('UPDATE connection SET generation=?').run(generation)
   }
@@ -68,7 +68,7 @@ it('expires navigation without interrupting consent already opened at Google', a
   vi.useFakeTimers()
   try {
     const { url } = await (await prepare(randomUUID())).json()
-    const open = () => request(new Request(origin + url), { personalOrigin: origin })
+    const open = () => request(new Request(origin + url), { personalOrigin: origin, personalProfile: 'local' })
     const start = await open()
     expect(start.status).toBe(303)
     vi.advanceTimersByTime(120_000)
@@ -95,7 +95,7 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   expect(handoff).not.toContain(ticket)
   expect(handoff).not.toContain(generation)
   expect(new URL(handoff, origin).search).toBe('')
-  const open = () => request(new Request(origin + handoff), { personalOrigin: origin })
+  const open = () => request(new Request(origin + handoff), { personalOrigin: origin, personalProfile: 'local' })
   const start = await open()
   expect(start.status).toBe(303)
   // The installed app and the external browser can navigate the same URL with independent cookie jars.
@@ -138,4 +138,44 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect(await (await poll()).json()).toEqual({ grant: null })
   expect(personalDb().prepare('SELECT credential FROM connection').get()?.credential).toBe('read-grant')
+})
+
+it('isolates OAuth callbacks, channel ownership and mutations between two profiles', async () => {
+  const guest = (path: string, init?: RequestInit) => request(new Request(origin + '/api/personal/' + path, init), {
+    personalOrigin: origin, personalProfile: 'guest'
+  })
+  const post = (body: object, version: string) => ({
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-net-generation': version }, body: JSON.stringify(body)
+  })
+  expect(await (await guest('session')).json()).toMatchObject({ status: 'disconnected', accountId: null, generation: null })
+  expect((await guest('minutes', post({ minutes: 99 }, generation))).status).toBe(409)
+  const { url } = await (await prepare(randomUUID())).json()
+  expect((await guest(url.replace('/api/personal/', ''))).status).toBe(409)
+
+  let channel = 'owner'
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+    if (String(input).startsWith('https://www.googleapis.com/youtube/v3/channels')) return Response.json({ items: [{ id: channel }] })
+    if (String(input) === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'read', refresh_token: 'refresh' })
+    if (String(input) === 'https://oauth2.googleapis.com/revoke') return new Response(null, { status: 200 })
+    throw new Error('Unexpected request')
+  }))
+  const start = await guest('connect', { method: 'POST' })
+  const state = new URL((await start.json()).url).searchParams.get('state')
+  const callback = 'callback?code=test&state=' + state
+  const headers = { cookie: start.headers.get('set-cookie')!.split(';')[0]! }
+  expect((await call(callback, { headers })).status).toBe(409)
+  expect((await guest(callback, { headers })).headers.get('location')).toBe('/?youtube=linked')
+  expect((await (await guest('session')).json()).accountId).toBeNull()
+
+  channel = 'guest-channel'
+  const second = await guest('connect', { method: 'POST' })
+  const next = new URL((await second.json()).url).searchParams.get('state')
+  const consent = await guest('callback?code=test&state=' + next, { headers: { cookie: second.headers.get('set-cookie')!.split(';')[0]! } })
+  expect(consent.headers.get('location')).toBe('/')
+  const session = await (await guest('session')).json()
+  expect(session.accountId).toBe('guest-channel')
+  expect((await call('minutes', post({ minutes: 99 }, session.generation))).status).toBe(409)
+  expect((await guest('minutes', post({ minutes: 15 }, session.generation))).status).toBe(204)
+  expect((await guest('disconnect', post({}, session.generation))).status).toBe(204)
+  expect(await (await call('session')).json()).toMatchObject({ accountId: 'owner', generation })
 })

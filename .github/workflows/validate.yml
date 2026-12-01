@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+name: Validate application
 
 on:
   push:
@@ -8,12 +8,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -33,15 +27,11 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Configure Pages
-        id: pages
-        uses: actions/configure-pages@v5
 
       - name: Lint
         run: pnpm lint
@@ -55,9 +45,9 @@ jobs:
       - name: Generate static site
         run: pnpm generate
         env:
-          NUXT_APP_BASE_URL: "${{ steps.pages.outputs.base_path }}/"
+          NUXT_APP_BASE_URL: "/not-enough-time/"
 
-      - name: Scan Pages artifact
+      - name: Scan browser test artifact
         run: pnpm test:artifact
 
       - name: Install Chromium
@@ -66,21 +56,4 @@ jobs:
       - name: Smoke test generated site
         run: pnpm test:e2e
         env:
-          PLAYWRIGHT_BASE_PATH: "${{ steps.pages.outputs.base_path }}/"
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v4
-        with:
-          path: .output/public
-
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          PLAYWRIGHT_BASE_PATH: "/not-enough-time/"

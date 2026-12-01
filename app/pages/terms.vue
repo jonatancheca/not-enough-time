@@ -34,7 +34,7 @@ useSeoMeta({
               Fase personal y de pruebas
             </h2>
             <p class="mt-3">
-              La instancia privada de Not Enough Time está reservada a su responsable. La edición de pruebas admite las cuentas autorizadas en Google Cloud. No está abierto al público. Su solicitud de
+              La instancia privada de Not Enough Time está reservada a las personas invitadas mediante Cloudflare Access. La edición de pruebas admite las cuentas autorizadas en Google Cloud. No está abierto al público. Su solicitud de
               Compliance Audit está preparada, pero no enviada, y Google o YouTube no han
               aprobado ni certificado esta aplicación.
             </p>

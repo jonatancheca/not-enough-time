@@ -11,8 +11,8 @@ vi.mock('../server/utils/personalStorage', () => ({ personalDatabaseFile: () => 
 it('serves a two-hour-old SQLite snapshot and contacts Google only on explicit refresh', async () => {
   const db = personalDb()
   try {
-    db.prepare('INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,?,?,?)').run('owner', 'session', 'fixture')
-    const connection = readConnection(db)!
+    db.prepare('INSERT INTO connection(profile,owner,generation,credential) VALUES(\'local\',?,?,?)').run('owner', 'session', 'fixture')
+    const connection = readConnection(db, 'local')!
     const updatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
     const snapshot: YouTubeCacheSnapshot = {
       version: 1, accountId: connection.owner, updatedAt, lastCompleteSyncAt: updatedAt, failedChannelIds: [],

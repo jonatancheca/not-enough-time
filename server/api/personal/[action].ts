@@ -8,7 +8,7 @@ import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference
 export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
   const method = event.method
-  if (!event.context.personalOrigin) throw createError({ statusCode: 404 })
+  if (!event.context.personalOrigin || !event.context.personalProfile) throw createError({ statusCode: 404 })
   if (action === 'callback' && method === 'GET') {
     const { state } = getQuery(event)
     if (typeof state === 'string' && /^vote-[0-9a-f]{64}$/.test(state)) return finishPersonalVoteConsent(event, state)
@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 
   const db = personalDb()
-  const c = readConnection(db)
+  const c = readConnection(db, event.context.personalProfile)
   if (action === 'session' && method === 'GET') {
     const google = personalGoogle()
     return {
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
   if (!c.credential) throw createError({ statusCode: 401 })
   if ((action === 'dashboard' && method === 'GET') || (action === 'refresh' && method === 'POST')) {
     const state = await personalSnapshot(c, action === 'refresh')
-    const current = readConnection(db)
+    const current = readConnection(db, event.context.personalProfile)
     if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 401 })
     return {
       settings: personalSettings(db, current), snapshot: state.snapshot, status: state.status,
@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
   }
   if (method !== 'POST') throw createError({ statusCode: 405 })
   const body = await readBody(event)
-  if (readConnection(db)?.generation !== c.generation) throw createError({ statusCode: 409 })
+  if (readConnection(db, event.context.personalProfile)?.generation !== c.generation) throw createError({ statusCode: 409 })
   const invalid = () => createError({ statusCode: 400, statusMessage: 'Invalid settings' })
   if (!body || typeof body !== 'object') throw invalid()
   switch (action) {

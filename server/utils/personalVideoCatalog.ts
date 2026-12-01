@@ -9,7 +9,7 @@ export async function personalVideoCatalog(connection: Connection, cursorId?: st
   const db = personalDb()
   const { owner, generation } = connection
   function assertSession() {
-    const current = readConnection(db)
+    const current = readConnection(db, connection.profile)
     if (current?.generation !== generation || !current.credential) throw createError({ statusCode: 409, statusMessage: 'Session changed' })
   }
   const read = db.prepare('SELECT value FROM video_catalog_cache WHERE owner=? AND key=? AND updated>?')

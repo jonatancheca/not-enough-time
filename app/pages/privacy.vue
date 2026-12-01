@@ -35,7 +35,7 @@ useSeoMeta({
               Alcance
             </h2>
             <p class="mt-3">
-              Not Enough Time es una aplicación personal, disponible {{ personal ? 'solo para su responsable' : 'para su responsable y usuarios de prueba autorizados' }}. Mide la carga de publicación y estima el tiempo pendiente
+              Not Enough Time es una aplicación personal, disponible para las personas autorizadas. Mide la carga de publicación y estima el tiempo pendiente
               por canal y tipo de vídeo a partir de tus «Me gusta» y de tu avance en Mis Shorts, sin consultar el historial de reproducción de YouTube.
               Este aviso no supone que Google o YouTube hayan aprobado un lanzamiento público ni
               certificado el cumplimiento de sus políticas.
@@ -136,7 +136,7 @@ useSeoMeta({
                 </tbody>
               </table>
             </div>
-            <p v-if="personal" class="mt-4">En localhost los datos se guardan en este equipo. En homelab01 tus dispositivos comparten los datos mediante Cloudflare Access. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
+            <p v-if="personal" class="mt-4">En localhost los datos se guardan en este equipo. En homelab01, el correo verificado por Cloudflare Access identifica tu perfil privado. Tus dispositivos comparten los datos de ese perfil. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
             <p v-else class="mt-4">
               Los datos permanecen en el dispositivo y perfil de navegador donde se usó la
               aplicación. Google y YouTube procesan las solicitudes conforme a sus propias
@@ -174,7 +174,7 @@ useSeoMeta({
             <h2 id="privacy-limits" class="text-xl font-semibold text-slate-950">
               Limitaciones
             </h2>
-            <p v-if="personal" class="mt-3">La conexión puede requerir consentimiento de nuevo si Google invalida la autorización. Las publicaciones se actualizan al usar la aplicación.</p>
+            <p v-if="personal" class="mt-3">La conexión puede requerir consentimiento de nuevo si Google invalida la autorización. Las publicaciones se actualizan al solicitarlo y cada seis horas mientras la cuenta esté conectada.</p>
             <p v-else class="mt-3">
               No existe sincronización entre dispositivos, autorización persistente ni
               actualización en segundo plano. Cada navegador conserva su propia configuración y

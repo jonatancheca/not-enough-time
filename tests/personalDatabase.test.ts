@@ -1,5 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,10 +19,41 @@ describe('personal SQLite storage', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('assigns the legacy connection only to its configured profile and preserves child rows', () => {
+    const filename = join(dir, 'legacy.sqlite3')
+    const legacy = new DatabaseSync(filename)
+    legacy.exec(`PRAGMA application_id=0x4e455431;
+      CREATE TABLE connection(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT NOT NULL UNIQUE,
+        generation TEXT UNIQUE,credential TEXT,minutes INTEGER,progress TEXT,ranking_by_name INTEGER DEFAULT 0);
+      CREATE TABLE hidden_video(owner TEXT REFERENCES connection(owner) ON DELETE CASCADE,video_id TEXT,
+        reason TEXT,PRIMARY KEY(owner,video_id));
+      INSERT INTO connection VALUES(1,'my-channel','original','encrypted',42,NULL,1);
+      INSERT INTO hidden_video VALUES('my-channel','hidden','discard');`)
+    legacy.close()
+    expect(() => openPersonalDatabase(filename)).toThrow('propietario')
+    const db = openPersonalDatabase(filename, 'first@example.test')
+    try {
+      expect(readConnection(db, 'second@example.test')).toBeUndefined()
+      const original = readConnection(db, 'first@example.test')!
+      expect(original).toMatchObject({ generation: 'original', owner: 'my-channel', credential: 'encrypted', rankingByName: 1 })
+      expect(personalSettings(db, original)).toMatchObject({ minutes: 42, discardedVideoIds: ['hidden'] })
+      db.prepare('INSERT INTO connection(profile,owner,generation) VALUES(?,?,?)').run('second@example.test', 'their-channel', 'another')
+      const second = readConnection(db, 'second@example.test')!
+      saveChannelRule(db, original.owner, 'shared-channel', 'excluded', true)
+      saveChannelRule(db, second.owner, 'shared-channel', 'short', true)
+      expect(personalSettings(db, second)).toMatchObject({
+        hiddenVideoIds: [], preferences: { channelRules: { 'shared-channel': { excluded: false, selectedCategories: { short: true } } } }
+      })
+      db.prepare('DELETE FROM connection WHERE profile=?').run(second.profile)
+      expect(personalSettings(db, original).preferences.channelRules['shared-channel']?.excluded).toBe(true)
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally { db.close() }
+  })
+
   it('distinguishes old hides, playlist saves and explicit discards when reopening SQLite', () => {
     const filename = join(dir, 'catalog.sqlite3')
     let db = openPersonalDatabase(filename)
-    db.prepare('INSERT INTO connection(singleton,owner,generation) VALUES(1,\'owner\',\'session\')').run()
+    db.prepare('INSERT INTO connection(profile,owner,generation) VALUES(\'local\',\'owner\',\'session\')').run()
     db.exec('ALTER TABLE hidden_video DROP COLUMN reason; INSERT INTO hidden_video VALUES(\'owner\',\'old\')')
     db.close()
     db = openPersonalDatabase(filename)
@@ -31,7 +63,7 @@ describe('personal SQLite storage', () => {
     expect(db.prepare('SELECT video_id,reason FROM hidden_video ORDER BY video_id').all()).toEqual([
       { video_id: 'discarded', reason: 'discard' }, { video_id: 'old', reason: 'legacy' }, { video_id: 'saved', reason: 'playlist' }
     ])
-    expect(personalSettings(db, readConnection(db)!).discardedVideoIds).toEqual(['discarded'])
+    expect(personalSettings(db, readConnection(db, 'local')!).discardedVideoIds).toEqual(['discarded'])
     for (const [id, reason] of [['old', 'legacy'], ['saved', 'playlist'], ['visible', null]] as const) {
       const { previous } = setVideoHidden(db, 'owner', id, true)
       expect(previous).toBe(reason)
@@ -56,7 +88,7 @@ describe('personal SQLite storage', () => {
     const progress = { id: 'v', publishedAt: '2026-11-30T10:00:00Z', seconds: 17, finished: false }
     // Simulate the connection schema before the ranking order was stored.
     db.exec('ALTER TABLE connection DROP COLUMN ranking_by_name')
-    db.prepare('INSERT INTO connection(singleton,owner,generation,credential,minutes,progress) VALUES(1,?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
+    db.prepare('INSERT INTO connection(profile,owner,generation,credential,minutes,progress) VALUES(\'local\',?,?,?,?,?)').run('channel', 'generation', grant, 45, JSON.stringify(progress))
     // Simulate an existing installation with separate panel and playback rules.
     db.exec('ALTER TABLE channel_rule ADD COLUMN hideVerticals INTEGER NOT NULL DEFAULT 0')
     db.prepare('INSERT INTO channel_rule(owner,channel,hideVerticals) VALUES(?,?,1)').run('channel', 'playback')
@@ -65,7 +97,7 @@ describe('personal SQLite storage', () => {
     preparePersonalStorage()
     db = openPersonalDatabase(filename)
     try {
-      const c = readConnection(db)!
+      const c = readConnection(db, 'local')!
       expect(saveChannelRule(db, c.owner, 'new-channel', 'excluded', true).wasNew).toBe(true)
       restoreNewChannel(db, c.owner, 'new-channel')
       expect(personalSettings(db, c).preferences.channelRules['new-channel']).toBeUndefined()
@@ -90,7 +122,7 @@ describe('personal SQLite storage', () => {
       setVideoHidden(db, c.owner, 'video-2', false)
       db.close()
       db = openPersonalDatabase(filename)
-      expect(personalSettings(db, readConnection(db)!).progress?.watchedThrough).toEqual({ id: progress.id, publishedAt: progress.publishedAt })
+      expect(personalSettings(db, readConnection(db, 'local')!).progress?.watchedThrough).toEqual({ id: progress.id, publishedAt: progress.publishedAt })
       expect(personalSettings(db, c).hiddenVideoIds).toEqual(['video-1'])
       const cache = personalCache(db, c)
       const short = { id: 'short', channelId: 'subscription', title: 'Short', publishedAt: progress.publishedAt, liveStatus: 'none' as const,
@@ -117,7 +149,7 @@ describe('personal SQLite storage', () => {
     const filename = join(dir, 'personal.sqlite3')
     let db = openPersonalDatabase(filename)
     try {
-      db.prepare('INSERT INTO connection(singleton,owner,generation) VALUES(1,?,?)').run('owner', 'generation')
+      db.prepare('INSERT INTO connection(profile,owner,generation) VALUES(\'local\',?,?)').run('owner', 'generation')
       const old = { id: 'later', publishedAt: '2026-11-30T12:00:00Z', seconds: 0, finished: true }
       saveVerticalProgress(db, 'generation', old)
       const reset = resetToLikedShort({ id: 'liked', publishedAt: '2026-11-20T12:00:00Z' })
@@ -125,9 +157,9 @@ describe('personal SQLite storage', () => {
       saveVerticalProgress(db, 'generation', old)
       db.close()
       db = openPersonalDatabase(filename)
-      expect(personalSettings(db, readConnection(db)!).progress).toEqual(reset)
+      expect(personalSettings(db, readConnection(db, 'local')!).progress).toEqual(reset)
       saveVerticalProgress(db, 'generation', { ...old, resetId: reset.resetId })
-      expect(personalSettings(db, readConnection(db)!).progress?.watchedThrough?.id).toBe(old.id)
+      expect(personalSettings(db, readConnection(db, 'local')!).progress?.watchedThrough?.id).toBe(old.id)
     } finally { db.close() }
   })
 
@@ -144,16 +176,16 @@ describe('personal SQLite storage', () => {
     let db = openPersonalDatabase(filename)
     try {
       db.exec('ALTER TABLE connection DROP COLUMN minutes; ALTER TABLE connection ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0')
-      db.prepare('INSERT INTO connection(singleton,owner,generation,minutes) VALUES(1,?,?,?)').run('owner', 'generation', legacy!)
+      db.prepare('INSERT INTO connection(profile,owner,generation,minutes) VALUES(\'local\',?,?,?)').run('owner', 'generation', legacy!)
       db.close()
       db = openPersonalDatabase(filename)
-      expect(readConnection(db)?.minutes).toBe(expected)
+      expect(readConnection(db, 'local')?.minutes).toBe(expected)
       db.exec('UPDATE connection SET minutes = 0')
       db.close()
       db = openPersonalDatabase(filename)
-      expect(readConnection(db)?.minutes).toBe(0)
+      expect(readConnection(db, 'local')?.minutes).toBe(0)
       db.exec('UPDATE connection SET minutes = NULL')
-      expect(personalSettings(db, readConnection(db)!).minutes).toBeNull()
+      expect(personalSettings(db, readConnection(db, 'local')!).minutes).toBeNull()
     } finally { db.close() }
   })
 

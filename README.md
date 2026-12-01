@@ -46,25 +46,18 @@ Al arrancar desde el icono, la pantalla de inicio muestra el icono de Not Enough
 
 El despliegue privado usa Nuxt, una base SQLite exclusiva y Cloudflare Access. Comparte reglas, minutos y progreso entre dispositivos y renueva la conexión de YouTube desde el servidor. La guía incluye el servicio systemd, las rutas de los datos y la configuración OAuth. [Despliegue personal](./docs/homelab.md).
 
-Las instrucciones siguientes describen la edición estática y su almacenamiento en el navegador.
-
-## Arquitectura y lenguaje del dominio de la edición estática
-
-Es una aplicación Nuxt estática desplegada en GitHub Pages. La autorización se
-realiza en el navegador mediante el token model de Google Identity Services y
-las peticiones REST se envían directamente a YouTube Data API. No existe un
-backend de la aplicación.
+Cada persona invitada entra con Cloudflare Access y conecta su propio canal de YouTube. Las suscripciones, reglas, cachés y el progreso pertenecen a cada perfil. Dos personas pueden seguir los mismos canales.
 
 - [Glosario del dominio](./CONTEXT.md)
 - [ADR sobre el tiempo pendiente estimado](./docs/adr/0002-estimar-pendiente-con-me-gusta.md)
 - [ADR: integración de YouTube solo en el navegador](./docs/adr/0001-use-browser-only-youtube-integration.md)
-- [Aviso de privacidad de la aplicación](https://jonatancheca.github.io/not-enough-time/privacy/)
-- [Términos de uso](https://jonatancheca.github.io/not-enough-time/terms/)
+- [Aviso de privacidad de la aplicación](https://notenoughtime.jonatancheca.com/privacy/)
+- [Términos de uso](https://notenoughtime.jonatancheca.com/terms/)
 - [Revisión de cumplimiento de YouTube API](./docs/compliance/youtube-api-review.md)
 
 ## Requisitos
 
-- Node.js 22.
+- Node.js 24.
 - pnpm 10.33.4, versión fijada en `package.json`.
 - Un proyecto de Google Cloud para configurar OAuth y YouTube Data API.
 - Chromium de Playwright solo para ejecutar el smoke E2E.
@@ -115,13 +108,10 @@ equivalen a una verificación para lanzamiento público.
    ```text
    http://127.0.0.1:3070
    http://localhost:3070
-   https://jonatancheca.github.io
+   https://notenoughtime.jonatancheca.com
    ```
 
-   Un origen contiene protocolo, host y puerto, pero no rutas. Por eso el origen
-   de GitHub Pages no incluye `/not-enough-time/`.
-
-4. Para desarrollo local con SQLite, añade `http://127.0.0.1:3070/api/personal/callback` a **Authorized redirect URIs**. La edición estática recibe la respuesta mediante el callback JavaScript.
+4. Añade los dos retornos autorizados, `http://127.0.0.1:3070/api/personal/callback` y `https://notenoughtime.jonatancheca.com/api/personal/callback`.
 5. Copia el Client ID terminado en `.apps.googleusercontent.com`.
 
 Guía oficial: [obtener y configurar un OAuth Client ID web](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid).
@@ -183,7 +173,7 @@ pnpm test:e2e
 
 - `pnpm test` ejecuta pruebas unitarias y de componentes sin cuenta Google real
   ni consumo de cuota.
-- `pnpm generate` genera el sitio estático con el preset `github_pages` en
+- `pnpm generate` genera el sitio estático para las pruebas de navegador en
   `.output/public`.
 - `pnpm test:artifact` debe ejecutarse después de generar y busca credenciales,
   tokens y fixtures prohibidos en el artefacto.
@@ -204,42 +194,6 @@ Ejemplo en bash:
 NUXT_APP_BASE_URL=/not-enough-time/ pnpm generate
 ```
 
-## Despliegue en GitHub Pages
-
-1. En **Settings > Pages**, selecciona **GitHub Actions** como origen.
-2. En **Settings > Secrets and variables > Actions > Variables**, crea la
-   variable `NUXT_PUBLIC_GOOGLE_CLIENT_ID` solo para un despliegue de pruebas
-   explícitamente restringido a test users. Usa una variable, no un secret: el
-   valor termina siendo público en el frontend.
-3. Ejecuta el workflow **Deploy GitHub Pages** manualmente o mediante un push a
-   `master`, según `.github/workflows/deploy.yml`.
-
-El workflow obtiene el base path desde `actions/configure-pages`, lo pasa como
-`NUXT_APP_BASE_URL`, ejecuta lint, typecheck, pruebas, generación, escaneo del
-artefacto y smoke E2E, y solo después publica `.output/public`.
-
-El despliegue actual mantiene `NUXT_PUBLIC_GOOGLE_CLIENT_ID` sin configurar.
-Por ello, la conexión real queda deshabilitada y la página muestra
-“Configuración ausente”. No debe configurarse para una audiencia pública hasta
-resolver el NO-GO documentado en la revisión de cumplimiento.
-
-Con la configuración actual, las URLs son:
-
-- aplicación: `https://jonatancheca.github.io/not-enough-time/`;
-- privacidad: `https://jonatancheca.github.io/not-enough-time/privacy/`;
-- términos: `https://jonatancheca.github.io/not-enough-time/terms/`;
-- Authorized JavaScript origin: `https://jonatancheca.github.io`.
-
-Si cambia el nombre del repositorio o se configura un dominio propio, GitHub
-Pages proporciona otro base path al workflow. También deben actualizarse los
-orígenes autorizados y URLs de Google Cloud cuando cambie el origen.
-
-Un lanzamiento público requiere un dominio propio verificable. No debe
-asumirse que el dominio compartido `github.io` satisface la verificación de
-dominio de Google OAuth.
-
-Guía oficial: [desplegar Nuxt en GitHub Pages](https://nuxt.com/deploy/github-pages).
-
 ## Datos locales y borrado en la edición estática
 
 | Dato | Almacenamiento | Duración | Cómo se borra |
@@ -258,7 +212,7 @@ asociadas a los identificadores obtenidos mediante YouTube.
 
 Los controles del navegador para borrar datos del sitio eliminan cualquier almacenamiento local restante del origen.
 
-La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://jonatancheca.github.io/not-enough-time/privacy/)
+La edición estática conserva los tokens de acceso en memoria durante la sesión. Consulta el [aviso de privacidad](https://notenoughtime.jonatancheca.com/privacy/)
 para ver los datos consultados y los enlaces a las políticas de Google y
 YouTube.
 

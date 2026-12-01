@@ -25,8 +25,8 @@ it('keeps cached video details when watch later membership changes and respects 
   vi.spyOn(client, 'getVideoLikes').mockResolvedValue(new Map([[video.id, false]]))
   vi.spyOn(youtube, 'createYouTubeApiClient').mockReturnValue(client)
   try {
-    db.exec(`INSERT INTO connection(singleton,owner,generation,credential) VALUES(1,'owner','session','grant')`)
-    const session = readConnection(db)!
+    db.exec(`INSERT INTO connection(profile,owner,generation,credential) VALUES('local','owner','session','grant')`)
+    const session = readConnection(db, 'local')!
     const before = await personalVideoCatalog(session)
     expect(before).toEqual({ videos: [{ ...video, inWatchLater: true, watchLaterOnly: false }], next: null })
     expect(await personalVideoCatalog(session)).toEqual(before)

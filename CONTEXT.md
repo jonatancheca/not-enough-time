@@ -8,7 +8,7 @@ Not Enough Time describe la presión que generan las publicaciones de los canale
 Espacio privado de una persona en Not Enough Time. Reúne su conexión de YouTube, sus preferencias y su progreso entre dispositivos.
 
 **Conexión de YouTube**
-Vínculo que la persona autoriza entre su perfil personal y el canal de YouTube que usa para consultar sus suscripciones, votar y guardar vídeos.
+Vínculo exclusivo entre un perfil y el canal propio con el que la persona consulta sus suscripciones, vota y guarda vídeos. Varios perfiles pueden suscribirse a un mismo canal y elegir reglas distintas para él.
 
 **Carga de publicación**:
 Duración total de los vídeos elegibles publicados por los canales suscritos durante una ventana móvil.

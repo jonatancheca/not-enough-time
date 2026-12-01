@@ -33,6 +33,10 @@ export function usePersonalWatchload(catalogOnly = false) {
   async function inspect() {
     const result = await $fetch<PersonalSession & { clientId: string }>('/api/personal/session')
     sessionChecked.value = true
+    if (session.value.generation !== result.generation) {
+      settings.value = null
+      syncState.value = null
+    }
     session.value = result
     status.value = result.status
     if (status.value !== 'connected') {
@@ -122,7 +126,8 @@ export function usePersonalWatchload(catalogOnly = false) {
 
   onMounted(() => {
     const issue = new URLSearchParams(window.location.search).get('youtube')
-    if (issue) authError.value = issue === 'account' ? 'Selecciona la misma cuenta de YouTube.' : 'Google no concedió el acceso.'
+    if (issue === 'linked') authError.value = 'Ese canal de YouTube ya está vinculado a otro perfil. Elige otro canal.'
+    else if (issue) authError.value = issue === 'account' ? 'Selecciona la misma cuenta de YouTube.' : 'Google no concedió el acceso.'
     void dashboard()
   })
   onScopeDispose(() => {
