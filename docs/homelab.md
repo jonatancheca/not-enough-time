@@ -15,6 +15,8 @@ El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.conf
 
 En el cliente OAuth **Web application** de Google, registra el origen `https://notenoughtime.jonatancheca.com` para las acciones de escritura y el URI de retorno exacto `https://notenoughtime.jonatancheca.com/api/personal/callback` para la lectura persistente. Guarda los campos `client_id` y `client_secret` del cliente como objeto JSON en `~/.config/not-enough-time/google.json` con permisos 0600. El servidor lee este archivo al conectar. Si Google exige autorización de nuevo, conecta la misma cuenta.
 
+El respaldo automático se ejecuta a las 05:45 en homelab01. Consulta cómo recuperar la base y las conexiones desde R2 en la [guía de copias de seguridad](backup.md).
+
 ## Instalar una versión
 
 1. En un directorio nuevo, instala las dependencias con `corepack pnpm install --frozen-lockfile` y compila con `corepack pnpm build`. El resultado es `.output/`.

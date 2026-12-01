@@ -23,6 +23,8 @@ journalctl --user -u not-enough-time-backup.service -n 25
 
 El servicio usa Node 24, Python 3 y `~/.local/bin/rclone` con el remoto `cloudflare-r2`. Configura el bucket `not-enough-time-backup` con acceso privado y concede lectura, escritura, listado y borrado de sus objetos al trabajo. En Uptime Kuma, crea el monitor push **Backup Not Enough Time** con intervalo de 26 horas y guarda su token en `~/.config/not-enough-time/backup-kuma-token` con permisos 0600. Se usa el servicio local en `127.0.0.1:3002`.
 
+El monitor HTTP de palabra clave **Not Enough Time** consulta cada minuto el manifiesto del origen en `http://127.0.0.1:3070/manifest.webmanifest`. Exige HTTP 200 y el texto `Not Enough Time`. Así detecta una caída de la aplicación sin necesitar el permiso de ningún perfil.
+
 ## Restaurar en un directorio de prueba
 
 Escoge una copia de menos de siete días. El comando prepara un archivo nuevo y rechaza sobrescribir un destino. Cuando sobreviva la base activa, úsala como referencia de las autorizaciones vigentes. Antes de una sustitución real, detén la aplicación **antes de leer la referencia** y mantenla detenida hasta instalar la base recuperada. Para un simulacro aislado puede seguir funcionando.

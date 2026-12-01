@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { linkSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, linkSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { openToken, sealToken } from '../shared/personalToken.ts'
 
@@ -126,6 +126,7 @@ async function main([action, input, destination, mode, evidence, config, ...extr
     }
   }
 
+  if (existsSync(output)) throw new Error('El destino ya existe. Elige un archivo nuevo.')
   const temporary = mkdtempSync(join(dirname(output), '.net-backup-'))
   try {
     const copy = join(temporary, 'copy.sqlite3')

@@ -169,6 +169,10 @@ useSeoMeta({
                 >configuración de seguridad de Google<span class="sr-only"> (se abre en una pestaña nueva)</span></a>.
                 {{ personal ? 'Al detectar que Google ha invalidado el permiso, se eliminan la credencial y la caché. Puedes reconectar la misma cuenta o borrar los ajustes al desconectar.' : 'La aplicación elimina los datos vinculados cuando detecta la revocación.' }}
               </li>
+              <li v-if="personal">
+                La instalación alojada guarda copias diarias en el servidor y en Cloudflare R2 durante siete días.
+                Al restaurar una copia se excluyen las conexiones borradas después de su creación.
+              </li>
             </ul>
           </section>
 

@@ -45,7 +45,7 @@ def run():
             rclone("deletefile", REMOTE + "/" + name)
 
     result = subprocess.run(["/usr/bin/node", SNAPSHOT, "snapshot", DATA / "personal.sqlite3", LOCAL],
-                            check=True, capture_output=False, stdout=subprocess.PIPE, text=True)
+                            check=True, stdout=subprocess.PIPE, text=True)
     name = result.stdout.strip()
     if not NAME.fullmatch(name):
         raise ValueError("Nombre de copia inesperado")
