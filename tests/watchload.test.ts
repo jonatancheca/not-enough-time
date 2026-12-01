@@ -98,7 +98,7 @@ describe('watchload calculations', () => {
       failedChannelIds: [], lastCompleteSyncAt: now.toISOString()
     }
     const estimate = (source = snapshot, rules = preferences) =>
-      watchloadData(source, rules, null, new Set(['seen']), now)?.dailyCapacityEstimate
+      watchloadData(source, rules, null, new Set(['seen']), new Set(), now)?.dailyCapacityEstimate
     expect(estimate()).toEqual({ seconds: 30 * 60, partial: true })
     const onlyKnown = updateContentRule(updateContentRule(preferences, 'alpha', 'long', true), 'beta', 'excluded', true)
     expect(estimate(snapshot, onlyKnown)).toEqual({ seconds: 30 * 60, partial: false })
@@ -106,6 +106,43 @@ describe('watchload calculations', () => {
     expect(estimate({ ...snapshot, videos: uploads.filter(({ id }) => id !== 'seen') })).toBeNull()
     expect(estimate({ ...snapshot, videos: [], failedChannelIds: ['alpha'] })).toBeNull()
     expect(estimate({ ...snapshot, videos: [uploads[1]!], failedChannelIds: ['beta'] })).toEqual({ seconds: 1800, partial: true })
+  })
+
+  it.each([
+    { category: 'long', orientation: 'horizontal', live: 'none' },
+    { category: 'live', orientation: 'horizontal', live: 'completed' },
+    { category: 'short', orientation: 'vertical', live: 'none' }
+  ] as const)('excludes explicit discards from required, pending and watched time for $category', ({ category, orientation, live }) => {
+    const upload = (id: string, days: number, seconds: number, likedByMe?: boolean) => ({
+      ...video(id, 'alpha', isoDaysAgo(days), seconds, live, orientation), likedByMe
+    })
+    const snapshot: YouTubeCacheSnapshot = {
+      version: 1, accountId: 'owner', subscriptions: channels,
+      videos: [upload('old-discard', 8, 900), upload('seen', 7, 300, true), upload('saved', 5, 120, false),
+        upload('discarded-like', 3, 600, true), upload('unknown-discard', 1, 180)],
+      updatedAt: now.toISOString(), channelUpdatedAt: { alpha: now.toISOString(), beta: now.toISOString() },
+      failedChannelIds: [], lastCompleteSyncAt: now.toISOString()
+    }
+    const rules = updateContentRule(createContentPreferences('owner'), 'alpha', category, true)
+    const discarded = new Set(['old-discard', 'discarded-like', 'unknown-discard'])
+    const calculate = () => watchloadData(snapshot, rules, null, new Set([...discarded, 'saved']), discarded, now)!
+    const data = calculate()
+    expect(data.summary).toMatchObject({ monthSeconds: 2100, requiredMonthSeconds: 420, requiredDailySeconds: 14 })
+    expect(data.pendingByChannel.get('alpha')).toMatchObject({
+      seconds: 120, watchedSeconds: 300, watchedPercent: 71,
+      categories: [category === 'short' ? { shortCutoff: { id: 'seen' } } : { reference: { id: 'seen' } }]
+    })
+    expect(data.dailyCapacityEstimate).toEqual({ seconds: 10, partial: false })
+
+    discarded.delete('unknown-discard')
+    expect(calculate().summary.requiredDailySeconds).toBe(20)
+    expect(calculate().pendingByChannel.get('alpha')?.seconds).toBeNull()
+
+    for (const video of snapshot.videos) discarded.add(video.id)
+    const none = calculate()
+    expect(none.summary.requiredDailySeconds).toBe(0)
+    expect(none.pendingByChannel.get('alpha')).toMatchObject({ seconds: 0, watchedSeconds: null, watchedPercent: null })
+    expect(none.dailyCapacityEstimate).toBeNull()
   })
 
   it('retains a known zero when the shared Short reference precedes all eligible Shorts', () => {
@@ -117,7 +154,7 @@ describe('watchload calculations', () => {
     }
     const mark = { id: 'previous-short', publishedAt: isoDaysAgo(2) }
     const progress = { ...mark, seconds: 0, finished: true, watchedThrough: mark }
-    const data = watchloadData(snapshot, createContentPreferences('owner'), progress, new Set(), now)
+    const data = watchloadData(snapshot, createContentPreferences('owner'), progress, new Set(), new Set(), now)
     expect(data?.dailyCapacityEstimate).toEqual({ seconds: 0, partial: false })
   })
 

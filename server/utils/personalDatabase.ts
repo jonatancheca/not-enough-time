@@ -96,12 +96,20 @@ export function readConnection(db: DatabaseSync): Connection | undefined {
   return db.prepare('SELECT owner, generation, credential, minutes, progress, ranking_by_name AS rankingByName FROM connection').get() as unknown as Connection | undefined
 }
 
+function hiddenVideoSettings(db: DatabaseSync, owner: string) {
+  const rows = db.prepare('SELECT video_id,reason FROM hidden_video WHERE owner=?').all(owner)
+  return {
+    hiddenVideoIds: rows.map((row) => String(row.video_id)),
+    discardedVideoIds: rows.filter((row) => row.reason === 'discard').map((row) => String(row.video_id))
+  }
+}
+
 export function personalSettings(db: DatabaseSync, connection: Connection): PersonalSettings {
   const rows = db.prepare('SELECT * FROM channel_rule WHERE owner=?').all(connection.owner)
   const channelRules = Object.fromEntries(rows.map((row) => [row.channel, channelRuleFromRow(row)]))
   return {
     preferences: { accountId: connection.owner, channelRules },
-    hiddenVideoIds: db.prepare('SELECT video_id FROM hidden_video WHERE owner=?').all(connection.owner).map((row) => String(row.video_id)),
+    ...hiddenVideoSettings(db, connection.owner),
     minutes: connection.minutes,
     rankingByName: Boolean(connection.rankingByName),
     progress: connection.progress ? JSON.parse(connection.progress) as VerticalProgress : null
@@ -166,6 +174,7 @@ export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string,
   } else {
     db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=?').run(owner, videoId)
   }
+  return hiddenVideoSettings(db, owner)
 }
 
 export function setCachedVideoLike(db: DatabaseSync, owner: string, videoId: string, likedAt: string | null) {

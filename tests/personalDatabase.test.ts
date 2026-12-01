@@ -31,6 +31,8 @@ describe('personal SQLite storage', () => {
     expect(db.prepare('SELECT video_id,reason FROM hidden_video ORDER BY video_id').all()).toEqual([
       { video_id: 'discarded', reason: 'discard' }, { video_id: 'old', reason: 'legacy' }, { video_id: 'saved', reason: 'playlist' }
     ])
+    expect(personalSettings(db, readConnection(db)!).discardedVideoIds).toEqual(['discarded'])
+    expect(setVideoHidden(db, 'owner', 'discarded', false).discardedVideoIds).toEqual([])
     db.prepare('INSERT INTO video_catalog_cache VALUES(\'owner\',\'info:test\',1,\'null\')').run()
     db.exec('DELETE FROM connection')
     expect(db.prepare('SELECT * FROM video_catalog_cache').all()).toEqual([])

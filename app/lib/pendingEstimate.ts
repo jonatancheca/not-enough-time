@@ -35,7 +35,8 @@ export function buildPendingEstimates(
   preferences: AccountContentPreferences,
   now: Date,
   watchedThrough: ShortPublication | null = null,
-  hiddenVideoIds: ReadonlySet<string> = new Set()
+  hiddenVideoIds: ReadonlySet<string> = new Set(),
+  discardedVideoIds: ReadonlySet<string> = new Set()
 ): Map<string, ChannelPendingEstimate> {
   const videosByChannel = new Map<string, PublishedVideo[]>()
   for (const video of eligibleVideos) {
@@ -59,10 +60,14 @@ export function buildPendingEstimates(
     const videos = (videosByChannel.get(channel.id) ?? [])
       .filter((video) => matchesChannelRule(video, rule))
       .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt) || a.id.localeCompare(b.id))
-    const publishedSeconds = sumSeconds(videos)
+    const viewingVideos = videos.filter((video) => !discardedVideoIds.has(video.id))
+    const viewingSeconds = sumSeconds(viewingVideos)
     let coveredSeconds = 0
-    const categories = enabled.map(({ key, label }) => {
-      const matching = videos.filter((video) => classifyVideoContent(video) === key)
+    const categories = enabled.map<CategoryEstimate>(({ key, label }) => {
+      const matching = viewingVideos.filter((video) => classifyVideoContent(video) === key)
+      if (!matching.length && videos.some((video) => classifyVideoContent(video) === key)) {
+        return { category: key, label, seconds: 0, ratingsUnavailable: false }
+      }
       if (key === 'short' && matching.length && shortCutoff) {
         const later = matching.filter((video) => comparePublication(video, shortCutoff) > 0)
         const ratingsUnavailable = !watchedThrough && later.some((video) => video.likedByMe === undefined && video.verticalLikedAt === undefined)
@@ -83,12 +88,13 @@ export function buildPendingEstimates(
 
     const known = categories.flatMap(({ seconds }) => seconds === null ? [] : [seconds])
     const seconds = known.length ? known.reduce((sum, value) => sum + value, 0) : null
+    const hasWatchReference = categories.some((type) => type.seconds !== null && (type.reference || type.shortCutoff))
     estimates.set(channel.id, {
       categories,
       seconds,
-      watchedSeconds: seconds === null ? null : coveredSeconds - seconds,
-      watchedPercent: seconds !== null && publishedSeconds > 0 && coveredSeconds === publishedSeconds
-        ? Math.round((publishedSeconds - seconds) * 100 / publishedSeconds)
+      watchedSeconds: seconds !== null && hasWatchReference ? coveredSeconds - seconds : null,
+      watchedPercent: seconds !== null && viewingSeconds > 0 && coveredSeconds === viewingSeconds
+        ? Math.round((viewingSeconds - seconds) * 100 / viewingSeconds)
         : null,
       partial: known.length > 0 && known.length < categories.length
     })

@@ -103,6 +103,7 @@ function pendingDuration(seconds: number): string {
             {{ type.reference.title }}
           </a>
         </dd>
+        <dd v-else-if="type.seconds === 0" class="mt-1 text-slate-700">0 min pendientes. Todos descartados.</dd>
         <dd v-else class="mt-1 text-slate-700">
           {{ type.ratingsUnavailable ? 'Votos no disponibles. Pulsa Actualizar para reintentar.' : 'Sin referencia' }}
         </dd>

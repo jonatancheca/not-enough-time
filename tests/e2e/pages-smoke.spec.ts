@@ -93,7 +93,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   })
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => route.fulfill({
     json: {
-      settings: { rankingByName: true, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
+      settings: { rankingByName: true, hiddenVideoIds: [], discardedVideoIds: [], preferences: { accountId: 'owner', channelRules: {} }, minutes: 30, progress: null },
       snapshot: {
         version: 1, accountId: 'owner', videos: [],
         subscriptions: [{ id: 'channel', title: 'Canal de prueba', avatarUrl: '', url: 'https://www.youtube.com/channel/channel' }],
@@ -252,7 +252,7 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   } } }))
   await page.route('**/api/personal/hidden-video', (route) => {
     expect(route.request().postDataJSON()).toEqual({ id: 'old', hidden: true, playlist: true })
-    return route.fulfill({ status: 204 })
+    return route.fulfill({ json: { hiddenVideoIds: ['old'], discardedVideoIds: [] } })
   })
   await page.route('**/api/personal/invalidate-catalog-lists', (route) => {
     invalidations++
@@ -331,7 +331,9 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
 })
 
 routedPlayerTest('recent videos stay visible until the chosen playlist and hidden state are saved', async ({ page }) => {
-  const hidden: string[] = []
+  const hidden = new Set<string>()
+  const discarded = new Set<string>()
+  const hiddenSettings = () => ({ hiddenVideoIds: [...hidden], discardedVideoIds: [...discarded] })
   const saved: string[] = []
   const now = new Date().toISOString()
   const titles = ['Podcasts', 'watch later - propia']
@@ -352,11 +354,11 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
-      settings: { rankingByName: false, hiddenVideoIds: hidden, preferences: { accountId: 'owner', channelRules: {} }, minutes: 0, progress: null },
+      settings: { rankingByName: false, ...hiddenSettings(), preferences: { accountId: 'owner', channelRules: {} }, minutes: 0, progress: null },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: [{ id: 'sub', title: 'Canal', avatarUrl: '', url: '' }],
         videos: ['first', 'second'].map((id) => ({
-          id, title: id, channelId: 'sub', orientation: 'horizontal', durationIso: 'PT1M', durationSeconds: 60,
+          id, title: id, channelId: 'sub', orientation: 'horizontal', durationIso: 'PT30M', durationSeconds: 1800,
           publishedAt: now, liveStatus: 'none', thumbnailUrl: '', url: 'https://youtu.be/' + id
         })),
         failedChannelIds: [], updatedAt: now, channelUpdatedAt: {}, lastCompleteSyncAt: now
@@ -365,8 +367,15 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   }))
   await page.route('**/api/personal/hidden-video', async (route) => {
     if (!hideAvailable) return route.fulfill({ status: 503 })
-    hidden.push(route.request().postDataJSON().id)
-    return route.fulfill({ status: 204 })
+    const change = route.request().postDataJSON()
+    if (change.hidden) {
+      hidden.add(change.id)
+      if (!change.playlist) discarded.add(change.id)
+    } else {
+      hidden.delete(change.id)
+      discarded.delete(change.id)
+    }
+    return route.fulfill({ json: hiddenSettings() })
   })
   await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
     const url = new URL(route.request().url())
@@ -390,7 +399,7 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   await podcasts.click()
   await expect(page.getByRole('alert')).toContainText('No se encontró la lista')
   await expect(first).toBeVisible()
-  expect(hidden).toEqual([])
+  expect([...hidden]).toEqual([])
   playlistAvailable = true
   await podcasts.click()
   await expect(page.getByRole('alert').filter({ hasText: 'no se pudo ocultar' })).toBeVisible()
@@ -401,7 +410,19 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   await page.locator('#video-second').getByRole('button', { name: '+ watch later', exact: true }).click()
   await expect(page.locator('#video-second')).toHaveCount(0)
   expect(saved).toEqual(['Podcasts/first', 'watch later - propia/second'])
-  expect(hidden).toEqual(['first', 'second'])
+  expect([...hidden]).toEqual(['first', 'second'])
+  const activity = page.locator('details').filter({ has: page.getByRole('heading', { name: 'Actividad y capacidad diaria' }) })
+  await activity.locator(':scope > summary').click()
+  const pace = activity.locator('article').filter({ hasText: 'Ritmo diario requerido' })
+  await expect(pace).toContainText('2 min')
+  const formats = page.getByRole('group', { name: 'Formato de vídeos recientes' })
+  await formats.getByRole('button', { name: 'Ocultados' }).click()
+  await first.getByRole('button', { name: 'Volver a mostrar' }).click()
+  await formats.getByRole('button', { name: 'Vídeos', exact: true }).click()
+  await first.getByRole('button', { name: 'No quiero verlo' }).click()
+  await expect(pace).toContainText('1 min')
+  await page.getByRole('button', { name: 'Deshacer' }).click()
+  await expect(pace).toContainText('2 min')
 })
 
 routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
@@ -543,7 +564,7 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => {
     if (!likesAvailable && route.request().method() === 'POST') return route.fulfill({ status: 503 })
     return route.fulfill({ json: {
-      settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
+      settings: { rankingByName: false, hiddenVideoIds: [], discardedVideoIds: [], preferences: { accountId: 'owner', channelRules: { hidden: { ...createChannelContentRule(), selectedCategories: { short: false, long: true, live: false } } } }, minutes: 0, progress },
       snapshot: {
         version: 1, accountId: 'owner', subscriptions: ['sub', 'hidden'].map((id) => ({ id, title: id, avatarUrl: '', url: '' })),
         videos: videos.map((item) => ({ ...item,
@@ -731,7 +752,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
     const videos = refreshes === 0 ? [] : partial ? [first, cached, cachedLater, legacy] : [first, cached, cachedLater, older, newer]
     return route.fulfill({
       json: {
-        settings: { rankingByName: false, hiddenVideoIds: [], preferences: { accountId: 'owner', channelRules }, minutes: 30, progress },
+        settings: { rankingByName: false, hiddenVideoIds: [], discardedVideoIds: [], preferences: { accountId: 'owner', channelRules }, minutes: 30, progress },
         snapshot: {
           version: 1, accountId: 'owner', subscriptions, videos, failedChannelIds: partial ? failed : [],
           channelUpdatedAt: {}, lastCompleteSyncAt: null, updatedAt: now.toISOString()

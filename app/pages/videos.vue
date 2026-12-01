@@ -6,7 +6,7 @@ import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from '~/l
 import { createYouTubeActions } from '~/lib/youtubeVote'
 import { memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo } from '~/lib/videoCatalog'
 
-useSeoMeta({ title: 'Mis vídeos · Not Enough Time' })
+useSeoMeta({ title: 'Mis vídeos - sin algoritmos · Not Enough Time' })
 const { startupState, accountId, auth, personal, mockMode, catalogPage, invalidateCatalogLists, channelRule, hiddenVideoIds, syncState,
   error, refresh, voteClientId, requestVoteToken, setCachedVideoLike, setVideoHidden, disconnectAccount } = useYoutubeWatchload(true, true)
 const cards = shallowRef<CatalogVideo[]>([])
@@ -242,7 +242,7 @@ onScopeDispose(() => {
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-7xl px-4 py-6 text-slate-800 sm:px-6">
     <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <h1 class="text-3xl font-bold tracking-tight">Mis vídeos</h1>
+      <h1 class="text-3xl font-bold tracking-tight">Mis vídeos - sin algoritmos</h1>
       <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 font-semibold underline">
         <ArrowLeft aria-hidden="true" class="size-4" /> Volver al panel
       </NuxtLink>
@@ -263,19 +263,18 @@ onScopeDispose(() => {
       </div>
       <ul class="grid gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <li v-for="video in cards" :key="video.id" class="min-w-0">
-          <VideoCatalogCardHeader :video="video" :channel="video.channelTitle || channels.get(video.channelId)" @play="player?.open(video, $event)">
-            <button type="button" class="inline-flex min-h-11 shrink-0 items-center gap-1 rounded px-2 text-sm font-semibold hover:bg-slate-100" :disabled="Boolean(busy)" :aria-label="'Me gusta · ' + video.title" @click="vote(video.id)">
-              <ThumbsUp aria-hidden="true" class="size-4" /> Me gusta
-            </button>
-          </VideoCatalogCardHeader>
-          <div class="flex flex-wrap items-center gap-x-3 text-sm font-normal">
-            <button type="button" class="inline-flex min-h-11 items-center gap-1 text-slate-700 underline-offset-2 hover:underline disabled:opacity-50" :disabled="Boolean(busy)" @click="hideOrSave(video)">
+          <VideoCatalogCardHeader :video="video" :channel="video.channelTitle || channels.get(video.channelId)" @play="player?.open(video, $event)" />
+          <div class="video-actions grid grid-cols-2 text-sm font-normal">
+            <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">
               <CircleX class="size-4 shrink-0" aria-hidden="true" /> No quiero verlo
             </button>
-            <button type="button" class="inline-flex min-h-11 items-center gap-1 text-slate-700 underline-offset-2 hover:underline disabled:opacity-50" :disabled="Boolean(busy)" @click="hideOrSave(video, 'Podcasts')">
+            <button type="button" class="font-semibold" :disabled="Boolean(busy)" :aria-label="'Me gusta · ' + video.title" @click="vote(video.id)">
+              <ThumbsUp aria-hidden="true" class="size-4 shrink-0" /> Me gusta
+            </button>
+            <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video, 'Podcasts')">
               <Mic class="size-4 shrink-0" aria-hidden="true" /> +podcasts
             </button>
-            <button type="button" class="inline-flex min-h-11 items-center gap-1 font-semibold text-slate-700 underline-offset-2 hover:underline disabled:opacity-50" :disabled="Boolean(busy)" :aria-pressed="video.inWatchLater" @click="hideOrSave(video, 'watch later - propia')">
+            <button type="button" class="font-semibold text-slate-700" :disabled="Boolean(busy)" :aria-pressed="video.inWatchLater" @click="hideOrSave(video, 'watch later - propia')">
               <Clock3 class="size-4 shrink-0" aria-hidden="true" /> {{ video.inWatchLater ? 'En watch later' : '+ watch later' }}
             </button>
           </div>
@@ -294,3 +293,21 @@ onScopeDispose(() => {
     <VideoPlayerDialog ref="player" @closed="observeEnd" />
   </main>
 </template>
+
+<style scoped>
+.video-actions > button {
+  @apply flex items-center gap-1 rounded px-1 text-left enabled:hover:bg-slate-100 disabled:opacity-50;
+  min-height: 1.75rem;
+}
+
+@media (pointer: coarse) {
+  .video-actions > button {
+    min-height: 2.75rem;
+    padding-block-end: 1rem;
+  }
+
+  .video-actions > button:nth-child(-n + 2) {
+    padding-block: 1rem 0;
+  }
+}
+</style>

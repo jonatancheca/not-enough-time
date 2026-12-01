@@ -18,6 +18,7 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
   const syncState = shallowRef<YouTubeSyncState | null>(null)
   const settings = ref<PersonalDashboard['settings'] | null>(null)
   const hiddenVideoIds = computed(() => new Set(settings.value?.hiddenVideoIds ?? []))
+  const discardedVideoIds = computed(() => new Set(settings.value?.discardedVideoIds ?? []))
   const loading = ref(false)
   const sessionChecked = ref(false)
   const startupState = computed(() => {
@@ -148,7 +149,7 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
     voteClientId: computed(() => session.value.clientId ?? ''),
     channelRule: (id: string) => settings.value ? getChannelContentRule(settings.value.preferences, id) : createChannelContentRule(),
     clearAllLocalData: disconnectAccount, disconnectAccount,
-    data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null, settings.value?.progress ?? null, hiddenVideoIds.value)),
+    data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null, settings.value?.progress ?? null, hiddenVideoIds.value, discardedVideoIds.value)),
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
     setCachedVideoLike: (_owner: string, id: string, likedAt: string | null) => save('liked', { id, likedAt }),
@@ -174,12 +175,10 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
     hiddenVideoIds,
     async setVideoHidden(id: string, hidden: boolean, playlist = false) {
       const generation = session.value.generation
-      await save('hidden-video', { id, hidden, ...(playlist && { playlist }) })
+      const result = await save<Pick<PersonalDashboard['settings'], 'hiddenVideoIds' | 'discardedVideoIds'>>('hidden-video', { id, hidden, ...(playlist && { playlist }) })
       if (disposed || !settings.value || session.value.generation !== generation) return
-      const ids = new Set(settings.value.hiddenVideoIds)
-      if (hidden) ids.add(id)
-      else ids.delete(id)
-      settings.value.hiddenVideoIds = [...ids]
+      settings.value.hiddenVideoIds = result.hiddenVideoIds
+      settings.value.discardedVideoIds = result.discardedVideoIds
     },
     updateRule
   }

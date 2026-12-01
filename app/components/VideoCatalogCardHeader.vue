@@ -35,22 +35,19 @@ function prepareTooltip(event: Event) {
     <span ref="title" class="mt-2 line-clamp-2 h-[2.75em] break-words font-semibold leading-snug group-hover:underline">{{ video.title }}</span>
   </button>
   <span :id="titleTip" role="tooltip" popover="hint" class="card-tooltip" @beforetoggle="prepareTooltip">{{ video.title }}</span>
-  <div class="mt-1 flex items-center justify-between gap-2">
-    <p class="text-sm text-slate-600">
-      <span v-if="channel">{{ channel }} · </span>
-      <button
-        type="button" class="min-h-6 underline decoration-dotted underline-offset-2" :interestfor="timeTip"
-        :popovertarget="timeTip" popovertargetaction="show" :aria-expanded="timeOpen" :aria-controls="timeTip"
-      >
-        <time :datetime="video.publishedAt">{{ dates.format(publication) }}</time>
-      </button>
-      <span
-        :id="timeTip" role="tooltip" popover="hint" class="card-tooltip" @beforetoggle="prepareTooltip"
-        @toggle="timeOpen = ($event as ToggleEvent).newState === 'open'"
-      >{{ times.format(publication) }}</span>
-    </p>
-    <slot />
-  </div>
+  <p class="mt-1 text-sm text-slate-600">
+    <span v-if="channel">{{ channel }} · </span>
+    <button
+      type="button" class="min-h-6" :interestfor="timeTip"
+      :popovertarget="timeTip" popovertargetaction="show" :aria-expanded="timeOpen" :aria-controls="timeTip"
+    >
+      <time :datetime="video.publishedAt">{{ dates.format(publication) }}</time>
+    </button>
+    <span
+      :id="timeTip" role="tooltip" popover="hint" class="card-tooltip" @beforetoggle="prepareTooltip"
+      @toggle="timeOpen = ($event as ToggleEvent).newState === 'open'"
+    >{{ times.format(publication) }}</span>
+  </p>
 </template>
 
 <style scoped>

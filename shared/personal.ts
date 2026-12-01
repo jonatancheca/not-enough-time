@@ -22,6 +22,7 @@ export interface PersonalSession {
 export interface PersonalSettings {
   rankingByName: boolean
   hiddenVideoIds: string[]
+  discardedVideoIds: string[]
   preferences: AccountContentPreferences
   minutes: number | null
   progress: VerticalProgress | null

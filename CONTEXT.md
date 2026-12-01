@@ -9,11 +9,11 @@ Duración total de los vídeos elegibles publicados por los canales suscritos du
 _Evitar_: Backlog, vídeos pendientes, vídeos no vistos
 
 **Último vídeo visto estimado**:
-Para vídeos horizontales y directos, publicación más reciente con «Me gusta» dentro de los últimos 30 días del canal y formato. Los Shorts de todos los canales comparten el Short de referencia.
+Para vídeos horizontales y directos, publicación sin descartar más reciente con «Me gusta» dentro de los últimos 30 días del canal y formato. Los Shorts de todos los canales comparten el Short de referencia.
 _Evitar_: Último vídeo reproducido, último voto
 
 **Tiempo pendiente estimado**:
-Suma de las duraciones de las publicaciones elegibles de los últimos 30 días posteriores a la referencia de su categoría. El total por canal es parcial cuando solo algunas categorías incluidas tienen referencia.
+Suma de las duraciones de las publicaciones elegibles sin descartar de los últimos 30 días posteriores a la referencia de su categoría. El total por canal es parcial cuando solo algunas categorías incluidas tienen referencia.
 _Evitar_: Tiempo sin ver, carga de publicación
 
 **Cuota mensual del canal**:
@@ -21,11 +21,11 @@ Porcentaje de la carga de publicación de los últimos 30 días que aporta el ca
 _Evitar_: Porcentaje visto, cuota de vídeos
 
 **Porcentaje visto estimado del canal**:
-Porción de la duración elegible publicada por el canal en los últimos 30 días que se estima vista según las referencias de cada formato. Solo se conoce cuando hay duración publicada y las referencias cubren toda esa duración.
+Porción de la duración elegible sin descartar publicada por el canal en los últimos 30 días que se estima vista según las referencias de cada formato. Solo se conoce cuando hay duración publicada y las referencias cubren toda esa duración.
 _Evitar_: Cuota mensual del canal, porcentaje de vídeos reproducidos
 
 **Ritmo diario requerido**:
-Tiempo medio diario necesario para igualar la carga de publicación de un periodo.
+Duración de las publicaciones elegibles sin descartar de los últimos 30 días dividida entre 30.
 _Evitar_: Tiempo restante, objetivo de reproducción, ritmo necesario
 
 **Capacidad diaria**:
@@ -65,8 +65,11 @@ Vídeo que YouTube identifica como emisión próxima, activa o finalizada.
 _Evitar_: Stream, vídeo largo
 
 **Vídeo ocultado**:
-Publicación que la persona ha decidido apartar de «Vídeos recientes» y de la cola de Shorts. Sigue contando para la carga y el tiempo pendiente y puede recuperarse desde «Ocultados» mientras siga en el periodo consultado.
+Publicación apartada de «Vídeos recientes» y de la cola de Shorts mediante un descarte o al guardarla en una lista. Puede recuperarse desde «Ocultados» mientras siga en el periodo consultado.
 _Evitar_: Vídeo visto, canal excluido
+
+**Vídeo descartado**:
+Publicación marcada con «No quiero verlo». Solo contribuye a la carga de publicación, queda fuera del ritmo diario requerido y de las estimaciones de tiempo visto y pendiente.
 
 **Short de referencia**:
 El más reciente por orden de publicación entre la marca de avance y los Shorts disponibles con «Me gusta». Ese Short y los anteriores en la cola cuentan como vistos para todos los canales de la cuenta.

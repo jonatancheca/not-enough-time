@@ -278,7 +278,7 @@ const kpis = computed(() => {
     {
       label: 'Ritmo diario requerido',
       value: summary ? formatDuration(summary.requiredDailySeconds) : '0 min',
-      detail: 'ritmo medio de publicación',
+      detail: 'media diaria sin los descartados',
       icon: Gauge,
       accent: 'bg-amber-500'
     }
@@ -571,7 +571,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 
         <div class="flex flex-wrap items-center gap-3 max-sm:portrait:gap-2">
           <ThemePreferenceSelect />
-          <NuxtLink to="/videos/" aria-label="Ver mis vídeos" class="inline-flex min-h-11 items-center gap-2 rounded-md border border-slate-300 px-4 text-sm font-semibold hover:bg-slate-100 max-sm:portrait:px-3">
+          <NuxtLink to="/videos/" aria-label="Ver mis vídeos" class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3">
             <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
             <span class="max-sm:portrait:hidden">Ver mis vídeos</span><span class="hidden max-sm:portrait:inline">Vídeos</span>
           </NuxtLink>
@@ -702,7 +702,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     {{ formatDuration(data.summary.requiredDailySeconds) }}/día
                   </p>
                   <p class="mt-2 text-sm text-slate-300">
-                    Basado en {{ formatHours(data.summary.monthSeconds) }} publicadas durante los últimos 30 días.
+                    {{ formatHours(data.summary.requiredMonthSeconds) }} en los últimos 30 días, excluidos los vídeos descartados.
                   </p>
                 </div>
                 <div v-if="capacityComparison" class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClasses[capacityComparison.status]" aria-live="polite">

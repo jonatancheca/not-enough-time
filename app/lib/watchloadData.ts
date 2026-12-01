@@ -6,7 +6,7 @@ import { manualShortMark } from './verticalQueue'
 import type { VerticalProgress } from '../../shared/personal'
 
 export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined, currentPreferences: AccountContentPreferences | null,
-  progress: VerticalProgress | null, hiddenVideoIds: ReadonlySet<string>, now = new Date()) {
+  progress: VerticalProgress | null, hiddenVideoIds: ReadonlySet<string>, discardedVideoIds: ReadonlySet<string>, now = new Date()) {
   if (!snapshot || !currentPreferences) {
     return null
   }
@@ -15,9 +15,10 @@ export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined,
     snapshot.subscriptions,
     snapshot.videos,
     currentPreferences,
-    now
+    now,
+    discardedVideoIds
   )
-  const pendingByChannel = buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now, manualShortMark(progress), hiddenVideoIds)
+  const pendingByChannel = buildPendingEstimates(snapshot.subscriptions, eligible.videos, currentPreferences, now, manualShortMark(progress), hiddenVideoIds, discardedVideoIds)
   let watchedSeconds: number | null = null
   let coveredSeconds = 0
   const failedChannels = new Set(snapshot.failedChannelIds)
@@ -40,7 +41,7 @@ export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined,
     pendingByChannel,
     dailyCapacityEstimate: watchedSeconds === null
       ? null
-      : { seconds: watchedSeconds / 30, partial: incompleteSync || coveredSeconds < eligible.summary.monthSeconds },
+      : { seconds: watchedSeconds / 30, partial: incompleteSync || coveredSeconds < eligible.summary.requiredMonthSeconds },
     rawVideoCount: snapshot.videos.length,
     summary: eligible.summary
   }

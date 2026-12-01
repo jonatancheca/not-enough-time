@@ -70,8 +70,7 @@ export default defineEventHandler(async (event) => {
       break
     case 'hidden-video':
       if (!validId(body.id) || typeof body.hidden !== 'boolean') throw invalid()
-      setVideoHidden(db, c.owner, body.id, body.hidden, body.playlist === true)
-      break
+      return setVideoHidden(db, c.owner, body.id, body.hidden, body.playlist === true)
     case 'rule': {
       const fields = ['excluded', 'short', 'long', 'live', 'all', 'hideShorts']
       if (!validId(body.channel) || !fields.includes(body.field) || typeof body.value !== 'boolean') throw invalid()

@@ -72,6 +72,7 @@ export interface WatchloadSummary {
   daySeconds: number
   weekSeconds: number
   monthSeconds: number
+  requiredMonthSeconds: number
   requiredDailySeconds: number
   videoCount: number
   channelRanking: ChannelBreakdown[]

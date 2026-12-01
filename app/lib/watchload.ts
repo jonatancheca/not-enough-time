@@ -76,11 +76,13 @@ export function buildEligibleWatchload(
   channels: SubscribedChannel[],
   videos: PublishedVideo[],
   preferences?: AccountContentPreferences,
-  now: Date = new Date()
+  now: Date = new Date(),
+  discardedVideoIds: ReadonlySet<string> = new Set()
 ): EligibleWatchload {
   const eligibleVideos = preferences ? filterEligibleVideos(videos, preferences) : videos
   const { monthVideos, latestByChannel } = collectMonthlyPublications(videos, now, preferences)
   const monthSeconds = sumSeconds(monthVideos)
+  const requiredMonthSeconds = sumSeconds(monthVideos.filter((video) => !discardedVideoIds.has(video.id)))
   const channelRanking = buildChannelRanking(channels, monthVideos, now, monthSeconds, latestByChannel)
 
   return {
@@ -89,7 +91,8 @@ export function buildEligibleWatchload(
       daySeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.day)),
       weekSeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.week)),
       monthSeconds,
-      requiredDailySeconds: monthSeconds / 30,
+      requiredMonthSeconds,
+      requiredDailySeconds: requiredMonthSeconds / 30,
       videoCount: monthVideos.length,
       channelRanking,
       channelBreakdown: channelRanking.filter((entry) => entry.videoCount > 0)

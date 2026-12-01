@@ -15,7 +15,7 @@ import {
   type ChannelContentRule,
   type ChannelRuleField
 } from '~/lib/contentRules'
-import { hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
+import { hiddenReason, hiddenVideoPrefix, readHiddenVideos, storeHiddenVideo } from '~/lib/hiddenVideos'
 import { rankingOrderKey, readRankingByName, writeRankingByName } from '~/lib/rankingOrder'
 import { createYouTubeApiClient } from '~/lib/youtubeApi'
 import { createIndexedDbYouTubeCache } from '~/lib/youtubeCache'
@@ -51,6 +51,10 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
   const rankingByName = ref(false)
   const capacityMinutes = ref<number | null>(null)
   const hiddenVideoIds = shallowRef(new Set<string>())
+  const discardedVideoIds = computed(() => {
+    const owner = accountId.value
+    return new Set(owner ? [...hiddenVideoIds.value].filter((id) => hiddenReason(owner, id) === 'discard') : [])
+  })
   const verticalProgress = shallowRef<VerticalProgress | null>(null)
   const preferences = ref<AccountContentPreferences | null>(null)
   const cache = import.meta.client ? createIndexedDbYouTubeCache() : null
@@ -63,7 +67,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
     ? createMockYouTubeClient(new Date())
     : createYouTubeApiClient({ getAccessToken: auth.getAccessToken })
 
-  const data = computed(() => watchloadData(syncState.value?.snapshot, preferences.value, verticalProgress.value, hiddenVideoIds.value))
+  const data = computed(() => watchloadData(syncState.value?.snapshot, preferences.value, verticalProgress.value, hiddenVideoIds.value, discardedVideoIds.value))
 
   const error = computed(() => identityError.value ?? syncState.value?.error ?? null)
   const refreshing = computed(() => syncState.value?.refreshing ?? false)
