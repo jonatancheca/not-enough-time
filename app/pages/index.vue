@@ -110,7 +110,7 @@ const subscriptionsById = computed(() => {
   const entries = data.value?.subscriptions.map((channel) => [channel.id, channel] as const) ?? []
   return new Map<string, SubscribedChannel>(entries)
 })
-const capacityEstimate = computed(() => capacityMinutes.value === null ? data.value?.dailyCapacityEstimate : null)
+const capacityEstimate = computed(() => data.value?.dailyCapacityEstimate)
 const capacityComparison = computed(() => {
   const seconds = capacityMinutes.value === null ? capacityEstimate.value?.seconds : capacityMinutes.value * 60
   return data.value && seconds !== undefined ? compareDailyCapacitySeconds(data.value.summary.requiredDailySeconds, seconds) : null
@@ -594,7 +594,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </h2>
           </summary>
           <div class="grid gap-5 border-t border-slate-200 p-4 sm:p-5">
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <article
                 v-for="kpi in kpis"
                 :key="kpi.label"
@@ -610,6 +610,14 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     <component :is="kpi.icon" class="size-5" aria-hidden="true" />
                   </div>
                 </div>
+              </article>
+              <article aria-labelledby="capacity-estimate-title" class="rounded-md border border-slate-200 bg-white p-4">
+                <h3 id="capacity-estimate-title" class="text-sm font-medium text-slate-500">Capacidad diaria estimada</h3>
+                <p v-if="capacityEstimate" class="mt-2 text-3xl font-semibold text-slate-950">
+                  {{ formatDifference(capacityEstimate.seconds) }}/día
+                </p>
+                <p v-else class="mt-2 text-lg font-semibold text-slate-950">Sin estimación</p>
+                <p v-if="capacityEstimate?.partial" class="mt-1 text-sm text-slate-500">Estimación parcial</p>
               </article>
             </div>
             <section aria-labelledby="daily-capacity-title" class="border-t border-slate-200 pt-4">
@@ -671,9 +679,6 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   </p>
                 </div>
                 <div v-if="capacityComparison" class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClasses[capacityComparison.status]" aria-live="polite">
-                  <p v-if="capacityEstimate" class="mb-2 text-sm">
-                    {{ capacityEstimate.partial ? 'Estimación parcial' : 'Capacidad estimada' }} · {{ formatDifference(capacityEstimate.seconds) }}/día
-                  </p>
                   <p class="text-sm font-semibold">{{ capacityStatusLabels[capacityComparison.status] }}</p>
                   <p class="mt-2 text-xl font-semibold">{{ capacityDifferenceMessage }}</p>
                   <p class="mt-1 text-sm">

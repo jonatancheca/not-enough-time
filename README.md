@@ -5,7 +5,7 @@ los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
 7 días y 30 días. Las tres tarjetas de actividad muestran las horas y el número de vídeos de los formatos seleccionados, excluidos los que has marcado «No quiero verlo».
 
-En **Actividad y capacidad diaria**, introduce los minutos disponibles al día o deja el campo vacío para usar la estimación automática. La aplicación suma la duración estimada como vista entre las publicaciones elegibles de los últimos 30 días y divide entre 30. Si solo hay referencias para parte de las publicaciones, indica «Estimación parcial». Si faltan todas, muestra «Sin estimación». Un 0 introducido a mano cuenta como cero minutos disponibles.
+En **Actividad y capacidad diaria**, la cuarta tarjeta, después de «Últimos 30 días», muestra la capacidad diaria estimada incluso si has indicado tus minutos disponibles. La comparación con el ritmo diario usa los minutos que introduzcas o, si dejas el campo vacío, la estimación automática. La aplicación suma la duración estimada como vista entre las publicaciones elegibles de los últimos 30 días y divide entre 30. Si solo hay referencias para parte de las publicaciones, indica «Estimación parcial». Si faltan todas, muestra «Sin estimación». Un 0 introducido a mano cuenta como cero minutos disponibles.
 
 Al actualizar desde una versión anterior, los ceros guardados pasan a automático porque 0 era el valor predeterminado. Los valores positivos se conservan.
 
