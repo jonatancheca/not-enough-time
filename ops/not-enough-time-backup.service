@@ -1,0 +1,10 @@
+[Unit]
+Description=Copia SQLite de Not Enough Time en Cloudflare R2
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=45min
+ExecStart=/usr/bin/python3 %h/.local/share/not-enough-time/backup-tools/ops/backup-r2.py
