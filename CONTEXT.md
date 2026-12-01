@@ -4,6 +4,12 @@ Not Enough Time describe la presión que generan las publicaciones de los canale
 
 ## Lenguaje
 
+**Perfil personal**
+Espacio privado de una persona en Not Enough Time. Reúne su conexión de YouTube, sus preferencias y su progreso entre dispositivos.
+
+**Conexión de YouTube**
+Vínculo que la persona autoriza entre su perfil personal y el canal de YouTube que usa para consultar sus suscripciones, votar y guardar vídeos.
+
 **Carga de publicación**:
 Duración total de los vídeos elegibles publicados por los canales suscritos durante una ventana móvil.
 _Evitar_: Backlog, vídeos pendientes, vídeos no vistos
@@ -39,6 +45,9 @@ _Evitar_: Tiempo de reproducción real, ritmo diario requerido
 **Canal suscrito**:
 Canal de YouTube al que sigue la cuenta conectada, tanto si participa en los cálculos como si está excluido.
 _Evitar_: Creador, cuenta
+
+**Actualización parcial de canales**
+Actualización en la que se obtienen las publicaciones de al menos un canal suscrito y quedan otros pendientes. Un canal consultado correctamente cuenta como actualizado aunque no tenga publicaciones recientes.
 
 **Suscripción excluida**:
 Canal suscrito que la persona aparta del panel de publicaciones y de la cola de Shorts. Conserva su selección de formatos para cuando vuelva a incluirlo.
@@ -84,6 +93,9 @@ _Evitar_: Tiempo pendiente estimado por canal
 
 **Mis vídeos**
 Selección personal de vídeos horizontales de los canales que permiten «Vídeos» y de la lista «watch later - propia», de cualquier antigüedad. Guardar un vídeo en esa lista lo incluye incluso si su canal está excluido o la persona no lo sigue. Se omiten los directos, los vídeos descartados con «No quiero verlo», los vistos y los de «Podcasts».
+
+**Destino de reproducción de «Mis vídeos»**
+Lugar donde se abre el vídeo al tocar su tarjeta. En móvil se puede elegir YouTube o el reproductor de «Mis vídeos». La elección se recuerda en ese navegador.
 
 **Vídeo visto en «Mis vídeos»**
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».

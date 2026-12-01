@@ -136,7 +136,7 @@ export async function personalVerticalReference(c: Connection, videoIds: string[
 }
 
 let sync: { generation: string, manager: YouTubeSyncManager } | undefined
-export async function personalSnapshot(c: Connection, force: boolean, preferCache = false) {
+export async function personalSnapshot(c: Connection, force: boolean) {
   if (sync?.generation !== c.generation) {
     const load = createYouTubeSnapshotLoader({ getClient: () => createYouTubeApiClient({
       getAccessToken: () => access?.generation === c.generation ? access.value : null
@@ -154,9 +154,8 @@ export async function personalSnapshot(c: Connection, force: boolean, preferCach
   }
   const manager = sync.manager
   if (force) return manager.refresh(c.owner)
-  const cached = await manager.open(c.owner, preferCache)
-  if (preferCache && cached.snapshot) return cached
-  return manager.whenIdle(c.owner)
+  const cached = await manager.open(c.owner, true)
+  return cached.snapshot ? cached : manager.whenIdle(c.owner)
 }
 
 export async function clearPersonalConnection(c: Connection) {

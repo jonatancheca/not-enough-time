@@ -7,7 +7,7 @@ const times = new Intl.DateTimeFormat('es-ES', { timeStyle: 'medium', hour12: fa
 </script>
 
 <script setup lang="ts">
-const props = defineProps<{ video: PublishedVideo, channel?: string }>()
+const props = defineProps<{ video: PublishedVideo, channel?: string, openInYoutube?: boolean }>()
 const emit = defineEmits<{ play: [event: MouseEvent] }>()
 const title = useTemplateRef('title')
 const titleTip = useId()
@@ -27,13 +27,19 @@ function prepareTooltip(event: Event) {
 </script>
 
 <template>
-  <button type="button" class="group block w-full text-left" :aria-label="'Reproducir ' + video.title" :interestfor="titleTip" @click="emit('play', $event)">
+  <component
+    :is="openInYoutube ? 'a' : 'button'"
+    v-bind="openInYoutube ? { href: video.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
+    class="group block w-full text-left" :interestfor="titleTip"
+    :aria-label="openInYoutube ? 'Abrir en YouTube · ' + video.title : 'Reproducir ' + video.title"
+    @click="!openInYoutube && emit('play', $event)"
+  >
     <span class="relative block overflow-hidden rounded-lg bg-slate-200">
       <img :src="video.thumbnailUrl" alt="" loading="lazy" width="480" height="270" class="aspect-video h-auto w-full object-cover">
       <span class="absolute bottom-1.5 right-1.5 rounded bg-black/90 px-1.5 py-0.5 text-xs font-semibold text-white">{{ formatDuration(video.durationSeconds) }}</span>
     </span>
     <span ref="title" class="mt-2 line-clamp-2 h-[2.75em] break-words font-semibold leading-snug group-hover:underline">{{ video.title }}</span>
-  </button>
+  </component>
   <span :id="titleTip" role="tooltip" popover="hint" class="card-tooltip" @beforetoggle="prepareTooltip">{{ video.title }}</span>
   <p class="mt-1 text-sm text-slate-600">
     <span v-if="channel">{{ channel }} · </span>

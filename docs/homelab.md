@@ -4,7 +4,7 @@ El servicio Nuxt se ejecuta con Node 24 como unidad de usuario de systemd en `12
 
 ## SQLite y credenciales
 
-La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden de los canales, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. La caché permanece fresca una hora. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
+La base exclusiva de esta aplicación está en `~/.local/share/not-enough-time/personal.sqlite3`. Conserva minutos diarios, orden de los canales, canales excluidos y formatos seleccionados por canal, identificadores de vídeos ocultados, posición de reproducción y caché de YouTube. El panel muestra la última copia guardada, incluso si tiene más de una hora. El botón «Actualizar» consulta YouTube. Al entrar sin una copia disponible, se hace la primera descarga. Las instantáneas caducadas se purgan a los treinta días. Se empieza con preferencias nuevas.
 
 El token de renovación se cifra con AES-256-GCM. La clave se guarda en `~/.config/not-enough-time/token.key`. El token de acceso de lectura permanece en la memoria del servidor. Cuando votas o guardas un vídeo en una playlist, el navegador solicita el permiso de escritura y conserva el token temporal en la memoria de la pestaña. Para votar desde Mis Shorts, Google vuelve al servidor por el mismo URI de retorno que usa la conexión de lectura. El servidor entrega el token de voto una sola vez al reproductor que inició la autorización y lo descarta al cabo de diez minutos si nadie lo recoge. Desconectar revoca el permiso y elimina los datos de esa conexión de la aplicación.
 
@@ -30,10 +30,10 @@ Prueba la llamada en homelab01 con:
 curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
 ```
 
-La llamada espera a que el servicio guarde el resultado en SQLite. Actualiza también la lista de Shorts y sus «Me gusta». Devuelve la fecha de actualización y el número de canales, vídeos y Shorts. Si la cuenta está desconectada, YouTube falla o algún canal queda pendiente, curl termina con un código distinto de cero. El socket está dentro de un directorio privado del usuario del servicio.
+La llamada espera a que el servicio guarde el resultado en SQLite. Actualiza también la lista de Shorts y sus «Me gusta». La respuesta indica la fecha, los totales de canales, vídeos y Shorts, y cuántos canales se actualizaron o fallaron. Si se actualiza al menos un canal y otros fallan, curl termina con éxito y el registro indica «Actualización parcial». Los canales pendientes conservan sus datos vigentes y se vuelven a consultar en la siguiente ejecución. Si la actualización es parcial y faltan votos de Shorts, el aviso también lo indica. Si fallan todos los canales, se pierde la conexión con YouTube o una actualización de todos los canales queda incompleta por los votos, curl termina con error. Una cuenta conectada sin suscripciones devuelve ambos contadores a cero. El socket está dentro de un directorio privado del usuario del servicio.
 
-Por ejemplo, esta entrada en `crontab -e` de `jona` actualiza los datos a las 06:00, hora del servidor:
+En homelab01, el cron de `jona` se ejecuta cada seis horas, a las 03:00, 09:00, 15:00 y 21:00, hora del servidor. Consulta el resultado con `journalctl -t not-enough-time-youtube`.
 
 ```cron
-0 6 * * * /usr/bin/curl --silent --show-error --fail-with-body --unix-socket "/run/user/$(id -u)/not-enough-time/youtube.sock" --request POST http://localhost/refresh
+0 3,9,15,21 * * * /usr/bin/flock -n /run/user/1000/not-enough-time/refresh.lock /usr/bin/systemd-cat --identifier=not-enough-time-youtube /usr/bin/curl --silent --show-error --fail-with-body --max-time 1740 --unix-socket /run/user/1000/not-enough-time/youtube.sock --request POST http://localhost/refresh
 ```

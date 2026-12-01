@@ -10,7 +10,7 @@ import type { PersonalDashboard, PersonalSession, ShortPublication } from '../..
 // Client-side navigation can open the dashboard while the player is still saving.
 let saveQueue: Promise<unknown> = Promise.resolve()
 
-export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
+export function usePersonalWatchload(catalogOnly = false) {
   const session = ref<PersonalSession & { clientId?: string }>({ status: 'disconnected', accountId: null, generation: null })
   const status = ref<YouTubeAuthStatus>('disconnected')
   const authError = ref<string | null>(null)
@@ -51,7 +51,7 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
       await inspect()
       if (status.value !== 'connected' || !session.value.accountId || catalogOnly) return
       const result = await $fetch<PersonalDashboard>(force ? '/api/personal/refresh' : '/api/personal/dashboard', {
-        method: force ? 'POST' : 'GET', headers: { ...headers(), ...(preferCache ? { 'x-net-cache': 'shorts' } : {}) }
+        method: force ? 'POST' : 'GET', headers: headers()
       })
       if (disposed) return
       settings.value = result.settings

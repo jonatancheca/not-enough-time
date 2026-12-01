@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
   }
   if (!c.credential) throw createError({ statusCode: 401 })
   if ((action === 'dashboard' && method === 'GET') || (action === 'refresh' && method === 'POST')) {
-    const state = await personalSnapshot(c, action === 'refresh', getHeader(event, 'x-net-cache') === 'shorts')
+    const state = await personalSnapshot(c, action === 'refresh')
     const current = readConnection(db)
     if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 401 })
     return {

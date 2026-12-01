@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft, CircleX, Clock3, Mic, ThumbsUp } from '@lucide/vue'
+import { useTimedUndo } from '~/composables/useTimedUndo'
 import { includesCategory } from '~/lib/contentRules'
 import { hiddenReason } from '~/lib/hiddenVideos'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from '~/lib/youtubeApi'
@@ -23,6 +24,17 @@ const consentUrl = ref('')
 const cancelConsent = shallowRef<(() => void) | null>(null)
 const sentinel = ref<HTMLElement>()
 const player = useTemplateRef('player')
+const mobilePlayerKey = 'not-enough-time:videos:mobile-player'
+const mobileLayout = ref(false)
+const useExternalPlayer = ref(true)
+
+function toggleMobilePlayer() {
+  useExternalPlayer.value = !useExternalPlayer.value
+  try {
+    localStorage.setItem(mobilePlayerKey, useExternalPlayer.value ? 'youtube' : 'here')
+  } catch { /* La elección sigue activa para esta visita. */ }
+}
+
 let cache = memoryCatalogCache()
 let cursor: CatalogCursor | undefined
 let next: string | null = null
@@ -252,6 +264,17 @@ watch(() => startupState.value === 'ready' && connected.value ? accountId.value 
 }, { immediate: true })
 watch(sentinel, observeEnd)
 onMounted(() => {
+  const mobile = window.matchMedia('(max-width: 767px), (orientation: landscape) and (pointer: coarse) and (max-height: 767px)')
+  const updateLayout = () => {
+    mobileLayout.value = mobile.matches
+  }
+  updateLayout()
+  mobile.addEventListener('change', updateLayout)
+  onScopeDispose(() => mobile.removeEventListener('change', updateLayout))
+  try {
+    useExternalPlayer.value = localStorage.getItem(mobilePlayerKey) !== 'here'
+  } catch { /* YouTube es el destino inicial si el almacenamiento no está disponible. */ }
+
   if ('IntersectionObserver' in window) {
     observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) void load()
@@ -269,8 +292,19 @@ onScopeDispose(() => {
 <template>
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-7xl px-4 py-6 text-slate-800 sm:px-6">
+    <div v-if="mobileLayout && connected" class="mb-4">
+      <button
+        type="button" class="min-h-11 rounded-md border border-slate-300 px-4 font-semibold"
+        aria-describedby="mobile-player-hint" @click="toggleMobilePlayer"
+      >
+        {{ useExternalPlayer ? 'Abrir en YouTube' : 'Abrir aquí' }}
+      </button>
+      <span id="mobile-player-hint" class="sr-only">Destino actual de los vídeos. Pulsa para cambiarlo.</span>
+    </div>
     <header class="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <h1 class="text-3xl font-bold tracking-tight">Mis vídeos - sin algoritmos</h1>
+      <h1 class="text-3xl font-bold tracking-tight">
+        Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
+      </h1>
       <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 font-semibold underline">
         <ArrowLeft aria-hidden="true" class="size-4" /> Volver al panel
       </NuxtLink>
@@ -299,7 +333,10 @@ onScopeDispose(() => {
       </div>
       <ul class="grid gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <li v-for="video in cards" :key="video.id" class="min-w-0">
-          <VideoCatalogCardHeader :video="video" :channel="video.channelTitle || channels.get(video.channelId)" @play="player?.open(video, $event)" />
+          <VideoCatalogCardHeader
+            :video="video" :channel="video.channelTitle || channels.get(video.channelId)"
+            :open-in-youtube="mobileLayout && useExternalPlayer" @play="player?.open(video, $event)"
+          />
           <div class="video-actions grid grid-cols-2 text-sm font-normal">
             <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">
               <CircleX class="size-4 shrink-0" aria-hidden="true" /> No quiero verlo

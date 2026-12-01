@@ -42,7 +42,7 @@ export type YouTubeWatchloadData = NonNullable<ReturnType<typeof watchloadData>>
 
 export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
   const config = useRuntimeConfig()
-  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload(preferCache, catalogOnly)
+  if (isExplicitTrue(config.public.personalServer)) return usePersonalWatchload(catalogOnly)
   const auth = useYoutubeAuth()
   const mockMode = import.meta.dev && isExplicitTrue(config.public.useYoutubeMock)
   const accountId = ref<string | null>(null)

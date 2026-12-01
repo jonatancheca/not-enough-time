@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { YouTubeApiError } from '../app/lib/youtubeApi'
+import { youtubeCronResult } from '../server/utils/youtubeCronResult'
 import {
   YOUTUBE_CACHE_RETENTION_MS,
   YOUTUBE_CACHE_TTL_MS,
@@ -319,6 +320,54 @@ describe('YouTube cache and sync manager', () => {
     expect(partial.snapshot?.videos.map(({ id }) => id)).toEqual(['new-alpha'])
     expect(partial.snapshot?.failedChannelIds).toEqual(['beta'])
     expect(partial.snapshot?.channelUpdatedAt.beta).toBeUndefined()
+  })
+})
+
+describe('cron refresh result', () => {
+  const channelError = new YouTubeSyncError('Canal inaccesible', { kind: 'invalid_response' })
+  const unknownShort = { ...video('old-short', 'beta'), orientation: 'vertical' as const }
+
+  it('counts successful channels even with zero uploads and keeps the failed channel cached', async () => {
+    const store = new MemoryYouTubeCacheStore([snapshot({
+      subscriptions: [channel('alpha'), channel('beta')], videos: [unknownShort],
+      channelUpdatedAt: { beta: isoBefore(60_000) }
+    })])
+    const load = vi.fn<YouTubeSnapshotLoader>().mockResolvedValueOnce({
+      subscriptions: [channel('alpha'), channel('beta')],
+      channels: [{ channelId: 'beta', error: channelError }, { channelId: 'alpha', videos: [] }]
+    }).mockRejectedValueOnce(new YouTubeSyncError('Conexión perdida', { kind: 'permission_revoked' }))
+    const manager = createManager(store, load)
+    const result = youtubeCronResult(await manager.refresh(ACCOUNT_A), NOW)
+    expect(result.statusCode).toBe(200)
+    expect(result.message).toMatch(/Actualización parcial: .*actualizados=1 fallidos=1 · votos de Shorts pendientes/)
+    expect((await store.get(ACCOUNT_A))?.videos).toEqual([unknownShort])
+
+    expect(youtubeCronResult(await manager.refresh(ACCOUNT_A), NOW)).toMatchObject({
+      statusCode: 502, message: expect.stringContaining('Conexión perdida')
+    })
+  })
+
+  it('fails when every subscribed channel fails, even with cached videos', async () => {
+    const manager = createManager(new MemoryYouTubeCacheStore([snapshot()]), async () => ({
+      subscriptions: [channel('alpha')], channels: [{ channelId: 'alpha', error: channelError }]
+    }))
+    expect(youtubeCronResult(await manager.refresh(ACCOUNT_A), NOW)).toMatchObject({
+      statusCode: 502, message: expect.stringContaining('actualizados=0 fallidos=1')
+    })
+  })
+
+  it('accepts a confirmed empty subscription list', async () => {
+    const manager = createManager(new MemoryYouTubeCacheStore(), async () => completeLoad([]))
+    expect(youtubeCronResult(await manager.refresh(ACCOUNT_A), NOW)).toMatchObject({
+      statusCode: 200, message: expect.stringContaining('actualizados=0 fallidos=0')
+    })
+  })
+
+  it('reports missing votes for Shorts from a freshly loaded channel', async () => {
+    const manager = createManager(new MemoryYouTubeCacheStore(), async () => completeLoad([unknownShort]))
+    expect(youtubeCronResult(await manager.refresh(ACCOUNT_A), NOW)).toMatchObject({
+      statusCode: 502, message: expect.stringContaining('faltan los votos de Shorts')
+    })
   })
 })
 

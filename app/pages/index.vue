@@ -53,7 +53,7 @@ const {
   voteClientId,
   restoreNewChannel,
   updateRule
-} = useYoutubeWatchload()
+} = useYoutubeWatchload(true)
 const {
   connect,
   error: authError,
@@ -93,7 +93,6 @@ const ruleRevision = ref(0)
 const actionError = ref('')
 const channelUndo = useTimedUndo<{ title: string, wasNew: boolean }>()
 const recentUndo = useTimedUndo<string>()
-let upgradedAccount: string | undefined
 const savingCapacity = ref(false)
 const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
@@ -223,7 +222,7 @@ const stateNotice = computed<StateNoticeContent | null>(() => {
   }
 
   if (viewState.value === 'stale') {
-    return { tone: 'amber', title: 'Datos pendientes de actualizar', detail: 'Se muestran los últimos datos guardados. Actualiza cuando tengas conexión.' }
+    return { tone: 'amber', title: 'Datos pendientes de actualizar', detail: 'Se muestran los últimos datos guardados. Pulsa «Actualizar» para consultar YouTube.' }
   }
 
   if (viewState.value === 'partial') {
@@ -382,7 +381,6 @@ watch(
     actionError.value = ''
     selectedFormat.value = 'horizontal'
     includeLikedVideos.value = false
-    upgradedAccount = undefined
     channelView.value = 'included'
     rankingFilter.value = ''
     ranking.page = 1
@@ -390,14 +388,6 @@ watch(
   },
   { immediate: true }
 )
-
-watch([() => syncState.value?.snapshot, refreshing], ([snapshot, busy]) => {
-  if (!snapshot || busy || upgradedAccount === snapshot.accountId) return
-  if (snapshot.videos.some((video) => video.orientation === undefined && !video.isVertical)) {
-    upgradedAccount = snapshot.accountId
-    void refresh()
-  }
-})
 
 async function openChannelInRanking(channelId: string) {
   const entry = data.value?.summary.channelRanking.find(({ channel }) => channel.id === channelId)

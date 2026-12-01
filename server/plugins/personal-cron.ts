@@ -1,7 +1,7 @@
-import { cachedVerticalReference, getVerticalVideos } from '../../app/lib/verticalQueue'
 import { createServer } from 'node:http'
 import { readConnection } from '../utils/personalDatabase'
 import { personalDb, personalSnapshot } from '../utils/personalYoutube'
+import { youtubeCronResult } from '../utils/youtubeCronResult'
 
 export default defineNitroPlugin((nitro) => {
   const socket = process.env.NET_YOUTUBE_SYNC_SOCKET
@@ -28,18 +28,8 @@ export default defineNitroPlugin((nitro) => {
         response.writeHead(409).end('La conexión con YouTube ha cambiado. Comprueba la cuenta en la aplicación.\n')
         return
       }
-      if (state.error || state.status !== 'current' || !state.snapshot) {
-        response.writeHead(502).end(`Actualización incompleta: ${state.error?.message ?? state.status}\n`)
-        return
-      }
-
-      const { updatedAt, subscriptions, videos } = state.snapshot
-      const shorts = getVerticalVideos(videos, new Date())
-      if (cachedVerticalReference(shorts) === undefined) {
-        response.writeHead(502).end('Actualización incompleta: faltan los votos de Shorts.\n')
-        return
-      }
-      response.end(`${updatedAt} canales=${subscriptions.length} vídeos=${videos.length} shorts=${shorts.length}\n`)
+      const result = youtubeCronResult(state, new Date())
+      response.writeHead(result.statusCode).end(`${result.message}\n`)
     } catch {
       response.writeHead(500).end('Error interno al actualizar YouTube.\n')
     }

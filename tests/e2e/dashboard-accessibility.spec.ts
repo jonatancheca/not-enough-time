@@ -59,6 +59,52 @@ test('Mis vídeos can save, move to Podcasts and discard videos across reloads',
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('not-enough-time:mock-list:watch later - propia') ?? '[]'))).toEqual([])
 })
 
+test.describe('Mis vídeos on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('opens YouTube by default and remembers the chosen player across visits and rotation', async ({ page, context }) => {
+    await mockPlayer(page)
+    const url = 'https://www.youtube.com/watch?v=dev-cache-2026'
+    await context.route(url, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
+    await page.goto('./videos/')
+    const heading = page.getByRole('heading', { level: 1 })
+    const youtubeMode = page.getByRole('button', { name: 'Abrir en YouTube', exact: true })
+    const hereMode = page.getByRole('button', { name: 'Abrir aquí', exact: true })
+    const title = 'Arquitectura limpia en un proyecto Nuxt real'
+    const external = page.getByRole('link', { name: 'Abrir en YouTube · ' + title })
+    const embedded = page.getByRole('button', { name: 'Reproducir ' + title })
+    await expect(youtubeMode).toBeInViewport()
+    expect((await youtubeMode.boundingBox())!.y).toBeLessThan((await heading.boundingBox())!.y)
+    await expect.poll(() => heading.innerText()).toBe('Mis vídeos\nsin algoritmos')
+    await expect(external).toHaveAttribute('href', url)
+    const popupOpened = page.waitForEvent('popup')
+    await external.locator('img').click()
+    const popup = await popupOpened
+    await expect(popup).toHaveURL(url)
+    await popup.close()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await youtubeMode.click()
+    await page.reload()
+    await expect(hereMode).toBeVisible()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await expect.poll(() => heading.innerText()).toBe('Mis vídeos - sin algoritmos')
+    await embedded.getByText(title).click()
+    await expect(page.getByTitle('Reproductor de YouTube · ' + title)).toBeVisible()
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click()
+    await hereMode.click()
+    await expect(external).toBeVisible()
+    await page.reload()
+    await expect(youtubeMode).toBeVisible()
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(youtubeMode).toBeHidden()
+    await expect(embedded).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(external).toBeVisible()
+  })
+})
+
 test('Mis vídeos opens an old saved video and its card vote removes it from the playlist', async ({ page }) => {
   await mockPlayer(page)
   await page.addInitScript(() => {
@@ -971,6 +1017,46 @@ test('the ranking and Shorts player edit the same channel preference', async ({ 
   await expect(shorts).toBeChecked()
   await page.getByRole('button', { name: 'Shorts', exact: true }).click()
   await expect(page.locator('#video-games-prototype')).toBeVisible()
+})
+
+test('dashboard uses its two-hour-old snapshot until the user refreshes', async ({ page }) => {
+  await page.goto('./')
+  const refresh = page.getByRole('button', { name: 'Actualizar', exact: true })
+  await expect(refresh).toBeEnabled({ timeout: 20_000 })
+
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('not-enough-time')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction('youtube-api-snapshots', 'readwrite')
+      const store = tx.objectStore('youtube-api-snapshots')
+      const get = store.get('mock-youtube-account')
+      get.onsuccess = () => {
+        const snapshot = get.result
+        snapshot.updatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+        snapshot.subscriptions[0].title = 'Canal de la copia guardada'
+        delete snapshot.videos[0].orientation
+        delete snapshot.videos[0].isVertical
+        store.put(snapshot)
+      }
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onabort = () => {
+        db.close()
+        reject(tx.error)
+      }
+    }
+  }))
+  await page.reload({ waitUntil: 'networkidle' })
+  const saved = page.getByText('Canal de la copia guardada', { exact: true }).first()
+  await expect(saved).toBeVisible()
+  await expect(page.getByText('Datos pendientes de actualizar')).toBeVisible()
+  await refresh.click()
+  await expect(saved).toHaveCount(0)
+  await expect(refresh).toBeEnabled()
 })
 
 async function addSecondPageOfChannels(page: Page) {
