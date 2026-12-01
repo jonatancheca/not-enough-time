@@ -22,3 +22,11 @@
 5. **Navegador y regresiones.** Confirmar las cabeceras efectivas de protección contra enmarcado, ejecución de scripts y caché privada en el despliegue. El flujo de GitHub Actions revisado se activa por push a `master` o manualmente. Incorporar las comprobaciones de seguridad a la validación de la rama y del artefacto de servidor usados para desplegar. [Configuración web](../nuxt.config.ts) · [Flujo de validación](../.github/workflows/validate.yml)
 
 La revisión combinó lectura del código, consulta del lockfile al registro npm y pruebas aisladas del middleware. Las políticas efectivas de Cloudflare y Google, las cabeceras servidas al navegador y el artefacto activo de homelab01 quedan pendientes de validación operativa.
+
+## Correcciones en develop
+
+El servidor personal de producción exige orígenes HTTPS y audiencia de Access al arrancar. La API limita el cuerpo a 64 KiB, también si llega por fragmentos, y acepta hasta 500 vídeos por consulta de referencia. Cada perfil dispone de tres operaciones web simultáneas contra YouTube y ocho intentos de consentimiento pendientes o sin recoger. El servidor comprueba el canal con el token de escritura y vuelve a comprobar la conexión antes de entregar el resultado.
+
+Las respuestas privadas llevan protección contra enmarcado y almacenamiento en caché. Los scripts en línea del HTML del servidor reciben un nonce distinto por respuesta. La validación en `develop` compila el servidor, comprueba los rechazos al arrancar, verifica el JWT con una clave ficticia y carga la web con Chromium bajo la política de scripts. Tras actualizar el lockfile, `pnpm audit` devolvió cero avisos conocidos en el árbol completo el 1 de diciembre de 2026.
+
+La comprobación operativa pendiente consiste en identificar la versión activa en homelab01 y verificar el recorrido exclusivo por el túnel, las políticas reales de acceso y el flujo de consentimiento y reproducción en navegador y PWA. [Seguimiento #42](https://github.com/jonatancheca/not-enough-time/issues/42).

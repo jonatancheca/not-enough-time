@@ -7,7 +7,7 @@ const theme = useState<ThemePreference>('theme-preference', () => 'system')
 const base = useRuntimeConfig().app.baseURL
 const startupImages = iphoneScreens.flatMap(({ width, height, scale }) =>
   ['portrait', 'landscape'].map((orientation) => ({
-    rel: 'apple-touch-startup-image',
+    rel: 'apple-touch-startup-image' as const,
     href: `${base}iphone-startup/${width}x${height}@${scale}x-${orientation}.png`,
     media: `(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${scale}) and (orientation: ${orientation})`
   }))

@@ -2,9 +2,10 @@ export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxtjs/tailwindcss'],
   compatibilityDate: '2025-07-15',
   css: ['~/assets/css/main.css'],
-  devtools: { enabled: true },
+  devtools: { enabled: false },
   devServer: { host: '127.0.0.1', port: 3070 },
   $development: {
+    devtools: { enabled: process.env.NUXT_PUBLIC_USE_YOUTUBE_MOCK !== 'true' },
     runtimeConfig: { public: { personalServer: process.env.NUXT_PUBLIC_USE_YOUTUBE_MOCK !== 'true' } },
     devServerHandlers: [{
       route: '/',

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -42,6 +43,17 @@ jobs:
       - name: Unit and component tests
         run: pnpm test
 
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build and verify the personal server
+        run: |
+          pnpm build
+          node scripts/check-personal-server.mjs
+
       - name: Generate static site
         run: pnpm generate
         env:
@@ -49,9 +61,6 @@ jobs:
 
       - name: Scan browser test artifact
         run: pnpm test:artifact
-
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
 
       - name: Smoke test generated site
         run: pnpm test:e2e

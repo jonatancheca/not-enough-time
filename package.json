@@ -18,28 +18,28 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "@lucide/vue": "^1.18.0",
+    "@lucide/vue": "^1.85.0",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "@oddbird/popover-polyfill": "^0.7.3",
     "h3": "1.15.11",
     "interestfor": "^1.0.14",
-    "jose": "^6.2.18",
-    "nuxt": "^4.4.8",
-    "vue": "^3.5.35",
-    "vue-router": "^5.1.0"
+    "jose": "^6.2.19",
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.46",
+    "vue-router": "^5.6.0"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.13.0",
+    "@axe-core/playwright": "^4.14.1",
     "@nuxt/eslint": "^1.17.0",
-    "@playwright/test": "^1.63.0",
-    "@types/node": "^25.9.3",
-    "@vitejs/plugin-vue": "^6.0.9",
-    "@vue/test-utils": "^2.5.1",
-    "eslint": "^10.11.0",
-    "happy-dom": "^20.14.5",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^25.9.12",
+    "@vitejs/plugin-vue": "^6.1.0",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.16.0",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "3.4.19",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.8",
-    "vue-tsc": "^3.3.5"
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.3.14"
   }
 }

@@ -84,7 +84,8 @@ it('expires navigation without interrupting consent already opened at Google', a
   }
 })
 
-it.each([true, false])('delivers the Google consent result once to the initiating player (allowed=%s)', async (allowed) => {
+it.each(['owner', 'other-channel', 'denied', 'reconnected'])('delivers only a valid grant from the connected channel (%s)', async (scenario) => {
+  const allowed = scenario !== 'denied'
   const ticket = randomUUID()
   const poll = (session = generation) => call('vote-grant', {
     method: 'POST', headers: { 'x-net-generation': session, 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket })
@@ -113,16 +114,31 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   expect(cookie).toMatch(/HttpOnly/i)
   expect(cookie).toMatch(/SameSite=Lax/i)
   expect(await (await poll()).json()).toEqual({ grant: null })
-  const exchange = vi.fn(async (_url: string, init: RequestInit) => {
+  const exchange = vi.fn(async (init: RequestInit) => {
     const fields = init.body as URLSearchParams
     expect(fields.get('code')).toBe('test-code')
     expect(createHash('sha256').update(fields.get('code_verifier')!).digest('base64url')).toBe(url.searchParams.get('code_challenge'))
     return Response.json({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE, expires_in: 3600 })
   })
-  vi.stubGlobal('fetch', exchange)
+  vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit) => {
+    if (String(input) === 'https://oauth2.googleapis.com/token') return exchange(init)
+    expect(String(input)).toMatch(/^https:\/\/www\.googleapis\.com\/youtube\/v3\/channels\?/)
+    if (scenario === 'reconnected') personalDb().prepare('UPDATE connection SET generation=? WHERE profile=?').run(randomUUID(), 'local')
+    return Response.json({ items: [{ id: scenario }] })
+  })
   const callback = 'callback?state=' + url.searchParams.get('state') + (allowed ? '&code=test-code' : '&error=access_denied')
   expect((await call(callback)).status).toBe(400)
   const returned = await call(callback, { headers: { cookie: cookie.split(';')[0]! } })
+  if (scenario === 'reconnected') {
+    try {
+      expect(returned.status).toBe(409)
+      expect((await poll()).status).toBe(409)
+    } finally {
+      personalDb().prepare('UPDATE connection SET generation=? WHERE profile=?').run(generation, 'local')
+    }
+    expect((await (await poll()).json()).grant).toBeNull()
+    return
+  }
   expect(returned.status).toBe(200)
   const text = await returned.text()
   expect(text).toContain('volver a Mis Shorts')
@@ -131,13 +147,53 @@ it.each([true, false])('delivers the Google consent result once to the initiatin
   expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect((await poll(randomUUID())).status).toBe(409)
   const { grant } = await (await poll()).json()
-  if (allowed) expect(grant).toMatchObject({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE })
+  if (scenario === 'other-channel') expect(grant).toEqual({ error: expect.stringContaining('misma cuenta') })
+  else if (allowed) expect(grant).toMatchObject({ access_token: 'write-grant', scope: YOUTUBE_VOTE_SCOPE })
   else expect(grant.error).toContain('no concedió')
   const replay = await call(callback, { headers: { cookie: start.headers.get('set-cookie')!.split(';')[0]! } })
   expect(replay.status).toBe(410)
   expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect(await (await poll()).json()).toEqual({ grant: null })
   expect(personalDb().prepare('SELECT credential FROM connection').get()?.credential).toBe('read-grant')
+})
+
+it('rejects an oversized reference before contacting YouTube', async () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  const response = await call('vertical-reference', {
+    method: 'POST', headers: { 'x-net-generation': generation, 'content-type': 'application/json' },
+    body: JSON.stringify({ videoIds: Array.from({ length: 501 }, (_, i) => String(i)) })
+  })
+  expect(response.status).toBe(400)
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('bounds open consent per profile and frees expired attempts', async () => {
+  vi.useFakeTimers()
+  try {
+    const { preparePersonalVoteConsent } = await import('../server/utils/personalVote')
+    const { readConnection } = await import('../server/utils/personalDatabase')
+    const connection = { ...readConnection(personalDb(), 'local')!, profile: 'first-fixture' }
+    for (let i = 0; i < 8; i++) preparePersonalVoteConsent(randomUUID(), connection)
+    expect(() => preparePersonalVoteConsent(randomUUID(), connection)).toThrow(/Too many/)
+    expect(preparePersonalVoteConsent(randomUUID(), { ...connection, profile: 'second-fixture' }).url).toBeTruthy()
+    vi.advanceTimersByTime(720_001)
+    expect(preparePersonalVoteConsent(randomUUID(), connection).url).toBeTruthy()
+    vi.advanceTimersByTime(720_001)
+  } finally { vi.useRealTimers() }
+})
+
+it('keeps YouTube work bounded per profile and releases capacity after failures', async () => {
+  const { withYoutubeCapacity } = await import('../server/utils/personalLimits')
+  const work = Promise.withResolvers<string>()
+  const pending = Array.from({ length: 3 }, () => withYoutubeCapacity('first', () => work.promise))
+  const extra = vi.fn()
+  await expect(withYoutubeCapacity('first', extra)).rejects.toMatchObject({ statusCode: 429 })
+  expect(extra).not.toHaveBeenCalled()
+  await expect(withYoutubeCapacity('second', async () => 'ok')).resolves.toBe('ok')
+  work.reject(new Error('fixture'))
+  await Promise.allSettled(pending)
+  await expect(withYoutubeCapacity('first', async () => 'ok')).resolves.toBe('ok')
 })
 
 it('isolates OAuth callbacks, channel ownership and mutations between two profiles', async () => {

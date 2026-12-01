@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { H3Event } from 'h3'
 import { YOUTUBE_VOTE_SCOPE } from '../../app/lib/youtubeAuth'
-import { readConnection } from './personalDatabase'
+import { createYouTubeApiClient } from '../../app/lib/youtubeApi'
+import { withYoutubeCapacity } from './personalLimits'
+import { readConnection, type Connection } from './personalDatabase'
 import { exchangePersonalCode, googleAuthorizationUrl, personalDb, personalStateCookieOptions, PERSONAL_STATE_MAX_AGE_SECONDS } from './personalYoutube'
 
 // Only the originating player has the ticket. Google and the consent window see its digest.
@@ -11,21 +13,47 @@ function voteState(ticket: unknown) {
 }
 
 type VoteResult = { error: string } | { access_token: string, scope: string, expires: number }
-const completed = new Map<string, { generation: string, result: VoteResult }>()
 const launchLifetimeMs = 120_000
-const pending = new Map<string, { generation: string, state: string, verifier: string, openUntil: number }>()
+const maxAttemptsPerProfile = 8
 
-function registerVoteConsent(ticket: unknown, generation: string) {
+interface VoteAttempt {
+  generation: string
+  state: string
+  verifier: string
+  openUntil: number
+  claimed: boolean
+  result?: VoteResult
+  timer: NodeJS.Timeout
+}
+const attempts = new Map<string, Map<string, VoteAttempt>>()
+
+function forgetAttempt(profile: string, launch: string) {
+  const bucket = attempts.get(profile)
+  const attempt = bucket?.get(launch)
+  if (!bucket || !attempt) return
+  clearTimeout(attempt.timer)
+  bucket.delete(launch)
+  if (!bucket.size) attempts.delete(profile)
+}
+
+function registerVoteConsent(ticket: unknown, connection: Connection) {
   const state = voteState(ticket)
+  const { profile, generation } = connection
+  const bucket = attempts.get(profile) ?? new Map<string, VoteAttempt>()
+  for (const [launch, attempt] of bucket) {
+    if (attempt.generation !== generation) forgetAttempt(profile, launch)
+    else if (attempt.state === state) throw createError({ statusCode: 409, statusMessage: 'Vote already prepared' })
+  }
+  if (bucket.size >= maxAttemptsPerProfile) throw createError({ statusCode: 429, statusMessage: 'Too many pending votes' })
   const launch = randomUUID()
-  pending.set(launch, { generation, state, verifier: randomBytes(32).toString('base64url'), openUntil: Date.now() + launchLifetimeMs })
-  // A browser that already reached Google can still return while its callback cookie is valid.
-  setTimeout(() => pending.delete(launch), launchLifetimeMs + PERSONAL_STATE_MAX_AGE_SECONDS * 1000).unref()
+  const timer = setTimeout(() => forgetAttempt(profile, launch), launchLifetimeMs + PERSONAL_STATE_MAX_AGE_SECONDS * 1000).unref()
+  bucket.set(launch, { generation, state, verifier: randomBytes(32).toString('base64url'), openUntil: Date.now() + launchLifetimeMs, claimed: false, timer })
+  attempts.set(profile, bucket)
   return launch
 }
 
-export function preparePersonalVoteConsent(ticket: unknown, generation: string) {
-  return { url: '/api/personal/vote-consent/' + registerVoteConsent(ticket, generation) }
+export function preparePersonalVoteConsent(ticket: unknown, connection: Connection) {
+  return { url: '/api/personal/vote-consent/' + registerVoteConsent(ticket, connection) }
 }
 
 function retryVotePage(event: H3Event, status: 409 | 410) {
@@ -37,10 +65,12 @@ function retryVotePage(event: H3Event, status: 409 | 410) {
 
 export function openPersonalVoteConsent(event: H3Event, launch: unknown) {
   if (!event.context.personalOrigin) throw createError({ statusCode: 404 })
-  const attempt = typeof launch === 'string' && pending.get(launch)
-  if (!attempt || Date.now() >= attempt.openUntil) return retryVotePage(event, 410)
-  const connection = readConnection(personalDb(), event.context.personalProfile)
-  if (!connection?.credential || connection.generation !== attempt.generation) return retryVotePage(event, 409)
+  const profile = event.context.personalProfile
+  const connection = readConnection(personalDb(), profile)
+  if (!connection?.credential) return retryVotePage(event, 409)
+  const attempt = typeof launch === 'string' && attempts.get(profile)?.get(launch)
+  if (!attempt || attempt.claimed || Date.now() >= attempt.openUntil) return retryVotePage(event, 410)
+  if (connection.generation !== attempt.generation) return retryVotePage(event, 409)
   const { generation, state, verifier } = attempt
   const options = personalStateCookieOptions(event)
   setCookie(event, (options.secure ? '__Secure-' : '') + state, [generation, verifier, launch].join('.'), options)
@@ -51,7 +81,7 @@ export async function startPersonalVoteConsent(event: H3Event) {
   const body = await readBody(event)
   const connection = readConnection(personalDb(), event.context.personalProfile)
   if (!connection?.credential || connection.generation !== body?.generation) throw createError({ statusCode: 409 })
-  return openPersonalVoteConsent(event, registerVoteConsent(body.ticket, connection.generation))
+  return openPersonalVoteConsent(event, registerVoteConsent(body.ticket, connection))
 }
 
 export async function finishPersonalVoteConsent(event: H3Event, state: string) {
@@ -62,38 +92,55 @@ export async function finishPersonalVoteConsent(event: H3Event, state: string) {
   if (!generation || !verifier) throw createError({ statusCode: 400, statusMessage: 'Invalid OAuth state' })
   // A cookie from a previous server version has no matching pending attempt.
   if (!launch) return retryVotePage(event, 410)
-  const attempt = pending.get(launch)
-  if (attempt?.state !== state || attempt.generation !== generation || attempt.verifier !== verifier) return retryVotePage(event, 410)
-  if (readConnection(personalDb(), event.context.personalProfile)?.generation !== generation) return retryVotePage(event, 409)
-  // Both browsers may open the URL. Only one callback may exchange the authorization code.
-  pending.delete(launch)
+  const profile = event.context.personalProfile
+  const attempt = attempts.get(profile)?.get(launch)
+  if (!attempt || attempt.claimed || attempt.state !== state || attempt.generation !== generation || attempt.verifier !== verifier) return retryVotePage(event, 410)
+  const connection = readConnection(personalDb(), profile)
+  if (!connection?.credential || connection.generation !== generation) return retryVotePage(event, 409)
+  attempt.claimed = true
 
   const { code } = getQuery(event)
-  let result: VoteResult = { error: 'Google no concedió el permiso para votar.' }
-  if (typeof code === 'string' && readConnection(personalDb(), event.context.personalProfile)?.generation === generation) {
+  const denied = { error: 'Google no concedió el permiso para votar.' }
+  let result: VoteResult = denied
+  if (typeof code === 'string') {
     try {
-      const token = await exchangePersonalCode(event, code, verifier)
-      if (token.scope?.split(/\s+/).includes(YOUTUBE_VOTE_SCOPE) && token.expires > Date.now()) {
-        result = { access_token: token.access, scope: token.scope, expires: token.expires }
-      }
+      result = await withYoutubeCapacity(profile, async (): Promise<VoteResult> => {
+        const token = await exchangePersonalCode(event, code, verifier)
+        if (!token.scope?.split(/\s+/).includes(YOUTUBE_VOTE_SCOPE) || !(token.expires > Date.now())) return denied
+        const client = createYouTubeApiClient({ getAccessToken: () => token.access })
+        const channel = await client.getMyChannelId({ signal: AbortSignal.timeout(15000) })
+        if (channel !== connection.owner) return { error: 'Elige la misma cuenta de YouTube que abriste en la aplicación.' }
+        return { access_token: token.access, scope: token.scope, expires: token.expires }
+      })
     } catch {
       result = { error: 'No se pudo completar la autorización de Google. Vuelve a intentarlo.' }
     }
   }
-  completed.set(state, { generation, result })
-  setTimeout(() => completed.delete(state), options.maxAge * 1000).unref()
+  const current = readConnection(personalDb(), profile)
+  if (!current?.credential || current.generation !== generation) {
+    forgetAttempt(profile, launch)
+    return retryVotePage(event, 409)
+  }
+  if (attempts.get(profile)?.get(launch) !== attempt) return retryVotePage(event, 410)
+  attempt.result = result
+  clearTimeout(attempt.timer)
+  attempt.timer = setTimeout(() => forgetAttempt(profile, launch), options.maxAge * 1000).unref()
 
   const message = 'error' in result ? 'No se completó la autorización.' : 'Autorización recibida.'
   setHeader(event, 'Content-Type', 'text/html; charset=utf-8')
-  return send(event, `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Votar en YouTube</title><main><h1>${message}</h1><p>Puedes cerrar esta ventana y volver a Mis Shorts.</p></main><script>window.close()</script></html>`)
+  return send(event, `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Votar en YouTube</title><main><h1>${message}</h1><p>Puedes cerrar esta ventana y volver a Mis Shorts.</p></main><script nonce="${event.context.scriptNonce ?? ''}">window.close()</script></html>`)
 }
 
-export function takePersonalVoteGrant(ticket: unknown, generation: string) {
+export function takePersonalVoteGrant(ticket: unknown, connection: Connection) {
   const state = voteState(ticket)
-  const entry = completed.get(state)
-  if (!entry || entry.generation !== generation) return null
-  completed.delete(state)
-  const result = entry.result
-  if ('error' in result) return result
-  return { access_token: result.access_token, scope: result.scope, expires_in: Math.floor((result.expires - Date.now()) / 1000) }
+  for (const [launch, attempt] of attempts.get(connection.profile) ?? []) {
+    if (attempt.state !== state || attempt.generation !== connection.generation || !attempt.result) continue
+    const result = attempt.result
+    forgetAttempt(connection.profile, launch)
+    if ('error' in result) return result
+    const seconds = Math.floor((result.expires - Date.now()) / 1000)
+    if (seconds <= 0) return { error: 'La autorización de Google ha caducado.' }
+    return { access_token: result.access_token, scope: result.scope, expires_in: seconds }
+  }
+  return null
 }

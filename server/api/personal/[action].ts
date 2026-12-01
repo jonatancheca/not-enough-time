@@ -1,3 +1,4 @@
+import { maxReferenceVideos, withYoutubeCapacity } from '../../utils/personalLimits'
 import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
@@ -12,7 +13,7 @@ export default defineEventHandler(async (event) => {
   if (action === 'callback' && method === 'GET') {
     const { state } = getQuery(event)
     if (typeof state === 'string' && /^vote-[0-9a-f]{64}$/.test(state)) return finishPersonalVoteConsent(event, state)
-    return personalCallback(event)
+    return withYoutubeCapacity(event.context.personalProfile, () => personalCallback(event))
   }
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 
@@ -27,12 +28,12 @@ export default defineEventHandler(async (event) => {
   }
   if (!c || getHeader(event, 'x-net-generation') !== c.generation) throw createError({ statusCode: 409, statusMessage: 'Session changed' })
   if (action === 'disconnect' && method === 'POST') {
-    await clearPersonalConnection(c)
+    await withYoutubeCapacity(c.profile, () => clearPersonalConnection(c))
     return sendNoContent(event)
   }
   if (!c.credential) throw createError({ statusCode: 401 })
   if ((action === 'dashboard' && method === 'GET') || (action === 'refresh' && method === 'POST')) {
-    const state = await personalSnapshot(c, action === 'refresh')
+    const state = await withYoutubeCapacity(c.profile, () => personalSnapshot(c, action === 'refresh'))
     const current = readConnection(db, event.context.personalProfile)
     if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 401 })
     return {
@@ -48,14 +49,14 @@ export default defineEventHandler(async (event) => {
   switch (action) {
     case 'videos':
       if (body.cursor != null && !validId(body.cursor)) throw invalid()
-      return personalVideoCatalog(c, body.cursor)
+      return withYoutubeCapacity(c.profile, () => personalVideoCatalog(c, body.cursor))
     case 'vote-prepare':
-      return preparePersonalVoteConsent(body.ticket, c.generation)
+      return preparePersonalVoteConsent(body.ticket, c)
     case 'vote-grant':
-      return { grant: takePersonalVoteGrant(body.ticket, c.generation) }
+      return { grant: takePersonalVoteGrant(body.ticket, c) }
     case 'vertical-reference': {
-      if (!Array.isArray(body.videoIds) || !body.videoIds.every(validId)) throw invalid()
-      return { reference: await personalVerticalReference(c, body.videoIds) }
+      if (!Array.isArray(body.videoIds) || body.videoIds.length > maxReferenceVideos || !body.videoIds.every(validId)) throw invalid()
+      return { reference: await withYoutubeCapacity(c.profile, () => personalVerticalReference(c, body.videoIds)) }
     }
     case 'ranking-order':
       if (typeof body.byName !== 'boolean') throw invalid()
