@@ -38,7 +38,8 @@ describe('YouTube connection panel', () => {
 
     expect(wrapper.get('h2').text()).toBe('Conexión con YouTube')
     expect(wrapper.text()).toContain('registrar tu voto en YouTube')
-    expect(wrapper.text()).toContain('token de renovación cifrado en SQLite')
+    expect(wrapper.text()).toContain('La app guarda tu autorización para mantener la cuenta conectada.')
+    expect(wrapper.text()).not.toContain('SQLite')
 
     await wrapper.setProps({ personal: false })
     expect(wrapper.text()).toContain('token de lectura caduca')

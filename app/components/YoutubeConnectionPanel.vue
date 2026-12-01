@@ -45,7 +45,7 @@ const acceptedTerms = ref(false)
     aria-labelledby="youtube-authorization-title"
     :aria-busy="isRequesting"
   >
-    <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+    <div class="flex flex-col gap-5">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
           <KeyRound class="size-5 text-red-600" aria-hidden="true" />
@@ -63,9 +63,9 @@ const acceptedTerms = ref(false)
           Al conectar tu cuenta, autorizas a Not Enough Time a consultar tus suscripciones, sus vídeos y tus «Me gusta»
           para calcular cuánto tiempo tienes pendiente por canal.
         </p>
-        <ul class="mt-3 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
+        <ul class="mt-3 grid gap-2 text-sm text-slate-600">
           <li class="rounded-md bg-slate-50 p-3">Si pulsas «Me gusta en YouTube» en Mis Shorts, la app pide permiso para registrar tu voto en YouTube.</li>
-          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda el token de renovación cifrado en SQLite para mantener la conexión al cerrar la web.' : 'En la edición estática, el token de lectura caduca o se descarta al cerrar o recargar la pestaña.' }}</li>
+          <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'La app guarda tu autorización para mantener la cuenta conectada.' : 'En la edición estática, el token de lectura caduca o se descarta al cerrar o recargar la pestaña.' }}</li>
           <li class="rounded-md bg-slate-50 p-3">{{ personal ? 'El servidor guarda tus reglas por canal, minutos diarios y progreso.' : 'Tus reglas por canal, minutos diarios y progreso se guardan en este navegador.' }}</li>
         </ul>
         <p
@@ -100,16 +100,16 @@ const acceptedTerms = ref(false)
         </label>
       </div>
 
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap justify-end gap-2">
         <button
           v-if="canConnect || authStatus === 'missing_configuration' || isRequesting"
           type="button"
-          class="inline-flex h-10 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
+          class="inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-red-700 px-6 py-2 text-base font-semibold text-white transition-colors hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60"
           :disabled="authStatus === 'missing_configuration' || isRequesting || !acceptedTerms"
           @click="emit('connect')"
         >
-          <RefreshCw v-if="isRequesting" class="size-4 animate-spin" aria-hidden="true" />
-          <KeyRound v-else class="size-4" aria-hidden="true" />
+          <RefreshCw v-if="isRequesting" class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          <KeyRound v-else class="size-4 shrink-0" aria-hidden="true" />
           {{ isRequesting ? 'Solicitando permiso' : 'Conectar cuenta' }}
         </button>
 
