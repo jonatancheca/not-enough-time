@@ -424,6 +424,9 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   const activity = page.locator('details').filter({ has: page.getByRole('heading', { name: 'Actividad y capacidad diaria' }) })
   await activity.locator(':scope > summary').click()
   const pace = activity.getByText('Ritmo diario requerido', { exact: true }).locator('../..')
+  const periodCards = activity.getByRole('article')
+  await expect(periodCards.getByText('1,0 h', { exact: true })).toHaveCount(3)
+  await expect(periodCards.getByText('2 vídeos sin descartar', { exact: true })).toHaveCount(3)
   await expect(pace).toContainText('2 min')
   const formats = page.getByRole('group', { name: 'Formato de vídeos recientes' })
   await formats.getByRole('button', { name: 'Ocultados' }).click()
@@ -431,8 +434,12 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   await formats.getByRole('button', { name: 'Vídeos', exact: true }).click()
   await first.getByRole('button', { name: 'No quiero verlo' }).click()
   await expect(pace).toContainText('1 min')
+  await expect(periodCards.getByText('0,5 h', { exact: true })).toHaveCount(3)
+  await expect(periodCards.getByText('1 vídeo sin descartar', { exact: true })).toHaveCount(3)
   await page.getByRole('button', { name: 'Deshacer' }).click()
   await expect(pace).toContainText('2 min')
+  await expect(periodCards.getByText('1,0 h', { exact: true })).toHaveCount(3)
+  await expect(periodCards.getByText('2 vídeos sin descartar', { exact: true })).toHaveCount(3)
 })
 
 routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {

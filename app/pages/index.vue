@@ -256,33 +256,11 @@ const stateNotice = computed<StateNoticeContent | null>(() => {
   return null
 })
 
-const kpis = computed(() => {
-  const summary = data.value?.summary
-
-  return [
-    {
-      label: 'Últimas 24 h',
-      value: summary ? formatHours(summary.daySeconds) : '0,0 h',
-      detail: formatVideoCount(countVideos('day')),
-      icon: Clock3,
-      accent: 'bg-red-500'
-    },
-    {
-      label: 'Últimos 7 días',
-      value: summary ? formatHours(summary.weekSeconds) : '0,0 h',
-      detail: formatVideoCount(countVideos('week')),
-      icon: CalendarDays,
-      accent: 'bg-sky-500'
-    },
-    {
-      label: 'Últimos 30 días',
-      value: summary ? formatHours(summary.monthSeconds) : '0,0 h',
-      detail: formatVideoCount(summary?.videoCount ?? 0),
-      icon: BarChart3,
-      accent: 'bg-emerald-500'
-    }
-  ]
-})
+const kpis = [
+  { window: 'day', label: 'Últimas 24 h', icon: Clock3, accent: 'bg-red-500' },
+  { window: 'week', label: 'Últimos 7 días', icon: CalendarDays, accent: 'bg-sky-500' },
+  { window: 'month', label: 'Últimos 30 días', icon: BarChart3, accent: 'bg-emerald-500' }
+] as const
 
 const averageVideoDuration = computed(() => {
   const summary = data.value?.summary
@@ -293,16 +271,6 @@ const averageVideoDuration = computed(() => {
 
   return summary.monthSeconds / summary.videoCount
 })
-
-function countVideos(windowKey: 'day' | 'week' | 'month'): number {
-  if (!data.value) {
-    return 0
-  }
-
-  return data.value.videos.filter((video) =>
-    isWithinWindow(video.publishedAt, new Date(), WATCHLOAD_WINDOWS[windowKey])
-  ).length
-}
 
 function channelFor(video: PublishedVideo): SubscribedChannel | undefined {
   return subscriptionsById.value.get(video.channelId)
@@ -645,8 +613,8 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 <div class="flex items-start justify-between gap-4">
                   <div>
                     <p class="text-sm font-medium text-slate-500">{{ kpi.label }}</p>
-                    <p class="mt-2 text-3xl font-semibold text-slate-950">{{ kpi.value }}</p>
-                    <p class="mt-1 text-sm text-slate-500">{{ kpi.detail }}</p>
+                    <p class="mt-2 text-3xl font-semibold text-slate-950">{{ formatHours(data.summary.requiredByWindow[kpi.window].seconds) }}</p>
+                    <p class="mt-1 text-sm text-slate-500">{{ formatVideoCount(data.summary.requiredByWindow[kpi.window].videoCount) }} sin descartar</p>
                   </div>
                   <div :class="['flex size-11 items-center justify-center rounded-md text-white', kpi.accent]">
                     <component :is="kpi.icon" class="size-5" aria-hidden="true" />
@@ -709,7 +677,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                     {{ formatDuration(data.summary.requiredDailySeconds) }}/día
                   </p>
                   <p class="mt-2 text-sm text-slate-300">
-                    {{ formatHours(data.summary.requiredMonthSeconds) }} en los últimos 30 días, excluidos los vídeos descartados.
+                    {{ formatHours(data.summary.requiredByWindow.month.seconds) }} en los últimos 30 días, excluidos los vídeos descartados.
                   </p>
                 </div>
                 <div v-if="capacityComparison" class="rounded-md border p-4 sm:col-span-2 lg:col-span-1" :class="capacityStatusClasses[capacityComparison.status]" aria-live="polite">

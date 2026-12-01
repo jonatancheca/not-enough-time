@@ -41,7 +41,7 @@ export function watchloadData(snapshot: YouTubeCacheSnapshot | null | undefined,
     pendingByChannel,
     dailyCapacityEstimate: watchedSeconds === null
       ? null
-      : { seconds: watchedSeconds / 30, partial: incompleteSync || coveredSeconds < eligible.summary.requiredMonthSeconds },
+      : { seconds: watchedSeconds / 30, partial: incompleteSync || coveredSeconds < eligible.summary.requiredByWindow.month.seconds },
     rawVideoCount: snapshot.videos.length,
     summary: eligible.summary
   }

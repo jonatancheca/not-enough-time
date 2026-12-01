@@ -76,8 +76,8 @@ describe('watchload calculations', () => {
       video('future', 'beta', isoHoursAgo(-1), 600)
     ], now)
 
-    expect(summary.daySeconds).toBe(1800)
-    expect(summary.weekSeconds).toBe(5400)
+    expect(summary.requiredByWindow.day.seconds).toBe(1800)
+    expect(summary.requiredByWindow.week.seconds).toBe(5400)
     expect(summary.monthSeconds).toBe(12600)
     expect(summary.requiredDailySeconds).toBe(420)
     expect(summary.videoCount).toBe(3)
@@ -127,7 +127,14 @@ describe('watchload calculations', () => {
     const discarded = new Set(['old-discard', 'discarded-like', 'unknown-discard'])
     const calculate = () => watchloadData(snapshot, rules, null, new Set([...discarded, 'saved']), discarded, now)!
     const data = calculate()
-    expect(data.summary).toMatchObject({ monthSeconds: 2100, requiredMonthSeconds: 420, requiredDailySeconds: 14 })
+    expect(data.summary).toMatchObject({
+      monthSeconds: 2100, requiredDailySeconds: 14,
+      requiredByWindow: {
+        day: { seconds: 0, videoCount: 0 },
+        week: { seconds: 420, videoCount: 2 },
+        month: { seconds: 420, videoCount: 2 }
+      }
+    })
     expect(data.pendingByChannel.get('alpha')).toMatchObject({
       seconds: 120, watchedSeconds: 300, watchedPercent: 71,
       categories: [category === 'short' ? { shortCutoff: { id: 'seen' } } : { reference: { id: 'seen' } }]
@@ -135,6 +142,11 @@ describe('watchload calculations', () => {
     expect(data.dailyCapacityEstimate).toEqual({ seconds: 10, partial: false })
 
     discarded.delete('unknown-discard')
+    expect(calculate().summary.requiredByWindow).toEqual({
+      day: { seconds: 180, videoCount: 1 },
+      week: { seconds: 600, videoCount: 3 },
+      month: { seconds: 600, videoCount: 3 }
+    })
     expect(calculate().summary.requiredDailySeconds).toBe(20)
     expect(calculate().pendingByChannel.get('alpha')?.seconds).toBeNull()
 
@@ -206,8 +218,8 @@ describe('watchload calculations', () => {
     ], preferences, now)
 
     expect(result.videos.map(({ id }) => id)).toEqual(['long-300'])
-    expect(result.summary.daySeconds).toBe(300)
-    expect(result.summary.weekSeconds).toBe(300)
+    expect(result.summary.requiredByWindow.day.seconds).toBe(300)
+    expect(result.summary.requiredByWindow.week.seconds).toBe(300)
     expect(result.summary.monthSeconds).toBe(300)
     expect(result.summary.videoCount).toBe(1)
     expect(result.summary.channelBreakdown.map(({ channel }) => channel.id)).toEqual(['alpha'])
@@ -368,8 +380,8 @@ describe('watchload calculations', () => {
       video('negative', 'beta', isoHoursAgo(1), -10)
     ], now)
 
-    expect(summary.daySeconds).toBe(60)
-    expect(summary.weekSeconds).toBe(60)
+    expect(summary.requiredByWindow.day.seconds).toBe(60)
+    expect(summary.requiredByWindow.week.seconds).toBe(60)
     expect(summary.monthSeconds).toBe(60)
     expect(summary.requiredDailySeconds).toBe(2)
     expect(summary.channelBreakdown.every((entry) => Number.isFinite(entry.shareOfMonth))).toBe(true)

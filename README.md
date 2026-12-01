@@ -3,7 +3,7 @@
 Not Enough Time calcula la **carga de publicación** de los canales de YouTube a
 los que está suscrita una cuenta y la compara con su capacidad diaria. La carga
 es el tiempo que publican esos canales dentro de ventanas móviles de 24 horas,
-7 días y 30 días.
+7 días y 30 días. Las tres tarjetas de actividad muestran las horas y el número de vídeos de los formatos seleccionados, excluidos los que has marcado «No quiero verlo».
 
 En **Actividad y capacidad diaria**, introduce los minutos disponibles al día o deja el campo vacío para usar la estimación automática. La aplicación suma la duración estimada como vista entre las publicaciones elegibles de los últimos 30 días y divide entre 30. Si solo hay referencias para parte de las publicaciones, indica «Estimación parcial». Si faltan todas, muestra «Sin estimación». Un 0 introducido a mano cuenta como cero minutos disponibles.
 

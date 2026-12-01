@@ -82,17 +82,20 @@ export function buildEligibleWatchload(
   const eligibleVideos = preferences ? filterEligibleVideos(videos, preferences) : videos
   const { monthVideos, latestByChannel } = collectMonthlyPublications(videos, now, preferences)
   const monthSeconds = sumSeconds(monthVideos)
-  const requiredMonthSeconds = sumSeconds(monthVideos.filter((video) => !discardedVideoIds.has(video.id)))
+  const requiredVideos = monthVideos.filter((video) => !discardedVideoIds.has(video.id))
+  const requiredByWindow = {
+    day: summarizeVideos(filterWindow(requiredVideos, now, WATCHLOAD_WINDOWS.day)),
+    week: summarizeVideos(filterWindow(requiredVideos, now, WATCHLOAD_WINDOWS.week)),
+    month: summarizeVideos(requiredVideos)
+  }
   const channelRanking = buildChannelRanking(channels, monthVideos, now, monthSeconds, latestByChannel)
 
   return {
     videos: eligibleVideos,
     summary: {
-      daySeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.day)),
-      weekSeconds: sumSeconds(filterWindow(monthVideos, now, WATCHLOAD_WINDOWS.week)),
       monthSeconds,
-      requiredMonthSeconds,
-      requiredDailySeconds: requiredMonthSeconds / 30,
+      requiredByWindow,
+      requiredDailySeconds: requiredByWindow.month.seconds / 30,
       videoCount: monthVideos.length,
       channelRanking,
       channelBreakdown: channelRanking.filter((entry) => entry.videoCount > 0)
@@ -132,6 +135,10 @@ export function formatHours(seconds: number, digits = 1): string {
 
 function filterWindow(videos: PublishedVideo[], now: Date, windowSeconds: number): PublishedVideo[] {
   return videos.filter((video) => isWithinWindow(video.publishedAt, now, windowSeconds))
+}
+
+function summarizeVideos(videos: PublishedVideo[]) {
+  return { seconds: sumSeconds(videos), videoCount: videos.length }
 }
 
 export function sumSeconds(videos: PublishedVideo[]): number {
