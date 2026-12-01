@@ -3,9 +3,11 @@ import {
   ArrowDownAZ,
   BarChart3,
   CalendarDays,
+  CircleX,
   Clock3,
   Gauge,
   ListVideo,
+  Mic,
   PlayCircle,
   RefreshCw,
   ChevronDown,
@@ -59,6 +61,7 @@ const {
 } = auth
 
 const hasHydrated = ref(false)
+const player = useTemplateRef('player')
 const selectedWindow = ref<'day' | 'week' | 'month'>('month')
 const formatOptions = [
   { key: 'all', label: 'Todos' },
@@ -895,14 +898,23 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 </button>
               </div>
               <div class="flex flex-wrap gap-2" role="group" aria-label="Formato de vídeos recientes">
-                <button
-                  v-for="option in formatOptions" :key="option.key" type="button" :aria-pressed="selectedFormat === option.key"
-                  class="min-h-10 rounded-md border px-3 text-sm font-semibold"
-                  :class="selectedFormat === option.key ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
-                  @click="selectedFormat = option.key"
-                >
-                  {{ option.label }}
-                </button>
+                <div v-for="option in formatOptions" :key="option.key" class="inline-flex max-w-full items-center gap-2">
+                  <button
+                    type="button" :aria-pressed="selectedFormat === option.key"
+                    class="min-h-10 rounded-md border px-3 text-sm font-semibold"
+                    :class="selectedFormat === option.key ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
+                    @click="selectedFormat = option.key"
+                  >
+                    {{ option.label }}
+                  </button>
+                  <ListPagination
+                    v-if="option.key === 'hidden'"
+                    label="Paginación superior de vídeos recientes"
+                    :page="videos.page" :page-count="videos.pageCount"
+                    silent compact
+                    @change="videos.goToPage"
+                  />
+                </div>
               </div>
               <button
                 type="button"
@@ -926,14 +938,6 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 </button>
               </div>
             </div>
-            <ListPagination
-              label="Paginación superior de vídeos recientes"
-              :page="videos.page"
-              :page-count="videos.pageCount"
-              silent
-              class="border-b border-slate-200 px-5 py-3"
-              @change="videos.goToPage"
-            />
             <div v-if="videos.items.length" class="grid gap-3 bg-slate-50 p-2.5 sm:gap-4 sm:p-5">
               <article
                 v-for="video in videos.items"
@@ -943,13 +947,12 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 tabindex="-1"
                 class="recent-video-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-xl border border-slate-300 bg-white p-3 shadow-sm sm:gap-5 sm:p-4"
               >
-                <img
-                  :src="video.thumbnailUrl"
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  class="col-span-full aspect-video w-full rounded-lg bg-slate-100 object-cover"
+                <button
+                  type="button" class="recent-video-thumbnail col-span-full block w-full rounded-lg"
+                  :aria-label="`Reproducir ${video.title}`" @click="player?.open(video, $event)"
                 >
+                  <img :src="video.thumbnailUrl" alt="" loading="lazy" decoding="async" class="aspect-video w-full rounded-lg bg-slate-100 object-cover">
+                </button>
                 <div class="recent-video-info col-span-full grid min-w-0 content-center items-center gap-2">
                   <span class="justify-self-start rounded-md bg-[color:CanvasText] px-2 py-1 text-xs font-semibold text-[color:Canvas] [grid-area:period]">
                     {{ videoWindowLabel(video) }}
@@ -987,20 +990,22 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   </div>
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [grid-area:hide]">
                     <button
-                      type="button" class="min-h-9 text-slate-600 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
+                      type="button" class="inline-flex min-h-9 items-center gap-1 text-slate-600 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
                       :disabled="savingVideos.has(video.id) || isRefreshing"
                       @click="changeVideoVisibility(video.id, video.title, selectedFormat !== 'hidden')"
                     >
+                      <CircleX v-if="selectedFormat !== 'hidden'" class="size-4 shrink-0" aria-hidden="true" />
                       {{ selectedFormat === 'hidden' ? 'Volver a mostrar' : 'No quiero verlo' }}
                     </button>
                     <template v-if="selectedFormat !== 'hidden'">
                       <button
                         v-for="playlist in videoPlaylists" :key="playlist"
-                        type="button" class="min-h-9 font-semibold text-slate-700 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
+                        type="button" class="inline-flex min-h-9 items-center gap-1 font-semibold text-slate-700 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
                         :disabled="savingVideos.has(video.id) || savingPlaylist || isRefreshing"
                         @click="changeVideoVisibility(video.id, video.title, true, playlist)"
                       >
-                        + {{ playlist }}
+                        <component :is="playlist === 'Podcasts' ? Mic : Clock3" class="size-4 shrink-0" aria-hidden="true" />
+                        + {{ playlist === 'watch later - propia' ? 'watch later' : playlist }}
                       </button>
                     </template>
                   </div>
@@ -1037,6 +1042,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             />
           </details>
         </section>
+        <VideoPlayerDialog :key="data.accountId" ref="player" />
       </template>
     </main>
 
@@ -1099,7 +1105,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 }
 
 @container recent-video (min-width: 40rem) {
-  .recent-video-card > img {
+  .recent-video-thumbnail {
     grid-column: 1;
     width: clamp(10rem, 19cqi, 15rem);
   }

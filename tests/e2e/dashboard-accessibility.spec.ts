@@ -34,6 +34,31 @@ async function mockPlayer(page: Page) {
   }))
 }
 
+test('Mis vídeos can save, move to Podcasts and discard videos across reloads', async ({ page }) => {
+  await page.goto('./videos/')
+  const saved = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Reproducir Arquitectura limpia en un proyecto Nuxt real' }) })
+  const podcast = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Reproducir Bloques de foco que sobreviven a reuniones' }) })
+  await saved.getByRole('button', { name: '+ watch later', exact: true }).click()
+  await expect(saved.getByRole('button', { name: 'En watch later' })).toBeEnabled()
+  await podcast.getByRole('button', { name: '+podcasts', exact: true }).click()
+  await expect(podcast).toHaveCount(0)
+  await page.reload()
+  await expect(saved.getByRole('button', { name: 'En watch later' })).toBeEnabled()
+  await expect(podcast).toHaveCount(0)
+  await saved.getByRole('button', { name: 'En watch later' }).click()
+  await expect(saved.getByRole('button', { name: '+ watch later', exact: true })).toBeEnabled()
+  await page.reload()
+  await expect(saved.getByRole('button', { name: '+ watch later', exact: true })).toBeEnabled()
+  await saved.getByRole('button', { name: 'No quiero verlo', exact: true }).click()
+  await expect(saved).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: /^Reproducir / }).first()).toBeVisible()
+  await expect(saved).toHaveCount(0)
+  await expect(podcast).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('not-enough-time:mock-list:Podcasts') ?? '[]'))).toEqual(['prod-focus'])
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('not-enough-time:mock-list:watch later - propia') ?? '[]'))).toEqual([])
+})
+
 test('Mis vídeos opens an old saved video and its card vote removes it from the playlist', async ({ page }) => {
   await mockPlayer(page)
   await page.addInitScript(() => {
@@ -572,6 +597,37 @@ test('collapses recent videos independently and remembers the choice on reload',
   await expect(ranking).toHaveAttribute('open', '')
   await toggle.click()
   await expect(periods).toBeVisible()
+})
+
+test('recent thumbnails open the shared player and keep the selected page', async ({ page }) => {
+  await mockPlayer(page)
+  await page.goto('./')
+  const recent = page.getByRole('region', { name: 'Vídeos recientes' })
+  await recent.getByRole('button', { name: 'Todos', exact: true }).click()
+  const hidden = recent.getByRole('button', { name: 'Ocultados', exact: true })
+  const pager = recent.getByRole('navigation', { name: 'Paginación superior de vídeos recientes' })
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(pager).toBeVisible()
+    const [buttonBox, pagerBox] = await Promise.all([hidden.boundingBox(), pager.boundingBox()])
+    expect(pagerBox!.x).toBeGreaterThanOrEqual(buttonBox!.x + buttonBox!.width)
+    expect(Math.abs(buttonBox!.y - pagerBox!.y)).toBeLessThan(3)
+    await expectNoHorizontalOverflow(page)
+  }
+  await pager.getByRole('button', { name: 'Siguiente' }).click()
+  const card = recent.getByRole('article').first()
+  const title = await card.getByRole('heading').innerText()
+  const play = card.getByRole('button', { name: 'Reproducir ' + title, exact: true })
+  const videoUrl = await card.locator('a[aria-label^="Ver en YouTube"]').getAttribute('href')
+  await play.focus()
+  await play.press('Enter')
+  const dialog = page.getByRole('dialog', { name: title, exact: true })
+  await expect(dialog.locator('iframe[data-fixture-ready]')).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Abrir en YouTube' })).toHaveAttribute('href', videoUrl!)
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-player-state', { detail: 0 })))
+  await expect(dialog).toHaveCount(0)
+  await expect(play).toBeFocused()
+  await expect(pager.getByRole('button', { name: 'Siguiente' })).toBeDisabled()
 })
 
 test('paginates recent videos from the keyboard and resets the page when the period changes', async ({ page }) => {

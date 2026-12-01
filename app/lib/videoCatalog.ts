@@ -2,6 +2,11 @@ import { YouTubeApiError, type CatalogClient, type CatalogPage } from './youtube
 import { classifyVideoContent } from './contentRules'
 import type { PublishedVideo, YouTubeUploadReference } from './youtubeTypes'
 
+export interface CatalogVideo extends PublishedVideo {
+  inWatchLater: boolean
+  watchLaterOnly: boolean
+}
+
 export type HiddenReason = 'discard' | 'playlist' | 'legacy'
 export interface CatalogCache {
   get<T>(key: string): T | undefined
@@ -10,14 +15,15 @@ export interface CatalogCache {
 
 export const catalogFreshMs = 60 * 60 * 1000
 
-export function memoryCatalogCache(): CatalogCache {
+export function memoryCatalogCache(): CatalogCache & { invalidateLists(): void } {
   const values = new Map<string, { time: number, value: unknown }>()
   return {
     get<T>(key: string) {
       const row = values.get(key)
       return row && Date.now() - row.time < catalogFreshMs ? row.value as T : undefined
     },
-    set(key, value) { values.set(key, { time: Date.now(), value }) }
+    set(key, value) { values.set(key, { time: Date.now(), value }) },
+    invalidateLists() { values.delete('personal-lists') }
   }
 }
 
@@ -137,7 +143,14 @@ export async function videoCatalogPage(
       cache.set('info:' + id, video && classifyVideoContent(video) === 'long' && ratings.get(id) === false ? video : null)
     }
   }
-  const videos = [...candidates].flatMap((id) => cache.get<PublishedVideo | null>('info:' + id) ?? []).sort(newest)
+  const includedChannels = new Set(channels)
+  const videos: CatalogVideo[] = [...candidates].flatMap((id) => {
+    const video = cache.get<PublishedVideo | null>('info:' + id)
+    if (!video) return []
+    const inWatchLater = savedIds.has(id)
+    const watchLaterOnly = inWatchLater && (!includedChannels.has(video.channelId) || hidden.get(id) === 'legacy')
+    return [{ ...video, inWatchLater, watchLaterOnly }]
+  }).sort(newest)
   const cursor: CatalogCursor | null = heads.size || savedIndex < saved.length
     ? { positions: [...heads.keys()], savedAfter: saved[savedIndex - 1] ?? previous?.savedAfter }
     : null

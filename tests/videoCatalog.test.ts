@@ -46,5 +46,7 @@ describe('Mis vídeos', () => {
     const expected = [...regular.filter((v) => v.id !== 'regular-4'), extra[0]!, extra[1]!]
       .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
     expect(result.map((v) => v.id)).toEqual(expected.map((v) => v.id))
+    expect(result.filter((v) => v.watchLaterOnly).map((v) => v.id).sort()).toEqual(['old-hidden-saved', 'saved'])
+    expect(result.find((v) => v.id === 'regular-60')).toMatchObject({ inWatchLater: true, watchLaterOnly: false })
   })
 })

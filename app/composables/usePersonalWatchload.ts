@@ -1,4 +1,4 @@
-import type { PublishedVideo } from '~/lib/youtubeTypes'
+import type { CatalogVideo } from '~/lib/videoCatalog'
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { requestPersonalVoteToken } from '~/lib/personalVote'
@@ -88,7 +88,7 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
     }
   }
 
-  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'liked' | 'hidden-video', body: Record<string, unknown>) {
+  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'liked' | 'hidden-video' | 'invalidate-catalog-lists', body: Record<string, unknown>) {
     const requestHeaders = headers()
     const saved = saveQueue.then(() => $fetch<T>('/api/personal/' + action, {
       method: 'POST', headers: requestHeaders, body, keepalive: true, retry: 0
@@ -120,7 +120,8 @@ export function usePersonalWatchload(preferCache = false, catalogOnly = false) {
 
   return {
     personal: true,
-    catalogPage: (cursor: string | null) => $fetch<{ videos: PublishedVideo[], next: string | null }>('/api/personal/videos', {
+    invalidateCatalogLists: () => save('invalidate-catalog-lists', {}),
+    catalogPage: (cursor: string | null) => $fetch<{ videos: CatalogVideo[], next: string | null }>('/api/personal/videos', {
       method: 'POST', headers: headers(), body: { cursor }
     }),
     startupState,

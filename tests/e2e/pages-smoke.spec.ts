@@ -223,7 +223,11 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   const cursors: (string | null)[] = []
   let votes = 0
   let removals = 0
+  let inWatchLater = false
+  let savedOnly = true
+  let invalidations = 0
   let cached = false
+  const longTitle = 'Título completo que necesita más de dos líneas en esta tarjeta. '.repeat(5).trim()
   await page.route('**/videos/', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
@@ -235,9 +239,10 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
     const { cursor } = route.request().postDataJSON()
     expect(route.request().headers()['x-net-generation']).toBe('mosaic')
     cursors.push(cursor)
-    const titles = cursor ? ['Antiguo'] : Array.from({ length: 36 }, (_, i) => 'Contenido ' + i)
+    const titles = cursor ? ['Antiguo'] : Array.from({ length: 36 }, (_, i) => i === 1 ? longTitle : 'Contenido ' + i)
     return route.fulfill({ json: { next: cursor ? null : 'next', videos: titles.map((title, i) => ({
-      id: cursor ? 'old' : 'v' + i, title, channelId: 'canal', channelTitle: 'Canal', publishedAt: '2021-01-01T10:00:00Z',
+      id: cursor ? 'old' : 'v' + i, title, channelId: 'canal', channelTitle: 'Canal', publishedAt: '2021-01-01T10:05:42Z',
+      inWatchLater: cursor ? inWatchLater : i === 2 && savedOnly, watchLaterOnly: !cursor && i === 2,
       thumbnailUrl: '', url: 'https://youtu.be/old', durationSeconds: 100, durationIso: 'PT100S', liveStatus: 'none', orientation: 'horizontal'
     })) } })
   })
@@ -245,6 +250,14 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   await page.route('**/api/personal/vote-grant', (route) => route.fulfill({ json: { grant: {
     access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
   } } }))
+  await page.route('**/api/personal/hidden-video', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ id: 'old', hidden: true, playlist: true })
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/personal/invalidate-catalog-lists', (route) => {
+    invalidations++
+    return route.fulfill({ status: 204 })
+  })
   await page.route('**/api/personal/liked', (route) => {
     cached = route.request().postDataJSON().id === 'old'
     return route.fulfill({ status: 204 })
@@ -259,21 +272,55 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
     }
     if (url.pathname.endsWith('/playlists')) return route.fulfill({ json: { items: [{ id: 'saved', snippet: { title: 'watch later - propia' } }] } })
     if (route.request().method() === 'DELETE') {
+      if (url.searchParams.get('id') === 'saved-only-entry') {
+        savedOnly = false
+        return route.fulfill({ status: 204 })
+      }
       expect(url.searchParams.get('id')).toBe('entry')
       removals++
       return route.fulfill(removals === 1 ? { status: 503, json: {} } : { status: 204 })
     }
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON().snippet).toEqual({ playlistId: 'saved', resourceId: { kind: 'youtube#video', videoId: 'old' } })
+      inWatchLater = true
+      return route.fulfill({ json: { id: 'entry' } })
+    }
     expect(url.searchParams.get('playlistId')).toBe('saved')
+    if (url.searchParams.get('videoId') === 'v2') return route.fulfill({ json: { items: savedOnly ? [{ id: 'saved-only-entry' }] : [] } })
     expect(url.searchParams.get('videoId')).toBe('old')
-    return route.fulfill({ json: { items: [{ id: 'entry' }] } })
+    return route.fulfill({ json: { items: inWatchLater ? [{ id: 'entry' }] : [] } })
   })
   await page.goto('./videos/')
   await expect(page.getByRole('button', { name: 'Reproducir Contenido 0', exact: true })).toBeVisible()
   expect(cursors).toEqual([null])
+  const first = page.getByRole('listitem').first()
+  const long = page.getByRole('button', { name: 'Reproducir ' + longTitle })
+  for (const title of [first.getByText('Contenido 0', { exact: true }).first(), long.getByText(longTitle, { exact: true })]) {
+    expect(await title.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeCloseTo(2)
+  }
+  await long.hover()
+  await expect(page.getByRole('tooltip', { name: longTitle })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip', { name: longTitle })).toBeHidden()
+  const date = first.getByRole('button').filter({ has: page.locator('time') })
+  await date.click()
+  const localTime = await date.locator('time').evaluate((el) => new Date(el.dateTime).toLocaleTimeString('es-ES', { hour12: false }))
+  await expect(first.getByRole('tooltip')).toHaveText(localTime)
+  await page.keyboard.press('Escape')
+  const onlySavedCard = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Reproducir Contenido 2', exact: true }) })
+  await onlySavedCard.getByRole('button', { name: 'En watch later' }).click()
+  await expect(onlySavedCard).toHaveCount(0)
+  expect(savedOnly).toBe(false)
+  expect(invalidations).toBe(1)
+  expect(votes).toBe(0)
   await page.getByRole('button', { name: 'Cargar más vídeos' }).scrollIntoViewIfNeeded()
   const like = page.getByRole('button', { name: 'Me gusta · Antiguo' })
   await expect(like).toBeVisible()
   expect(cursors).toEqual([null, 'next'])
+  const oldCard = page.getByRole('listitem').filter({ has: like })
+  await oldCard.getByRole('button', { name: '+ watch later', exact: true }).click()
+  await expect(oldCard.getByRole('button', { name: 'En watch later' })).toBeEnabled()
+  expect(inWatchLater).toBe(true)
   await like.click()
   await expect(page.getByRole('alert')).toContainText('El «Me gusta» está guardado')
   await expect(like).toHaveCount(0)
@@ -351,7 +398,7 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   hideAvailable = true
   await podcasts.press('Enter')
   await expect(first).toHaveCount(0)
-  await page.locator('#video-second').getByRole('button', { name: '+ watch later - propia', exact: true }).click()
+  await page.locator('#video-second').getByRole('button', { name: '+ watch later', exact: true }).click()
   await expect(page.locator('#video-second')).toHaveCount(0)
   expect(saved).toEqual(['Podcasts/first', 'watch later - propia/second'])
   expect(hidden).toEqual(['first', 'second'])

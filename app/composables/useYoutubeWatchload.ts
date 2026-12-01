@@ -307,6 +307,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
 
   return {
     personal: false,
+    invalidateCatalogLists: undefined,
     catalogPage: undefined,
     startupState,
     profile: ref<PersonalSettings | null>(null),

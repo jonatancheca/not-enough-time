@@ -2,7 +2,7 @@ import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { resetToLikedShort } from '../../../app/lib/verticalQueue'
-import { readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
+import { invalidateCatalogLists, readConnection, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
 import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -64,6 +64,9 @@ export default defineEventHandler(async (event) => {
     case 'minutes':
       if (body.minutes !== null && (!Number.isSafeInteger(body.minutes) || body.minutes < 0 || body.minutes > MAX_DAILY_CAPACITY_MINUTES)) throw invalid()
       db.prepare('UPDATE connection SET minutes=? WHERE generation=?').run(body.minutes, c.generation)
+      break
+    case 'invalidate-catalog-lists':
+      invalidateCatalogLists(db, c.owner)
       break
     case 'hidden-video':
       if (!validId(body.id) || typeof body.hidden !== 'boolean') throw invalid()

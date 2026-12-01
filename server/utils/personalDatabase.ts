@@ -153,12 +153,16 @@ export function saveChannelRule(db: DatabaseSync, owner: string, channel: string
   }
 }
 
+export function invalidateCatalogLists(db: DatabaseSync, owner: string) {
+  db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, 'personal-lists')
+}
+
 export function setVideoHidden(db: DatabaseSync, owner: string, videoId: string, hidden: boolean, playlist = false) {
   if (hidden) {
     db.prepare(`INSERT INTO hidden_video(owner,video_id,reason) VALUES(?,?,?)
       ON CONFLICT(owner,video_id) DO UPDATE SET reason=excluded.reason WHERE hidden_video.reason != 'discard'`)
       .run(owner, videoId, playlist ? 'playlist' : 'discard')
-    if (playlist) db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=\'personal-lists\'').run(owner)
+    if (playlist) invalidateCatalogLists(db, owner)
   } else {
     db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=?').run(owner, videoId)
   }
@@ -171,7 +175,7 @@ export function setCachedVideoLike(db: DatabaseSync, owner: string, videoId: str
   } else {
     db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, info)
   }
-  db.prepare('DELETE FROM video_catalog_cache WHERE owner=? AND key=?').run(owner, 'personal-lists')
+  invalidateCatalogLists(db, owner)
   db.prepare(`UPDATE cache SET snapshot=json_set(snapshot, '$.videos[' || vote.key || '].likedByMe', json(?),
     '$.videos[' || vote.key || '].verticalLikedAt', ?) FROM (
       SELECT video.key FROM cache, json_each(cache.snapshot, '$.videos') AS video
