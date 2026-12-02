@@ -221,6 +221,53 @@ test('terms are generated, public and linked to governing policies', async ({ pa
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
+routedPlayerTest('personal Podcasts keeps the YouTube order when the playlist requires manual sorting', async ({ page }) => {
+  let items = ['uno', 'dos']
+  let manual = false
+  const writes: unknown[] = []
+  await page.route('**/podcasts/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+  })
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'podcasts', clientId: 'fixture' }
+  }))
+  await page.route('**/api/personal/podcasts', (route) => {
+    expect(route.request().headers()['x-net-generation']).toBe('podcasts')
+    return route.fulfill({ json: { playlist: { id: 'list', entries: items.map((id) => ({ id, videoId: id, title: id, video: null })) } } })
+  })
+  await page.route('**/api/personal/vote-prepare', (route) => route.fulfill({ json: { url: 'about:blank' } }))
+  await page.route('**/api/personal/vote-grant', (route) => route.fulfill({ json: { grant: {
+    access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
+  } } }))
+  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'owner' }] } })
+    if (url.pathname.endsWith('/videos')) return route.fulfill({ json: { items: [] } })
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON())
+      if (!manual) return route.fulfill({ status: 400, json: { error: { errors: [{ reason: 'manualSortRequired' }] } } })
+      items = ['dos', 'uno']
+      return route.fulfill({ json: {} })
+    }
+    return route.fulfill({ json: { items: items.map((id, position) => ({ id, snippet: { position, title: id, resourceId: { videoId: id } } })) } })
+  })
+  await page.goto('./podcasts/')
+  const rows = page.getByRole('list', { name: 'Episodios de Podcasts' }).getByRole('listitem')
+  const move = page.getByRole('button', { name: 'Mover al primero · dos' })
+  await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
+  await move.click()
+  await expect(page.getByRole('alert')).toContainText('Elige el orden manual')
+  await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
+  manual = true
+  await move.click()
+  await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dos')
+  await page.reload()
+  await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dos')
+  expect(writes).toEqual(Array(2).fill({ id: 'dos', snippet: { playlistId: 'list', position: 0, resourceId: { kind: 'youtube#video', videoId: 'dos' } } }))
+})
+
 routedPlayerTest('personal mosaic pages on scroll and retries playlist removal without voting twice', async ({ page }) => {
   const cursors: (string | null)[] = []
   let votes = 0

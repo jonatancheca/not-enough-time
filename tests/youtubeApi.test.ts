@@ -292,6 +292,42 @@ describe('YouTube Data API client', () => {
     expect(writes).toEqual([{ snippet: { playlistId: 'pod-list', resourceId: { kind: 'youtube#video', videoId: 'episode' } } }])
   })
 
+  it('keeps playlist positions and moves just the selected entry when a podcast appears twice', async () => {
+    const playlist = [
+      { id: 'one', videoId: 'episode', title: 'Episodio' },
+      { id: 'private', videoId: 'unavailable', title: 'Vídeo privado' },
+      { id: 'two', videoId: 'episode', title: 'Episodio' }
+    ]
+    const writes: unknown[] = []
+    const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/playlists')) return jsonResponse({ items: [{ id: 'pod-list', snippet: { title: 'Podcasts' } }] })
+      if (url.pathname.endsWith('/videos')) return jsonResponse({ items: [videoItem('episode')] })
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body))
+        writes.push(body)
+        const index = playlist.findIndex(({ id }) => id === body.id)
+        playlist.splice(body.snippet.position, 0, playlist.splice(index, 1)[0]!)
+        return jsonResponse(body)
+      }
+      const items = playlist.map(({ id, videoId, title }, position) => ({ id, snippet: { title, position, resourceId: { videoId } } }))
+      return url.searchParams.has('pageToken')
+        ? jsonResponse({ items: [items[1], items[2]] })
+        : jsonResponse({ items: [items[0]], nextPageToken: 'next' })
+    })
+    const client = createClient(fetcher)
+    const initial = await client.podcastPlaylist()
+    expect(initial?.entries.map(({ id }) => id)).toEqual(['one', 'private', 'two'])
+    expect(initial?.entries[1]).toMatchObject({ title: 'Vídeo privado', video: null })
+
+    expect((await client.movePodcast('pod-list', 'two', 'first')).entries.map(({ id }) => id)).toEqual(['two', 'one', 'private'])
+    await client.movePodcast('pod-list', 'two', 'first')
+    expect((await client.movePodcast('pod-list', 'two', { before: null })).entries.map(({ id }) => id)).toEqual(['one', 'private', 'two'])
+    expect(writes).toEqual([0, 2].map((position) => ({
+      id: 'two', snippet: { playlistId: 'pod-list', position, resourceId: { kind: 'youtube#video', videoId: 'episode' } }
+    })))
+  })
+
   it.each([[true, 'like'], [false, 'none']] as const)('sets liked to %s using the YouTube rating %s', async (liked, rating) => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
     await createClient(fetcher).setVideoLiked('vertical', liked)

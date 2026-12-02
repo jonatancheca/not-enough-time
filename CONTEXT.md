@@ -99,3 +99,6 @@ Lugar donde se abre el vídeo al tocar su tarjeta. En móvil se puede elegir You
 
 **Vídeo visto en «Mis vídeos»**
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».
+
+**Mis podcasts**
+Vista de los episodios guardados en la lista «Podcasts» del canal propio de YouTube. Comparte el orden de esa lista y lleva al primer puesto el episodio que empieza a reproducirse en la vista.

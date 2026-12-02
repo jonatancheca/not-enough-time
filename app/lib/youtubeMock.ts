@@ -1,5 +1,6 @@
 import type { CatalogClient, VideoPlaylist } from './youtubeApi'
 import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences'
+import { podcastMovePositions, type PodcastDestination, type PodcastPlaylist } from './podcasts'
 import { parseYouTubeDurationToSeconds } from './watchload'
 import type { PublishedVideo, SubscribedChannel, VerticalLike, YouTubeClient } from './youtubeTypes'
 
@@ -238,10 +239,33 @@ export function changeMockPlaylist(title: VideoPlaylist, id: string, add: boolea
   getBrowserLocalStorage()?.setItem(APP_STORAGE_PREFIX + 'mock-list:' + title, JSON.stringify([...ids]))
 }
 
-export function createMockYouTubeClient(now = new Date()): YouTubeClient & CatalogClient {
+export function createMockYouTubeClient(now = new Date()): YouTubeClient & CatalogClient & {
+  podcastPlaylist(): Promise<PodcastPlaylist>
+  movePodcast(playlistId: string, itemId: string, destination: PodcastDestination): Promise<PodcastPlaylist>
+} {
   const videos = buildVideos(now)
 
+  async function podcastPlaylist(): Promise<PodcastPlaylist> {
+    return {
+      id: 'Podcasts',
+      entries: mockPlaylist('Podcasts').map((id) => {
+        const video = videos.find((candidate) => candidate.id === id) ?? null
+        return { id, videoId: id, title: video?.title ?? 'Episodio no disponible', video }
+      })
+    }
+  }
+
   return {
+    podcastPlaylist,
+    async movePodcast(_playlistId, itemId, destination) {
+      const { entries } = await podcastPlaylist()
+      const { from, to } = podcastMovePositions(entries, itemId, destination)
+      const ids = entries.map(({ id }) => id)
+      ids.splice(from, 1)
+      ids.splice(to, 0, itemId)
+      getBrowserLocalStorage()?.setItem(APP_STORAGE_PREFIX + 'mock-list:Podcasts', JSON.stringify(ids))
+      return podcastPlaylist()
+    },
     async findPlaylists() {
       return { 'Podcasts': ['Podcasts'], 'watch later - propia': ['watch later - propia'] }
     },

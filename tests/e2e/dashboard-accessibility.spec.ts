@@ -34,6 +34,81 @@ async function mockPlayer(page: Page) {
   }))
 }
 
+test('Mis podcasts keeps playlist order and moves an episode only after playback starts', async ({ page }) => {
+  await mockPlayer(page)
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('not-enough-time:mock-list:Podcasts')) {
+      localStorage.setItem('not-enough-time:mock-list:Podcasts', JSON.stringify(['prod-focus', 'dev-cache-2026', 'science-old']))
+    }
+  })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Ver mis podcasts', exact: true }).click()
+  const list = page.getByRole('list', { name: 'Episodios de Podcasts' })
+  const order = () => page.locator('[data-podcast-entry]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-podcast-entry')))
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  expect(await order()).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
+
+  const source = list.locator('[data-podcast-entry="science-old"]').getByRole('button', { name: /^Reordenar / })
+  const first = list.getByRole('listitem').first()
+  const handle = (await source.boundingBox())!
+  const destination = (await first.boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2, destination.y + 5, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(order).toEqual(['science-old', 'prod-focus', 'dev-cache-2026'])
+  await list.locator('[data-podcast-entry="dev-cache-2026"]').getByRole('button', { name: /^Mover al primero/ }).click()
+  await expect.poll(order).toEqual(['dev-cache-2026', 'science-old', 'prod-focus'])
+
+  await list.locator('[data-podcast-entry="prod-focus"]').getByRole('button', { name: /^Reproducir / }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('iframe')).toHaveAttribute('data-fixture-ready', 'true')
+  expect(await order()).toEqual(['dev-cache-2026', 'science-old', 'prod-focus'])
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-player-state', { detail: 1 })))
+  await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
+  await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click()
+  await page.reload()
+  await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
+})
+
+test.describe('Mis podcasts on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } })
+
+  test('supports touch dragging and choosing a destination with the keyboard', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('not-enough-time:mock-list:Podcasts', JSON.stringify(['prod-focus', 'dev-cache-2026', 'science-old']))
+    })
+    await page.goto('./podcasts/')
+    const list = page.getByRole('list', { name: 'Episodios de Podcasts' })
+    const rows = list.getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await expectNoHorizontalOverflow(page)
+    const row = (id: string) => list.locator(`[data-podcast-entry="${id}"]`)
+    const source = row('science-old').getByRole('button', { name: /^Reordenar / })
+    await source.scrollIntoViewIfNeeded()
+    await expect(source).toBeInViewport()
+    await expect(source).toHaveCSS('touch-action', 'none')
+    const handle = (await source.boundingBox())!
+    const target = (await rows.nth(1).boundingBox())!
+    const session = await page.context().newCDPSession(page)
+    const x = handle.x + handle.width / 2
+    const y = handle.y + handle.height / 2
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (let step = 1; step <= 8; step++) {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (target.y + 8 - y) * step / 8 }] })
+    }
+    await expect(rows.nth(1)).toHaveClass(/drop-before/)
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(rows.nth(1)).toHaveAttribute('data-podcast-entry', 'science-old')
+    await session.detach()
+
+    await row('dev-cache-2026').getByRole('button', { name: /^Reordenar / }).press('Enter')
+    await row('prod-focus').getByRole('button', { name: /^Colocar antes de / }).press('Enter')
+    await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dev-cache-2026')
+    await expect(row('dev-cache-2026').getByRole('button', { name: /^Reordenar / })).toBeFocused()
+  })
+})
+
 test('Mis vídeos can save, move to Podcasts and discard videos across reloads', async ({ page }) => {
   await page.goto('./videos/')
   const saved = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Reproducir Arquitectura limpia en un proyecto Nuxt real' }) })

@@ -24,6 +24,8 @@ Al pulsar «Siguiente», el Short que dejas y todos los anteriores en la cola cu
 
 «Ver mis vídeos» abre `/videos/`. El mosaico reúne vídeos horizontales de las suscripciones que permiten ese formato y de «watch later - propia», incluidos los guardados de otros canales. Se ordenan por fecha de publicación y se cargan al desplazarse, sin límite de antigüedad. Excluye directos, «Podcasts», descartes explícitos y vídeos con «Me gusta». El servidor personal guarda las páginas consultadas en SQLite. Pulsar una miniatura abre el reproductor a pantalla completa. Desde la tarjeta, «No quiero verlo» descarta el vídeo y permite deshacer durante 10 segundos, «+podcasts» lo guarda en «Podcasts» y lo retira del mosaico, y «+ watch later» lo guarda para después y lo mantiene visible. El botón «Me gusta» de la tarjeta registra el voto en YouTube y retira el vídeo de «watch later - propia» si estaba guardado.
 
+«Ver mis podcasts» abre `/podcasts/` y muestra los episodios en el orden de la lista «Podcasts» de YouTube. Puedes arrastrarlos o usar «Mover al primero». Cuando un episodio empieza a reproducirse en la vista, pasa al primer puesto. YouTube guarda los cambios una vez autorizado el permiso de escritura. Para mover episodios, selecciona el orden manual de la lista en YouTube.
+
 «Ver mis Shorts» y la PWA abren `/shorts/`. En el servidor personal puedes reanudar en otro dispositivo. La edición estática guarda el progreso en el navegador. «Actualizar» y el cron del servidor renuevan las publicaciones y los votos desde YouTube.
 
 El proyecto se encuentra en una fase personal, limitada al responsable y a

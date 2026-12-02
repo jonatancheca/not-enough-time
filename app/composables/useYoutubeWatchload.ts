@@ -329,6 +329,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
     personal: false,
     invalidateCatalogLists: undefined,
     catalogPage: undefined,
+    podcastPlaylist: client().podcastPlaylist,
     startupState,
     profile: ref<PersonalSettings | null>(null),
     requestVoteToken: undefined,

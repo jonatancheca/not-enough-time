@@ -1,6 +1,7 @@
 import { loadGoogleOAuth2 } from './googleIdentity'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from './youtubeApi'
 import { YOUTUBE_VOTE_SCOPE, type GoogleTokenResponse } from './youtubeAuth'
+import type { PodcastDestination } from './podcasts'
 
 export { YOUTUBE_VOTE_SCOPE } from './youtubeAuth'
 
@@ -46,7 +47,7 @@ export function createYouTubeActions(
   const controller = new AbortController()
   const options = { signal: controller.signal }
 
-  async function run(accountId: string, action: (client: ReturnType<typeof createYouTubeApiClient>) => Promise<void>) {
+  async function run<T>(accountId: string, action: (client: ReturnType<typeof createYouTubeApiClient>) => Promise<T>): Promise<T> {
     controller.signal.throwIfAborted()
     if (!grant || owner !== accountId || grant.expiresAt <= Date.now()) {
       const consent = new AbortController()
@@ -71,7 +72,7 @@ export function createYouTubeActions(
     const token = grant.token
     const client = createYouTubeApiClient({ getAccessToken: () => token })
     try {
-      await action(client)
+      return await action(client)
     } catch (error) {
       if (error instanceof YouTubeApiError && (error.status === 401 || error.status === 403)) grant = null
       throw error
@@ -83,6 +84,8 @@ export function createYouTubeActions(
     removeFromWatchLater: (accountId: string, videoId: string) => run(accountId, (client) => client.removeFromWatchLater(videoId, options)),
     addToPlaylist: (accountId: string, title: VideoPlaylist, videoId: string) =>
       run(accountId, (client) => client.addToPlaylist(title, videoId, options)),
+    movePodcast: (accountId: string, playlistId: string, itemId: string, destination: PodcastDestination) =>
+      run(accountId, (client) => client.movePodcast(playlistId, itemId, destination, options)),
     close() {
       controller.abort()
       grant = null

@@ -88,7 +88,7 @@ test('personal SSR enforces Access and authorizes only its own inline scripts', 
   assert.equal(new URL((await authorization.json()).url).hostname, 'accounts.google.com')
 
   let previousNonce
-  for (const path of ['/', '/shorts/']) {
+  for (const path of ['/', '/shorts/', '/podcasts/']) {
     const page = await fetch(origin + path, { headers })
     assert.equal(page.status, 200)
     const policy = page.headers.get('content-security-policy')

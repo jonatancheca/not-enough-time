@@ -3,8 +3,9 @@ import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { resetToLikedShort } from '../../../app/lib/verticalQueue'
+import { createYouTubeApiClient, YouTubeApiError } from '../../../app/lib/youtubeApi'
 import { invalidateCatalogLists, readConnection, restoreDiscard, restoreNewChannel, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
-import { personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
+import { accessToken, personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
   const action = getRouterParam(event, 'action')
@@ -32,6 +33,21 @@ export default defineEventHandler(async (event) => {
     return sendNoContent(event)
   }
   if (!c.credential) throw createError({ statusCode: 401 })
+  if (action === 'podcasts' && method === 'GET') {
+    const playlist = await withYoutubeCapacity(c.profile, async () => {
+      const token = await accessToken(c)
+      const client = createYouTubeApiClient({ getAccessToken: () => token })
+      return client.podcastPlaylist().catch((cause: unknown) => {
+        const message = !(cause instanceof YouTubeApiError) && cause instanceof Error
+          ? cause.message
+          : 'No se pudo consultar la lista «Podcasts» en YouTube.'
+        throw createError({ statusCode: 502, data: { message } })
+      })
+    })
+    const current = readConnection(db, c.profile)
+    if (current?.generation !== c.generation || !current.credential) throw createError({ statusCode: 409 })
+    return { playlist }
+  }
   if ((action === 'dashboard' && method === 'GET') || (action === 'refresh' && method === 'POST')) {
     const state = await withYoutubeCapacity(c.profile, () => personalSnapshot(c, action === 'refresh'))
     const current = readConnection(db, event.context.personalProfile)

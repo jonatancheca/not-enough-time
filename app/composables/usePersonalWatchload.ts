@@ -1,4 +1,5 @@
 import type { CatalogVideo, HiddenReason } from '~/lib/videoCatalog'
+import type { PodcastPlaylist } from '~/lib/podcasts'
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
 import { requestPersonalVoteToken } from '~/lib/personalVote'
@@ -147,6 +148,9 @@ export function usePersonalWatchload(catalogOnly = false) {
     catalogPage: (cursor: string | null) => $fetch<{ videos: CatalogVideo[], next: string | null }>('/api/personal/videos', {
       method: 'POST', headers: headers(), body: { cursor }
     }),
+    podcastPlaylist: (options?: { signal?: AbortSignal }) => $fetch<{ playlist: PodcastPlaylist | null }>('/api/personal/podcasts', {
+      headers: headers(), signal: options?.signal
+    }).then(({ playlist }) => playlist),
     startupState,
     profile: settings,
     accountId: computed(() => catalogOnly ? session.value.accountId : settings.value?.preferences.accountId ?? null),
@@ -156,14 +160,14 @@ export function usePersonalWatchload(catalogOnly = false) {
       const active = await $fetch<PersonalSession & { clientId?: string }>('/api/personal/session', { signal })
       signal.throwIfAborted()
       if (!owner || owner !== active.accountId || active.status !== 'connected' || !active.generation) {
-        throw new Error('La conexión de YouTube ha cambiado. Actualiza Mis Shorts antes de votar.')
+        throw new Error('La conexión de YouTube ha cambiado. Actualiza la página y vuelve a intentarlo.')
       }
       session.value = active
       try {
         return await requestPersonalVoteToken(active.generation, signal, showConsentLink)
       } catch (cause) {
         if ((cause as { statusCode?: number })?.statusCode === 409) {
-          throw new Error('La conexión de YouTube ha cambiado. Vuelve a pulsar «Me gusta» para autorizar el voto.', { cause })
+          throw new Error('La conexión de YouTube ha cambiado. Vuelve a iniciar la acción para autorizarla.', { cause })
         }
         throw cause
       }

@@ -1,4 +1,5 @@
 import { parseYouTubeDurationToSeconds } from './watchload'
+import { podcastMovePositions, type PodcastDestination, type PodcastPlaylist } from './podcasts'
 import type {
   PublishedVideo,
   SubscribedChannel,
@@ -74,13 +75,15 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
   removeFromWatchLater(videoId: string, options?: YouTubeRequestOptions): Promise<void>
   setVideoLiked(videoId: string, liked: boolean, options?: YouTubeRequestOptions): Promise<void>
   addToPlaylist(title: VideoPlaylist, videoId: string, options?: YouTubeRequestOptions): Promise<void>
+  podcastPlaylist(options?: YouTubeRequestOptions): Promise<PodcastPlaylist | null>
+  movePodcast(playlistId: string, itemId: string, destination: PodcastDestination, options?: YouTubeRequestOptions): Promise<PodcastPlaylist>
   getVerticalReference(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike | null>
 } {
   const fetcher = options.fetcher ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
 
   async function send(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     resource: string,
     query: Record<string, string>,
     requestOptions?: YouTubeRequestOptions,
@@ -105,10 +108,12 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     let response: Response
 
     try {
+      const needsFreshData = resource === 'subscriptions' || resource === 'playlists' || Boolean(query.videoId)
+        || (resource === 'playlistItems' && query.part === 'snippet')
       response = await fetcher(url, {
         method,
         mode: 'cors',
-        cache: resource === 'subscriptions' || resource === 'playlists' || query.videoId ? 'no-cache' : 'default',
+        cache: needsFreshData ? 'no-cache' : 'default',
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${accessToken}`,
@@ -192,6 +197,62 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
       items: page.items.flatMap((item) => normalizeUploadReference(item, '') ?? []),
       nextPageToken: page.nextPageToken
     }
+  }
+
+  async function podcastEntries(playlistId: string, options?: YouTubeRequestOptions) {
+    const entries: { id: string, videoId: string | null, title: string, position: number }[] = []
+    const seen = new Set<string>()
+    let pageToken: string | undefined
+    do {
+      const page = await request('playlistItems', {
+        playlistId, part: 'snippet', maxResults: String(MAX_BATCH_SIZE),
+        fields: 'nextPageToken,items(id,snippet(position,title,resourceId/videoId))', ...(pageToken && { pageToken })
+      }, options)
+      for (const item of page.items) {
+        if (!isRecord(item) || !isRecord(item.snippet) || typeof item.id !== 'string' || seen.has(item.id)) continue
+        const { position, title, resourceId } = item.snippet
+        const videoId = isRecord(resourceId) ? stringValue(resourceId.videoId) : undefined
+        entries.push({
+          id: item.id, videoId: videoId ?? null, title: stringValue(title) ?? 'Episodio no disponible',
+          position: typeof position === 'number' && Number.isSafeInteger(position) && position >= 0 ? position : entries.length
+        })
+        seen.add(item.id)
+      }
+      pageToken = page.nextPageToken
+    } while (pageToken)
+    return entries.sort((left, right) => left.position - right.position)
+  }
+
+  async function readPodcastPlaylist(playlistId: string, options?: YouTubeRequestOptions): Promise<PodcastPlaylist> {
+    const entries = await podcastEntries(playlistId, options)
+    const videos = await listVideoDetails(entries.flatMap(({ videoId }) => videoId ?? []), options)
+    const byId = new Map(videos.map((video) => [video.id, video]))
+    return {
+      id: playlistId,
+      entries: entries.map(({ id, videoId, title }) => {
+        const video = videoId ? byId.get(videoId) ?? null : null
+        return { id, videoId, title: video?.title ?? title, video }
+      })
+    }
+  }
+
+  async function podcastPlaylist(options?: YouTubeRequestOptions) {
+    const { Podcasts: playlists } = await findPlaylists(options)
+    if (playlists.length > 1) throw new Error('Tienes varias listas llamadas «Podcasts». Dales nombres distintos para poder elegir la correcta.')
+    return playlists[0] ? readPodcastPlaylist(playlists[0], options) : null
+  }
+
+  async function movePodcast(playlistId: string, itemId: string, destination: PodcastDestination, options?: YouTubeRequestOptions) {
+    const entries = await podcastEntries(playlistId, options)
+    const { from, to } = podcastMovePositions(entries, itemId, destination)
+    const item = entries[from]!
+    if (from !== to) {
+      if (!item.videoId) throw new Error('YouTube no permite mover este episodio.')
+      await send('PUT', 'playlistItems', { part: 'snippet' }, options, {
+        id: item.id, snippet: { playlistId, position: entries[to]!.position, resourceId: { kind: 'youtube#video', videoId: item.videoId } }
+      })
+    }
+    return readPodcastPlaylist(playlistId, options)
   }
 
   async function removeFromWatchLater(videoId: string, options?: YouTubeRequestOptions) {
@@ -490,6 +551,8 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     findPlaylists,
     listUploadPlaylists,
     playlistPage,
+    podcastPlaylist,
+    movePodcast,
     removeFromWatchLater,
     setVideoLiked,
     addToPlaylist,

@@ -4,6 +4,7 @@ import type { PublishedVideo } from '~/lib/youtubeTypes'
 
 const props = defineProps<{ video: PublishedVideo, start: number, autoplay: boolean, resetId?: string, mosaic?: boolean }>()
 const emit = defineEmits<{
+  started: []
   ended: []
   position: [id: string, seconds: number, resetId?: string]
 }>()
@@ -77,6 +78,7 @@ onMounted(async () => {
         onStateChange({ data }) {
           if (!active || !isSelectedVideo()) return
           if (data === 1) {
+            if (!started) emit('started')
             started = true
             error.value = ''
           }

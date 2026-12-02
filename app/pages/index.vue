@@ -544,6 +544,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
             <span class="max-sm:portrait:hidden">Ver mis Shorts</span><span class="hidden max-sm:portrait:inline">Shorts</span>
           </NuxtLink>
+          <NuxtLink to="/podcasts/" aria-label="Ver mis podcasts" class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3">
+            <Mic class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
+            Ver mis podcasts
+          </NuxtLink>
           <div
             v-if="mockMode"
             class="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 max-sm:portrait:order-last"

@@ -2,7 +2,7 @@
 import { X } from '@lucide/vue'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
-const emit = defineEmits<{ closed: [] }>()
+const emit = defineEmits<{ closed: [], started: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const screen = ref<HTMLElement>()
 const selected = shallowRef<PublishedVideo>()
@@ -57,7 +57,8 @@ defineExpose({ open: openPlayer, close: closePlayer, isOpen: computed(() => Bool
           <X class="size-5" aria-hidden="true" /> Cerrar
         </button>
       </header>
-      <VerticalPlayer v-if="selected" :video="selected" :start="0" autoplay mosaic class="flex-1" @ended="closePlayer" />
+      <VerticalPlayer v-if="selected" :video="selected" :start="0" autoplay mosaic class="flex-1" @started="emit('started')" @ended="closePlayer" />
+      <slot v-if="selected" name="footer" />
       <a v-if="selected" :href="selected.url" target="_blank" rel="noopener noreferrer" class="self-end px-4 py-2 text-sm underline">Abrir en YouTube</a>
     </div>
   </dialog>
