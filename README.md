@@ -63,7 +63,7 @@ La web pública sirve la portada y los avisos legales de la edición personal. P
 ## Requisitos
 
 - Node.js 24.
-- pnpm 10.33.4, versión fijada en `package.json`.
+- pnpm 10.34.9, versión fijada en `package.json`.
 - Un proyecto de Google Cloud para configurar OAuth y YouTube Data API.
 - Chromium de Playwright solo para ejecutar el smoke E2E.
 
