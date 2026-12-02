@@ -537,10 +537,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 
         <div class="-m-1.5 flex min-w-0 items-center gap-1 overflow-x-auto p-1.5 md:gap-3">
           <ThemePreferenceSelect class="shrink-0" />
-          <nav aria-label="Vídeos, Shorts y podcasts" class="flex shrink-0 items-center gap-1 md:gap-3">
+          <nav aria-label="Vídeos, Shorts y podcasts" class="flex shrink-0 items-center gap-1 max-sm:portrait:min-w-0 max-sm:portrait:flex-1 md:gap-3">
             <NuxtLink
               v-for="link in mediaLinks" :key="link.to" :to="link.to" :aria-label="link.label"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-red-700 px-1 text-sm font-semibold text-white hover:bg-red-800 min-[375px]:px-2.5 md:px-4"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-red-700 px-1 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:flex-1 max-[375px]:portrait:px-0 min-[375px]:px-2.5 md:px-4"
             >
               <component :is="link.icon" class="hidden size-4 md:block" aria-hidden="true" />
               <span class="md:hidden">{{ link.shortLabel }}</span><span class="hidden md:inline">{{ link.label }}</span>
@@ -549,13 +549,13 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           <button
             v-if="data"
             type="button"
-            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-slate-950 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 min-[480px]:px-4"
+            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-slate-950 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 min-[480px]:landscape:px-4 sm:px-4"
             :disabled="isRefreshing"
             title="Actualizar datos de YouTube"
             @click="refreshData"
           >
             <RefreshCw class="size-4" :class="{ 'animate-spin': isRefreshing }" aria-hidden="true" />
-            <span class="sr-only min-[480px]:not-sr-only">Actualizar</span>
+            <span class="sr-only min-[480px]:landscape:not-sr-only sm:not-sr-only">Actualizar</span>
           </button>
         </div>
       </header>

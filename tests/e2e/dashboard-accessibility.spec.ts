@@ -279,25 +279,42 @@ test('dashboard fixture is accessible and responsive without real YouTube reques
   expect(youtubeRequests).toEqual([])
 })
 
-test('keeps header actions on one row with an icon-only refresh button on portrait phones', async ({ page }) => {
+test('fills the portrait phone toolbar with equally sized media links', async ({ page }) => {
   await page.goto('./')
   const header = page.locator('header').first()
   const theme = header.getByRole('button', { name: /Cambiar a tema/ })
-  const shorts = header.getByRole('link', { name: 'Ver mis Shorts' })
+  const mediaNav = header.getByRole('navigation', { name: 'Vídeos, Shorts y podcasts' })
+  const mediaLinks = mediaNav.getByRole('link')
   const refresh = header.getByRole('button', { name: 'Actualizar', exact: true })
   const label = refresh.getByText('Actualizar')
-  for (const width of [320, 390]) {
+  await expect(mediaLinks).toHaveCount(3)
+  for (const width of [320, 375, 390, 500]) {
     await page.setViewportSize({ width, height: 844 })
     await expect(label).toHaveCSS('width', '1px')
+    await expect(theme).toHaveCSS('width', '44px')
     await expect(refresh).toHaveCSS('width', '44px')
     await expect(refresh).toHaveCSS('height', '44px')
-    const [themeBox, shortsBox, refreshBox] = await Promise.all([theme.boundingBox(), shorts.boundingBox(), refresh.boundingBox()])
-    expect(shortsBox!.y).toBe(themeBox!.y)
+    const [headerBox, themeBox, refreshBox, navBox] = await Promise.all([
+      header.boundingBox(), theme.boundingBox(), refresh.boundingBox(), mediaNav.boundingBox()
+    ])
     expect(refreshBox!.y).toBe(themeBox!.y)
+    expect(themeBox!.x).toBe(headerBox!.x)
+    expect(refreshBox!.x + refreshBox!.width).toBeCloseTo(headerBox!.x + headerBox!.width, 1)
+    expect(navBox!.x - themeBox!.x - themeBox!.width).toBe(4)
+    expect(refreshBox!.x - navBox!.x - navBox!.width).toBe(4)
+    for (const link of await mediaLinks.all()) {
+      const box = (await link.boundingBox())!
+      const textBox = (await link.getByText(/^(Vídeos|Shorts|Podcasts)$/).boundingBox())!
+      expect(box.y).toBe(themeBox!.y)
+      expect(box.width).toBeCloseTo((navBox!.width - 8) / 3, 1)
+      expect(textBox.x).toBeGreaterThanOrEqual(box.x)
+      expect(textBox.x + textBox.width).toBeLessThanOrEqual(box.x + box.width)
+    }
     await expect(refresh.locator('svg')).toBeInViewport()
   }
   for (const viewport of [{ width: 568, height: 320 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport)
+    await expect(mediaNav).toHaveCSS('flex-grow', '0')
     await expect(label).toHaveCSS('position', 'static')
   }
 })
