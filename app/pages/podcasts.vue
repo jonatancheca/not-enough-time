@@ -147,17 +147,15 @@ onScopeDispose(() => {
 <template>
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-4xl px-4 py-6 text-slate-800 sm:px-6">
-    <header class="mb-6 border-b border-slate-200 pb-5">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-3">
-          <AppLogo />
-          <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
-        </div>
-        <BackToDashboardLink />
+    <header class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-slate-200 pb-5">
+      <div class="flex min-w-0 flex-1 items-center gap-3">
+        <AppLogo />
+        <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
       </div>
-      <div v-if="connected" class="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <BackToDashboardLink />
+      <div v-if="connected" class="flex shrink-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:basis-auto lg:flex-nowrap lg:gap-3">
         <YouTubePlaybackToggle v-show="Boolean(playlist)" v-model="useExternalPlayer" storage-key="podcasts:player" />
-        <button type="button" class="ml-auto inline-flex min-h-11 items-center gap-2 rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50" :disabled="loading || busy" @click="load">
+        <button type="button" class="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 lg:ml-0" :disabled="loading || busy" @click="load">
           <RefreshCw class="size-4" aria-hidden="true" /> Actualizar lista
         </button>
       </div>

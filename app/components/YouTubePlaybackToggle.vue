@@ -25,7 +25,7 @@ function changeDestination() {
 <template>
   <div>
     <button
-      type="button" class="min-h-11 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-100 sm:px-4"
+      type="button" class="min-h-11 whitespace-nowrap rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-100 sm:px-4"
       :aria-describedby="hint" @click="changeDestination"
     >
       {{ openInYouTube ? 'Abrir en YouTube' : 'Abrir aquí' }}

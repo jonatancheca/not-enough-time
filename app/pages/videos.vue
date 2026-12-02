@@ -25,7 +25,8 @@ const cancelConsent = shallowRef<(() => void) | null>(null)
 const sentinel = ref<HTMLElement>()
 const player = useTemplateRef('player')
 const mobileLayout = ref(false)
-const useExternalPlayer = ref(true)
+const mobileExternalPlayer = ref(true)
+const desktopExternalPlayer = ref(false)
 
 let cache = memoryCatalogCache()
 let cursor: CatalogCursor | undefined
@@ -280,17 +281,18 @@ onScopeDispose(() => {
 <template>
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-7xl px-4 py-6 text-slate-800 sm:px-6">
-    <header class="mb-6 border-b border-slate-200 pb-5">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex min-w-0 items-center gap-2 sm:gap-4">
-          <AppLogo />
-          <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
-            Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
-          </h1>
-        </div>
-        <BackToDashboardLink />
+    <header class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-slate-200 pb-5">
+      <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
+        <AppLogo />
+        <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
+          Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
+        </h1>
       </div>
-      <YouTubePlaybackToggle v-show="mobileLayout && connected" v-model="useExternalPlayer" storage-key="videos:mobile-player" class="mt-4" />
+      <BackToDashboardLink />
+      <div v-if="connected" class="shrink-0 basis-full lg:basis-auto">
+        <YouTubePlaybackToggle v-if="mobileLayout" v-model="mobileExternalPlayer" storage-key="videos:mobile-player" />
+        <YouTubePlaybackToggle v-else v-model="desktopExternalPlayer" storage-key="videos:desktop-player" />
+      </div>
     </header>
     <YoutubeConnectionPanel
       v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
@@ -318,7 +320,7 @@ onScopeDispose(() => {
         <li v-for="video in cards" :key="video.id" class="min-w-0">
           <VideoCatalogCardHeader
             :video="video" :channel="video.channelTitle || channels.get(video.channelId)"
-            :open-in-youtube="mobileLayout && useExternalPlayer" @play="player?.open(video, $event)"
+            :open-in-youtube="mobileLayout ? mobileExternalPlayer : desktopExternalPlayer" @play="player?.open(video, $event)"
           />
           <div class="video-actions grid grid-cols-2 text-sm font-normal">
             <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">

@@ -326,8 +326,11 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
 
   const heading = page.getByRole('heading', { name: 'Mis podcasts' })
   const here = page.getByRole('button', { name: 'Abrir aquí', exact: true })
+  const refresh = page.getByRole('button', { name: 'Actualizar lista', exact: true })
   await expect(here).toBeVisible()
-  expect((await here.boundingBox())!.y).toBeGreaterThanOrEqual(await heading.evaluate((element) => element.getBoundingClientRect().bottom))
+  const [titleBox, toggleBox, refreshBox] = await Promise.all([heading.boundingBox(), here.boundingBox(), refresh.boundingBox()])
+  expect(toggleBox!.y).toBeCloseTo(refreshBox!.y)
+  expect(toggleBox!.y + toggleBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2)
   await here.click()
   const external = page.getByRole('link', { name: 'Abrir en YouTube · dos' })
   await expect(external).toHaveAttribute('href', episode.url)

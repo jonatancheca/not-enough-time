@@ -95,7 +95,7 @@ _Evitar_: Tiempo pendiente estimado por canal
 Selección personal de vídeos horizontales de los canales que permiten «Vídeos» y de la lista «watch later - propia», de cualquier antigüedad. Guardar un vídeo en esa lista lo incluye incluso si su canal está excluido o la persona no lo sigue. Se omiten los directos, los vídeos descartados con «No quiero verlo», los vistos y los de «Podcasts».
 
 **Destino de reproducción de «Mis vídeos»**
-Lugar donde se abre el vídeo al tocar su tarjeta. En móvil se puede elegir YouTube o el reproductor de «Mis vídeos». La elección se recuerda en ese navegador.
+Elección entre YouTube y el reproductor de «Mis vídeos» al pulsar una tarjeta. El navegador recuerda destinos distintos para móvil y escritorio.
 
 **Vídeo visto en «Mis vídeos»**
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».
