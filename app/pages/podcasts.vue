@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, RefreshCw } from '@lucide/vue'
+import { RefreshCw } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry, type PodcastPlaylist } from '~/lib/podcasts'
 import { YouTubeApiError } from '~/lib/youtubeApi'
 import { createYouTubeActions } from '~/lib/youtubeVote'
@@ -151,9 +151,7 @@ onScopeDispose(() => {
         <AppLogo />
         <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
       </div>
-      <NuxtLink to="/" aria-label="Volver al panel" class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md border border-slate-300 px-2 font-semibold hover:bg-slate-100 sm:px-3">
-        <ArrowLeft class="size-4" aria-hidden="true" /><span class="hidden sm:inline">Volver al panel</span>
-      </NuxtLink>
+      <BackToDashboardLink />
     </header>
     <YoutubeConnectionPanel
       v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"

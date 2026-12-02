@@ -11,6 +11,8 @@ const emit = defineEmits<{
 }>()
 
 const list = useTemplateRef('list')
+const publicationId = useId()
+const publicationDate = new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
 const picked = shallowRef<{ id: string, handle: HTMLElement }>()
 const pickedTitle = computed(() => props.entries.find((entry) => entry.id === picked.value?.id)?.title)
 const draggingId = ref<string>()
@@ -164,13 +166,17 @@ onBeforeUnmount(() => stopDrag())
         <button
           v-if="entry.video" type="button" class="col-start-1 row-start-1 flex min-h-11 min-w-0 items-center gap-2 rounded text-left hover:underline sm:gap-4"
           :aria-label="`Reproducir ${entry.title}`" :aria-disabled="busy || Boolean(picked)"
+          :aria-describedby="`${publicationId}-${entry.id}`"
           @click="!busy && !picked && emit('play', entry, $event)"
         >
           <img :src="entry.video.thumbnailUrl" alt="" width="120" height="68" loading="lazy" class="aspect-video w-14 shrink-0 rounded bg-slate-200 object-cover sm:w-24">
           <span class="min-w-0">
             <span class="block break-words font-semibold leading-snug">{{ entry.title }}</span>
             <span class="text-xs text-slate-600 sm:text-sm">
-              {{ entry.video.channelTitle ? `${entry.video.channelTitle} · ` : '' }}{{ formatDuration(entry.video.durationSeconds) }}
+              {{ entry.video.channelTitle ? `${entry.video.channelTitle} · ` : '' }}{{ formatDuration(entry.video.durationSeconds) }} ·
+              <span :id="`${publicationId}-${entry.id}`" class="whitespace-nowrap">
+                <span class="sr-only">Publicado el </span><time :datetime="entry.video.publishedAt">{{ publicationDate.format(new Date(entry.video.publishedAt)) }}</time>
+              </span>
             </span>
           </span>
         </button>

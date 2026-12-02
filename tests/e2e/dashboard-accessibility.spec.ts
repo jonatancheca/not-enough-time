@@ -157,7 +157,7 @@ test.describe('Mis vídeos on a phone', () => {
     }
 
     await back.press('Enter')
-    await expect(page.getByRole('heading', { name: 'Horas publicadas por tus suscripciones' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Not Enough Time' })).toBeVisible()
   })
 
   test('opens YouTube by default and remembers the chosen player across visits and rotation', async ({ page, context }) => {

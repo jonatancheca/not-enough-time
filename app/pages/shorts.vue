@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, CalendarDays, ExternalLink, EyeOff, ListVideo, RefreshCw, RotateCcw, SkipBack, SkipForward, ThumbsUp, TvMinimalPlay, Users } from '@lucide/vue'
+import { CalendarDays, ExternalLink, EyeOff, ListVideo, RefreshCw, RotateCcw, SkipBack, SkipForward, ThumbsUp, TvMinimalPlay, Users } from '@lucide/vue'
 import { includesCategory, onlyShorts } from '~/lib/contentRules'
 import { formatInteger } from '~/lib/watchload'
 import { createYouTubeActions } from '~/lib/youtubeVote'
@@ -349,9 +349,7 @@ onBeforeUnmount(() => {
     <div class="shorts-panel mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-3xl font-semibold text-slate-950">Mis Shorts</h1>
-        <NuxtLink to="/" class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700 underline underline-offset-4">
-          <ArrowLeft class="size-4" aria-hidden="true" /> Volver al panel
-        </NuxtLink>
+        <BackToDashboardLink />
       </header>
       <YoutubeConnectionPanel
         v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"

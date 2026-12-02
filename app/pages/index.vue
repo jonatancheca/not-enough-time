@@ -60,6 +60,12 @@ const {
   status: authStatus
 } = auth
 
+const mediaLinks = [
+  { to: '/videos/', label: 'Ver mis vídeos', shortLabel: 'Vídeos', icon: PlayCircle },
+  { to: '/shorts/', label: 'Ver mis Shorts', shortLabel: 'Shorts', icon: PlayCircle },
+  { to: '/podcasts/', label: 'Ver mis podcasts', shortLabel: 'Podcasts', icon: Mic }
+]
+
 const hasHydrated = ref(false)
 const player = useTemplateRef('player')
 const selectedWindow = ref<'day' | 'week' | 'month'>('month')
@@ -521,49 +527,35 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
   <div v-else class="min-h-screen bg-slate-50">
     <main class="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-5 sm:px-6 lg:px-8">
       <header class="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-center lg:justify-between">
-        <div class="flex items-center gap-4">
+        <div class="flex shrink-0 items-center gap-4">
           <AppLogo />
           <div>
-            <p class="text-sm font-semibold uppercase text-red-600">Not Enough Time</p>
-            <h1 class="text-2xl font-semibold text-slate-950 sm:text-3xl">
-              Horas publicadas por tus suscripciones
-            </h1>
+            <h1 class="text-2xl font-bold uppercase tracking-tight text-slate-800 sm:text-3xl">Not Enough Time</h1>
+            <p v-if="mockMode" class="mt-1 text-xs font-semibold text-violet-800">Fixture de desarrollo</p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 max-sm:portrait:gap-2">
-          <ThemePreferenceSelect />
-          <NuxtLink to="/videos/" aria-label="Ver mis vídeos" class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3">
-            <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
-            <span class="max-sm:portrait:hidden">Ver mis vídeos</span><span class="hidden max-sm:portrait:inline">Vídeos</span>
-          </NuxtLink>
-          <NuxtLink
-            to="/shorts/" aria-label="Ver mis Shorts"
-            class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3"
-          >
-            <PlayCircle class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
-            <span class="max-sm:portrait:hidden">Ver mis Shorts</span><span class="hidden max-sm:portrait:inline">Shorts</span>
-          </NuxtLink>
-          <NuxtLink to="/podcasts/" aria-label="Ver mis podcasts" class="inline-flex min-h-11 items-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:px-3">
-            <Mic class="size-4 max-sm:portrait:hidden" aria-hidden="true" />
-            Ver mis podcasts
-          </NuxtLink>
-          <div
-            v-if="mockMode"
-            class="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-semibold text-violet-800 max-sm:portrait:order-last"
-          >
-            Fixture de desarrollo
-          </div>
+        <div class="-m-1.5 flex min-w-0 items-center gap-1 overflow-x-auto p-1.5 md:gap-3">
+          <ThemePreferenceSelect class="shrink-0" />
+          <nav aria-label="Vídeos, Shorts y podcasts" class="flex shrink-0 items-center gap-1 md:gap-3">
+            <NuxtLink
+              v-for="link in mediaLinks" :key="link.to" :to="link.to" :aria-label="link.label"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-red-700 px-1 text-sm font-semibold text-white hover:bg-red-800 min-[375px]:px-2.5 md:px-4"
+            >
+              <component :is="link.icon" class="hidden size-4 md:block" aria-hidden="true" />
+              <span class="md:hidden">{{ link.shortLabel }}</span><span class="hidden md:inline">{{ link.label }}</span>
+            </NuxtLink>
+          </nav>
           <button
             v-if="data"
             type="button"
-            class="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-slate-950 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 max-sm:portrait:size-11 max-sm:portrait:px-0"
+            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-slate-950 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 min-[480px]:px-4"
             :disabled="isRefreshing"
             title="Actualizar datos de YouTube"
             @click="refreshData"
           >
             <RefreshCw class="size-4" :class="{ 'animate-spin': isRefreshing }" aria-hidden="true" />
-            <span class="max-sm:portrait:sr-only">Actualizar</span>
+            <span class="sr-only min-[480px]:not-sr-only">Actualizar</span>
           </button>
         </div>
       </header>

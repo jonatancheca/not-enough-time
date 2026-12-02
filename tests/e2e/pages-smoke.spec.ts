@@ -28,8 +28,9 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
 
       expect(response?.ok()).toBe(true)
       await expect(page.getByRole('heading', {
-        name: 'Horas publicadas por tus suscripciones'
+        name: 'Not Enough Time'
       })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Horas publicadas por tus suscripciones' })).toHaveCount(0)
       await expect(page.getByRole('heading', {
         name: 'Conexión con YouTube'
       })).toBeVisible()
@@ -121,6 +122,23 @@ test('connected account and partial sync appear in the footer', async ({ page })
   await expect(page.getByRole('button', { name: 'Conectar cuenta' })).toHaveCount(0)
   sessionAvailable = true
   await page.getByRole('button', { name: 'Reintentar' }).click()
+
+  const initialViewport = page.viewportSize()!
+  await page.setViewportSize({ width: 320, height: 800 })
+  const header = page.locator('header').first()
+  const controls = [
+    header.getByRole('button', { name: /Cambiar a tema/ }),
+    header.getByRole('link', { name: 'Ver mis vídeos' }),
+    header.getByRole('link', { name: 'Ver mis Shorts' }),
+    header.getByRole('link', { name: 'Ver mis podcasts' }),
+    header.getByRole('button', { name: 'Actualizar', exact: true })
+  ]
+  const bounds = await Promise.all(controls.map(async (control) => {
+    await expect(control).toBeInViewport({ ratio: 1 })
+    return (await control.boundingBox())!
+  }))
+  expect(new Set(bounds.map(({ y }) => y)).size).toBe(1)
+  await page.setViewportSize(initialViewport)
 
   const footer = page.getByRole('contentinfo')
   await expect(page.getByRole('button', { name: 'ordenado por nombre', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -221,10 +239,39 @@ test('terms are generated, public and linked to governing policies', async ({ pa
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
+test.describe('Media navigation', () => {
+  test.use({ hasTouch: true })
+
+  test('Vídeos, Shorts and podcasts share the same back link', async ({ page }) => {
+    await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
+    for (const route of ['./videos/', './shorts/', './podcasts/']) {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto(route)
+      const back = page.getByRole('link', { name: 'Volver al panel', exact: true })
+      await expect(back).toHaveAttribute('href', basePath)
+      await expect(back).toHaveCSS('border-top-width', '1px')
+      await expect(back.getByText('Volver al panel')).toBeVisible()
+      for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(viewport)
+        await expect(back.getByText('Volver al panel')).toBeHidden()
+        await expect(back.locator('svg')).toBeVisible()
+        await expect(back).toHaveCSS('width', '44px')
+        await expect(back).toHaveCSS('height', '44px')
+      }
+      await back.press('Enter')
+      await expect(page.getByRole('heading', { name: 'Not Enough Time' })).toBeVisible()
+    }
+  })
+})
+
 routedPlayerTest('personal Podcasts moves a dropped episode before YouTube responds and restores it on failure', async ({ page }) => {
   let items = ['uno', 'dos']
   let manual = false
   const writes: unknown[] = []
+  const episode = {
+    id: 'dos', title: 'dos', channelId: 'owner', publishedAt: new Date(2021, 5, 8, 12).toISOString(),
+    durationIso: 'PT25M', durationSeconds: 1500, liveStatus: 'none', thumbnailUrl: `${basePath}favicon.ico`, url: 'https://youtu.be/dos'
+  }
   let failMove!: () => void
   const waitingForYouTube = new Promise<void>((resolve) => {
     failMove = resolve
@@ -239,7 +286,8 @@ routedPlayerTest('personal Podcasts moves a dropped episode before YouTube respo
   }))
   await page.route('**/api/personal/podcasts', (route) => {
     expect(route.request().headers()['x-net-generation']).toBe('podcasts')
-    return route.fulfill({ json: { playlist: { id: 'list', entries: items.map((id) => ({ id, videoId: id, title: id, video: null })) } } })
+    const entries = items.map((id) => ({ id, videoId: id, title: id, video: id === episode.id ? episode : null }))
+    return route.fulfill({ json: { playlist: { id: 'list', entries } } })
   })
   await page.route('**/api/personal/vote-prepare', (route) => route.fulfill({ json: { url: 'about:blank' } }))
   await page.route('**/api/personal/vote-grant', (route) => route.fulfill({ json: { grant: {
@@ -248,7 +296,11 @@ routedPlayerTest('personal Podcasts moves a dropped episode before YouTube respo
   await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'owner' }] } })
-    if (url.pathname.endsWith('/videos')) return route.fulfill({ json: { items: [] } })
+    if (url.pathname.endsWith('/videos')) return route.fulfill({ json: { items: [{
+      id: episode.id,
+      snippet: { ...episode, thumbnails: { default: { url: episode.thumbnailUrl } } },
+      contentDetails: { duration: episode.durationIso }
+    }] } })
     if (route.request().method() === 'PUT') {
       writes.push(route.request().postDataJSON())
       if (!manual) {
@@ -266,6 +318,10 @@ routedPlayerTest('personal Podcasts moves a dropped episode before YouTube respo
   const grip = page.getByRole('button', { name: 'Reordenar dos' })
   const saving = page.getByText('Guardando el orden en YouTube…', { exact: true })
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
+  const player = page.getByRole('button', { name: 'Reproducir dos' })
+  await expect(player.locator('time')).toHaveAttribute('datetime', episode.publishedAt)
+  await expect(player.locator('time')).toHaveText('08/06/21')
+  await expect(player).toHaveAccessibleDescription('Publicado el 08/06/21')
   const source = (await grip.boundingBox())!
   const target = (await rows.first().boundingBox())!
   const x = source.x + source.width / 2

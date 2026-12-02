@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, CircleX, Clock3, Mic, ThumbsUp } from '@lucide/vue'
+import { CircleX, Clock3, Mic, ThumbsUp } from '@lucide/vue'
 import { useTimedUndo } from '~/composables/useTimedUndo'
 import { includesCategory } from '~/lib/contentRules'
 import { hiddenReason } from '~/lib/hiddenVideos'
@@ -308,14 +308,7 @@ onScopeDispose(() => {
           Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
         </h1>
       </div>
-      <NuxtLink
-        to="/" aria-label="Volver al panel"
-        class="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 font-semibold"
-        :class="mobileLayout ? 'size-11 rounded-md border border-slate-300 hover:bg-slate-100' : 'underline'"
-      >
-        <ArrowLeft aria-hidden="true" class="size-4" />
-        <span v-if="!mobileLayout">Volver al panel</span>
-      </NuxtLink>
+      <BackToDashboardLink />
     </header>
     <YoutubeConnectionPanel
       v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
