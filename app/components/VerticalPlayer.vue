@@ -10,6 +10,13 @@ const emit = defineEmits<{
 }>()
 const frame = ref<HTMLIFrameElement | null>(null)
 const error = ref('')
+const featurePolicy = (document as Document & { featurePolicy?: { features(): string[] } }).featurePolicy
+const availablePermissions = featurePolicy?.features()
+const permissions = [
+  'fullscreen', 'picture-in-picture',
+  ...['autoplay', 'encrypted-media'].filter((permission) => availablePermissions?.includes(permission))
+].join('; ')
+
 function embedUrl() {
   const source = new URL(`https://www.youtube.com/embed/${encodeURIComponent(props.video.id)}`)
   source.search = new URLSearchParams({
@@ -113,10 +120,10 @@ onBeforeUnmount(() => {
   <div class="flex min-h-0 flex-col bg-black">
     <iframe
       ref="frame"
+      :allow="permissions"
       :src="source"
       :title="`Reproductor de YouTube · ${video.title}`"
       class="min-h-0 w-full flex-1 border-0"
-      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
       referrerpolicy="strict-origin-when-cross-origin"
       allowfullscreen
     />
