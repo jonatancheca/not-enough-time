@@ -30,16 +30,16 @@ function move(id: string, destination: PodcastDestination, handle: HTMLElement) 
   emit('move', id, destination)
 }
 
-watch(() => props.busy, (busy) => {
+watch([() => props.busy, () => props.entries], ([busy]) => {
   if (busy) {
     picked.value = undefined
     stopDrag()
-    return
   }
   if (!pendingFocus) return
   const { handle, previous } = pendingFocus
-  pendingFocus = undefined
-  if (!handle.isConnected || (document.activeElement !== previous && document.activeElement !== document.body)) return
+  if (!busy) pendingFocus = undefined
+  const active = document.activeElement
+  if (!handle.isConnected || (active !== previous && active !== handle && active !== document.body)) return
   const row = handle.closest('li')
   row?.getAnimations?.().forEach((animation) => animation.finish())
   row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })

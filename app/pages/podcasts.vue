@@ -70,7 +70,8 @@ function youtubeActions() {
 
 async function move(id: string, destination: PodcastDestination) {
   if (!owner.value || !playlist.value || busy.value || loading.value) return
-  const { entries, id: playlistId } = playlist.value
+  const previous = playlist.value
+  const { entries, id: playlistId } = previous
   const { from, to } = podcastMovePositions(entries, id, destination)
   if (from === to) return
   const generation = session
@@ -79,6 +80,9 @@ async function move(id: string, destination: PodcastDestination) {
   busy.value = true
   actionError.value = ''
   announce('')
+  const reordered = entries.toSpliced(from, 1)
+  reordered.splice(to, 0, entry)
+  playlist.value = { ...previous, entries: reordered }
   try {
     const result = import.meta.dev && mockMode
       ? await (await import('~/lib/youtubeMock')).createMockYouTubeClient().movePodcast(playlistId, id, destination)
@@ -89,6 +93,7 @@ async function move(id: string, destination: PodcastDestination) {
     if (position >= 0) announce(`«${entry.title}» está en el puesto ${position + 1}.`, 500)
   } catch (cause) {
     if (session !== generation) return
+    playlist.value = previous
     actionError.value = cause instanceof YouTubeApiError && cause.reason === 'manualSortRequired'
       ? 'Elige el orden manual en la lista «Podcasts» de YouTube para poder mover episodios.'
       : cause instanceof Error ? cause.message : 'No se pudo guardar el orden en YouTube.'

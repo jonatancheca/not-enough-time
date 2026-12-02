@@ -221,10 +221,14 @@ test('terms are generated, public and linked to governing policies', async ({ pa
 // These fixtures replace the runtime configuration on every visit, including reloads.
 const routedPlayerTest = test.extend({ serviceWorkers: 'block' })
 
-routedPlayerTest('personal Podcasts keeps the YouTube order when the playlist requires manual sorting', async ({ page }) => {
+routedPlayerTest('personal Podcasts moves a dropped episode before YouTube responds and restores it on failure', async ({ page }) => {
   let items = ['uno', 'dos']
   let manual = false
   const writes: unknown[] = []
+  let failMove!: () => void
+  const waitingForYouTube = new Promise<void>((resolve) => {
+    failMove = resolve
+  })
   await page.route('**/podcasts/', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
@@ -241,13 +245,16 @@ routedPlayerTest('personal Podcasts keeps the YouTube order when the playlist re
   await page.route('**/api/personal/vote-grant', (route) => route.fulfill({ json: { grant: {
     access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
   } } }))
-  await page.route('https://www.googleapis.com/youtube/v3/**', (route) => {
+  await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname.endsWith('/channels')) return route.fulfill({ json: { items: [{ id: 'owner' }] } })
     if (url.pathname.endsWith('/videos')) return route.fulfill({ json: { items: [] } })
     if (route.request().method() === 'PUT') {
       writes.push(route.request().postDataJSON())
-      if (!manual) return route.fulfill({ status: 400, json: { error: { errors: [{ reason: 'manualSortRequired' }] } } })
+      if (!manual) {
+        await waitingForYouTube
+        return route.fulfill({ status: 400, json: { error: { errors: [{ reason: 'manualSortRequired' }] } } })
+      }
       items = ['dos', 'uno']
       return route.fulfill({ json: {} })
     }
@@ -256,13 +263,35 @@ routedPlayerTest('personal Podcasts keeps the YouTube order when the playlist re
   await page.goto('./podcasts/')
   const rows = page.getByRole('list', { name: 'Episodios de Podcasts' }).getByRole('listitem')
   const move = page.getByRole('button', { name: 'Mover al primero · dos' })
+  const grip = page.getByRole('button', { name: 'Reordenar dos' })
+  const saving = page.getByText('Guardando el orden en YouTube…', { exact: true })
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
-  await move.click()
+  const source = (await grip.boundingBox())!
+  const target = (await rows.first().boundingBox())!
+  const x = source.x + source.width / 2
+  await page.mouse.move(x, source.y + source.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x, target.y + 5, { steps: 10 })
+  await page.mouse.up()
+  try {
+    await expect.poll(() => writes.length).toBe(1)
+    await expect(saving).toBeVisible()
+    await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dos')
+    await expect.poll(async () => {
+      const [first, second] = await Promise.all([rows.first().boundingBox(), rows.last().boundingBox()])
+      return first !== null && second !== null && first.y < second.y
+    }).toBe(true)
+    await expect(grip).toBeFocused()
+  } finally {
+    failMove()
+  }
   await expect(page.getByRole('alert')).toContainText('Elige el orden manual')
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
+  await expect(grip).toBeFocused()
   manual = true
   await move.click()
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dos')
+  await expect(saving).toHaveCount(0)
   await page.reload()
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dos')
   expect(writes).toEqual(Array(2).fill({ id: 'dos', snippet: { playlistId: 'list', position: 0, resourceId: { kind: 'youtube#video', videoId: 'dos' } } }))
