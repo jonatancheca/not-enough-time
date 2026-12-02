@@ -3,7 +3,7 @@ name: Validate application
 on:
   push:
     branches:
-      - master
+      - main
       - develop
   workflow_dispatch:
 
