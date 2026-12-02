@@ -41,7 +41,7 @@ export default defineNuxtConfig({
         },
         {
           name: 'referrer',
-          content: 'no-referrer-when-downgrade'
+          content: 'strict-origin-when-cross-origin'
         }
       ],
       script: [

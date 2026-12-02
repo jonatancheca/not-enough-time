@@ -12,6 +12,7 @@ const connected = computed(() => mockMode || auth.status.value === 'connected')
 const owner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
 const playlist = shallowRef<PodcastPlaylist | null>()
 const player = useTemplateRef('player')
+const useExternalPlayer = ref(false)
 const playingId = ref<string>()
 const loading = ref(false)
 const busy = ref(false)
@@ -146,24 +147,26 @@ onScopeDispose(() => {
 <template>
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-4xl px-4 py-6 text-slate-800 sm:px-6">
-    <header class="mb-6 flex items-center justify-between gap-3 border-b border-slate-200 pb-5">
-      <div class="flex min-w-0 items-center gap-3">
-        <AppLogo />
-        <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
+    <header class="mb-6 border-b border-slate-200 pb-5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <AppLogo />
+          <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
+        </div>
+        <BackToDashboardLink />
       </div>
-      <BackToDashboardLink />
+      <div v-if="connected" class="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <YouTubePlaybackToggle v-show="Boolean(playlist)" v-model="useExternalPlayer" storage-key="podcasts:player" />
+        <button type="button" class="ml-auto inline-flex min-h-11 items-center gap-2 rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50" :disabled="loading || busy" @click="load">
+          <RefreshCw class="size-4" aria-hidden="true" /> Actualizar lista
+        </button>
+      </div>
     </header>
     <YoutubeConnectionPanel
       v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
       :disconnecting="false" :show-help="false" @connect="auth.connect" @reauthorize="auth.reauthorize" @disconnect="disconnectAccount"
     />
     <template v-else>
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4">
-        <a v-if="playlist" :href="`https://www.youtube.com/playlist?list=${encodeURIComponent(playlist.id)}`" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center text-sm font-semibold underline">Ver lista en YouTube</a>
-        <button type="button" class="ml-auto inline-flex min-h-11 items-center gap-2 rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50" :disabled="loading || busy" @click="load">
-          <RefreshCw class="size-4" aria-hidden="true" /> Actualizar lista
-        </button>
-      </div>
       <p v-if="loading" role="status" class="mb-3">Cargando episodios…</p>
       <p v-if="loadError" role="alert" class="mb-3 text-red-800">{{ loadError }}</p>
       <template v-if="!playingId">
@@ -175,7 +178,7 @@ onScopeDispose(() => {
         </div>
       </template>
       <p role="status" class="sr-only">{{ notice }}</p>
-      <PodcastPlaylistList v-if="playlist?.entries.length" :entries="playlist.entries" :busy="busy || loading" @move="move" @play="play" @announce="announce" />
+      <PodcastPlaylistList v-if="playlist?.entries.length" :entries="playlist.entries" :busy="busy || loading" :open-in-you-tube="useExternalPlayer" @move="move" @play="play" @announce="announce" />
       <p v-else-if="playlist && !loading">La lista «Podcasts» está vacía.</p>
       <p v-else-if="playlist === null && !loading && !loadError">No se encontró una lista llamada «Podcasts» en tu cuenta de YouTube.</p>
       <VideoPlayerDialog ref="player" @started="movePlayingToFirst" @closed="playingId = undefined">

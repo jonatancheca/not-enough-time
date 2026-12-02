@@ -763,7 +763,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             >
               Ver excluidos
             </button>
-            <search class="relative ml-auto w-full text-sm sm:w-56">
+            <div role="search" class="relative ml-auto w-full text-sm sm:w-56">
               <label for="channel-filter" class="sr-only">Filtrar por nombre del canal</label>
               <input
                 id="channel-filter" ref="rankingFilterInput" v-model="rankingFilter"
@@ -778,7 +778,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               >
                 <CircleX class="size-4" aria-hidden="true" />
               </button>
-            </search>
+            </div>
           </div>
           <p role="status" class="px-5 text-sm text-slate-600">
             <span class="sr-only">{{ rankingByName ? 'Canales ordenados por nombre.' : 'Canales ordenados por ranking.' }}</span>

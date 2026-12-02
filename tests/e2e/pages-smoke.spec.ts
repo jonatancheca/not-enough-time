@@ -264,7 +264,7 @@ test.describe('Media navigation', () => {
   })
 })
 
-routedPlayerTest('personal Podcasts moves a dropped episode before YouTube responds and restores it on failure', async ({ page }) => {
+routedPlayerTest('personal Podcasts remembers the player and restores a dropped episode if YouTube rejects the move', async ({ page }) => {
   let items = ['uno', 'dos']
   let manual = false
   const writes: unknown[] = []
@@ -281,6 +281,7 @@ routedPlayerTest('personal Podcasts moves a dropped episode before YouTube respo
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
   })
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
+  await page.context().route(episode.url, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'podcasts', clientId: 'fixture' }
   }))
@@ -322,6 +323,26 @@ routedPlayerTest('personal Podcasts moves a dropped episode before YouTube respo
   await expect(player.locator('time')).toHaveAttribute('datetime', episode.publishedAt)
   await expect(player.locator('time')).toHaveText('08/06/21')
   await expect(player).toHaveAccessibleDescription('Publicado el 08/06/21')
+
+  const heading = page.getByRole('heading', { name: 'Mis podcasts' })
+  const here = page.getByRole('button', { name: 'Abrir aquí', exact: true })
+  await expect(here).toBeVisible()
+  expect((await here.boundingBox())!.y).toBeGreaterThanOrEqual(await heading.evaluate((element) => element.getBoundingClientRect().bottom))
+  await here.click()
+  const external = page.getByRole('link', { name: 'Abrir en YouTube · dos' })
+  await expect(external).toHaveAttribute('href', episode.url)
+  const opened = page.waitForEvent('popup')
+  await external.click()
+  const popup = await opened
+  await expect(popup).toHaveURL(episode.url)
+  await popup.close()
+  await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
+  expect(writes).toEqual([])
+  await page.reload()
+  await expect(external).toBeVisible()
+  await page.getByRole('button', { name: 'Abrir en YouTube', exact: true }).click()
+  await expect(player).toBeVisible()
+
   const source = (await grip.boundingBox())!
   const target = (await rows.first().boundingBox())!
   const x = source.x + source.width / 2

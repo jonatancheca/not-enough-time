@@ -24,16 +24,8 @@ const consentUrl = ref('')
 const cancelConsent = shallowRef<(() => void) | null>(null)
 const sentinel = ref<HTMLElement>()
 const player = useTemplateRef('player')
-const mobilePlayerKey = 'not-enough-time:videos:mobile-player'
 const mobileLayout = ref(false)
 const useExternalPlayer = ref(true)
-
-function toggleMobilePlayer() {
-  useExternalPlayer.value = !useExternalPlayer.value
-  try {
-    localStorage.setItem(mobilePlayerKey, useExternalPlayer.value ? 'youtube' : 'here')
-  } catch { /* La elección sigue activa para esta visita. */ }
-}
 
 let cache = memoryCatalogCache()
 let cursor: CatalogCursor | undefined
@@ -271,10 +263,6 @@ onMounted(() => {
   updateLayout()
   mobile.addEventListener('change', updateLayout)
   onScopeDispose(() => mobile.removeEventListener('change', updateLayout))
-  try {
-    useExternalPlayer.value = localStorage.getItem(mobilePlayerKey) !== 'here'
-  } catch { /* YouTube es el destino inicial si el almacenamiento no está disponible. */ }
-
   if ('IntersectionObserver' in window) {
     observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) void load()
@@ -292,23 +280,17 @@ onScopeDispose(() => {
 <template>
   <WatchloadStartup v-if="startupState !== 'ready'" :error="startupState === 'error' ? error?.message : undefined" @retry="refresh" />
   <main v-else class="mx-auto max-w-7xl px-4 py-6 text-slate-800 sm:px-6">
-    <div v-if="mobileLayout && connected" class="mb-4">
-      <button
-        type="button" class="min-h-11 rounded-md border border-slate-300 px-4 font-semibold"
-        aria-describedby="mobile-player-hint" @click="toggleMobilePlayer"
-      >
-        {{ useExternalPlayer ? 'Abrir en YouTube' : 'Abrir aquí' }}
-      </button>
-      <span id="mobile-player-hint" class="sr-only">Destino actual de los vídeos. Pulsa para cambiarlo.</span>
-    </div>
-    <header class="mb-6 flex items-center justify-between gap-3 border-b border-slate-200 pb-5">
-      <div class="flex min-w-0 items-center gap-2 sm:gap-4">
-        <AppLogo />
-        <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
-          Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
-        </h1>
+    <header class="mb-6 border-b border-slate-200 pb-5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-2 sm:gap-4">
+          <AppLogo />
+          <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
+            Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
+          </h1>
+        </div>
+        <BackToDashboardLink />
       </div>
-      <BackToDashboardLink />
+      <YouTubePlaybackToggle v-show="mobileLayout && connected" v-model="useExternalPlayer" storage-key="videos:mobile-player" class="mt-4" />
     </header>
     <YoutubeConnectionPanel
       v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"

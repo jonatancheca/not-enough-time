@@ -3,7 +3,7 @@ import { ArrowUpToLine, GripVertical } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry } from '~/lib/podcasts'
 import { formatDuration } from '~/lib/watchload'
 
-const props = defineProps<{ entries: PodcastEntry[], busy: boolean }>()
+const props = defineProps<{ entries: PodcastEntry[], busy: boolean, openInYouTube: boolean }>()
 const emit = defineEmits<{
   move: [id: string, destination: PodcastDestination]
   play: [entry: PodcastEntry, event: MouseEvent]
@@ -14,6 +14,7 @@ const list = useTemplateRef('list')
 const publicationId = useId()
 const publicationDate = new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' })
 const picked = shallowRef<{ id: string, handle: HTMLElement }>()
+const playbackDisabled = computed(() => props.busy || Boolean(picked.value))
 const pickedTitle = computed(() => props.entries.find((entry) => entry.id === picked.value?.id)?.title)
 const draggingId = ref<string>()
 const dropBefore = ref<string | null>()
@@ -163,11 +164,13 @@ onBeforeUnmount(() => stopDrag())
         :class="{ 'drop-before': dropBefore === entry.id, 'dragged-episode': draggingId === entry.id, 'ring-2 ring-sky-600': picked?.id === entry.id }"
         :style="draggingId === entry.id ? { translate: `0 ${dragOffset}px` } : undefined"
       >
-        <button
-          v-if="entry.video" type="button" class="col-start-1 row-start-1 flex min-h-11 min-w-0 items-center gap-2 rounded text-left hover:underline sm:gap-4"
-          :aria-label="`Reproducir ${entry.title}`" :aria-disabled="busy || Boolean(picked)"
+        <component
+          :is="openInYouTube ? 'a' : 'button'" v-if="entry.video"
+          v-bind="openInYouTube ? { href: playbackDisabled ? undefined : entry.video.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
+          class="col-start-1 row-start-1 flex min-h-11 min-w-0 items-center gap-2 rounded text-left hover:underline sm:gap-4"
+          :aria-label="openInYouTube ? `Abrir en YouTube · ${entry.title}` : `Reproducir ${entry.title}`" :aria-disabled="playbackDisabled"
           :aria-describedby="`${publicationId}-${entry.id}`"
-          @click="!busy && !picked && emit('play', entry, $event)"
+          @click="!openInYouTube && !playbackDisabled && emit('play', entry, $event)"
         >
           <img :src="entry.video.thumbnailUrl" alt="" width="120" height="68" loading="lazy" class="aspect-video w-14 shrink-0 rounded bg-slate-200 object-cover sm:w-24">
           <span class="min-w-0">
@@ -179,7 +182,7 @@ onBeforeUnmount(() => stopDrag())
               </span>
             </span>
           </span>
-        </button>
+        </component>
         <p v-else class="col-start-1 row-start-1 min-w-0 break-words px-1 text-slate-600">{{ entry.title }} <span class="block text-sm">No se puede reproducir aquí.</span></p>
         <button
           type="button" class="col-start-1 row-start-2 inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded px-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-disabled:opacity-50 sm:col-start-2 sm:row-start-1"
