@@ -540,10 +540,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
           <nav aria-label="Vídeos, Shorts y podcasts" class="flex shrink-0 items-center gap-1 max-sm:portrait:min-w-0 max-sm:portrait:flex-1 md:gap-3">
             <NuxtLink
               v-for="link in mediaLinks" :key="link.to" :to="link.to" :aria-label="link.label"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-red-700 px-1 text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:flex-1 max-[375px]:portrait:px-0 min-[375px]:px-2.5 md:px-4"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-red-700 px-1 text-center text-sm font-semibold text-white hover:bg-red-800 max-sm:portrait:flex-1 max-sm:portrait:whitespace-normal max-[375px]:portrait:px-0 max-[360px]:portrait:text-xs min-[375px]:px-2.5 md:px-4"
             >
               <component :is="link.icon" class="hidden size-4 md:block" aria-hidden="true" />
-              <span class="md:hidden">{{ link.shortLabel }}</span><span class="hidden md:inline">{{ link.label }}</span>
+              <span class="max-sm:portrait:[overflow-wrap:anywhere] md:hidden">{{ link.shortLabel }}</span><span class="hidden md:inline">{{ link.label }}</span>
             </NuxtLink>
           </nav>
           <button
@@ -980,7 +980,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                       </button>
                     </div>
                   </div>
-                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [grid-area:hide]">
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [grid-area:hide] max-[360px]:gap-x-2 max-[360px]:text-xs">
                     <button
                       type="button" class="inline-flex min-h-9 items-center gap-1 text-slate-600 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
                       :disabled="savingVideos.has(video.id) || isRefreshing"

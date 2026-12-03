@@ -102,7 +102,9 @@ test.describe('Mis podcasts on a phone', () => {
     await expect(rows.nth(1)).toHaveAttribute('data-podcast-entry', 'science-old')
     await session.detach()
 
-    await row('dev-cache-2026').getByRole('button', { name: /^Reordenar / }).press('Enter')
+    const keyboardSource = row('dev-cache-2026').getByRole('button', { name: /^Reordenar / })
+    await expect(keyboardSource).toBeEnabled()
+    await keyboardSource.press('Enter')
     await row('prod-focus').getByRole('button', { name: /^Colocar antes de / }).press('Enter')
     await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'dev-cache-2026')
     await expect(row('dev-cache-2026').getByRole('button', { name: /^Reordenar / })).toBeFocused()

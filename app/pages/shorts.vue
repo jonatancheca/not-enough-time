@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
     </section>
 
     <div class="shorts-panel mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <header class="mb-4 flex flex-wrap items-center justify-between gap-3 portrait:grid portrait:grid-cols-[minmax(0,1fr)_max-content]">
         <h1 class="text-3xl font-semibold text-slate-950 max-[350px]:portrait:text-2xl">Mis Shorts</h1>
         <BackToDashboardLink show-label-in-portrait />
       </header>
