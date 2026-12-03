@@ -316,13 +316,13 @@ onScopeDispose(() => {
         <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="underline">Abrir autorización de Google</a>
         <button type="button" class="underline" @click="cancelConsent()">Cancelar autorización</button>
       </div>
-      <ul class="grid gap-x-5 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <ul class="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <li v-for="video in cards" :key="video.id" class="min-w-0">
           <VideoCatalogCardHeader
             :video="video" :channel="video.channelTitle || channels.get(video.channelId)"
             :open-in-youtube="mobileLayout ? mobileExternalPlayer : desktopExternalPlayer" @play="player?.open(video, $event)"
           />
-          <div class="video-actions grid grid-cols-2 text-sm font-normal">
+          <div class="video-actions grid grid-cols-2 gap-y-3 text-sm font-normal">
             <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">
               <CircleX class="size-4 shrink-0" aria-hidden="true" /> No quiero verlo
             </button>
@@ -338,7 +338,7 @@ onScopeDispose(() => {
           </div>
         </li>
       </ul>
-      <div ref="sentinel" class="my-6 text-center">
+      <div ref="sentinel" class="mb-6 text-center" :class="cards.length ? 'mt-3' : 'mt-6'">
         <p v-if="loadError" role="alert">{{ loadError }}</p>
         <p v-if="loading" role="status">Cargando vídeos…</p>
         <button v-else-if="more" type="button" class="min-h-11 rounded border px-4 font-semibold" @click="load">

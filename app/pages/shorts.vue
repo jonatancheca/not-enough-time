@@ -348,8 +348,8 @@ onBeforeUnmount(() => {
 
     <div class="shorts-panel mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-3xl font-semibold text-slate-950">Mis Shorts</h1>
-        <BackToDashboardLink />
+        <h1 class="text-3xl font-semibold text-slate-950 max-[350px]:portrait:text-2xl">Mis Shorts</h1>
+        <BackToDashboardLink show-label-in-portrait />
       </header>
       <YoutubeConnectionPanel
         v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
@@ -398,8 +398,8 @@ onBeforeUnmount(() => {
                 {{ formatInteger(pending.length) }} {{ pending.length === 1 ? 'pendiente' : 'pendientes' }}
               </span>
             </div>
-            <p class="mt-2 text-sm text-slate-600">Tus suscripciones · Últimos 30 días · Más antiguos primero</p>
-            <div class="mt-4 flex flex-wrap gap-2">
+            <p class="mt-2 text-sm text-slate-600">Tus suscripciones · Últimos 30 días<span class="portrait:hidden"> · Más antiguos primero</span></p>
+            <div class="mt-4 flex flex-wrap gap-2 portrait:flex-col">
               <button type="button" class="queue-button" :disabled="voteBusy || resetting || refreshing || savingChannel" @click="refreshQueue">
                 <RefreshCw class="size-4 shrink-0" aria-hidden="true" /> {{ refreshing ? 'Actualizando…' : 'Actualizar' }}
               </button>

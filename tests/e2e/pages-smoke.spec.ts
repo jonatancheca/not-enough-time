@@ -250,13 +250,25 @@ test.describe('Media navigation', () => {
       const back = page.getByRole('link', { name: 'Volver al panel', exact: true })
       await expect(back).toHaveAttribute('href', basePath)
       await expect(back).toHaveCSS('border-top-width', '1px')
-      await expect(back.getByText('Volver al panel')).toBeVisible()
-      for (const viewport of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+      const label = back.getByText('Volver al panel')
+      await expect(label).toBeVisible()
+      const desktopWidth = (await back.boundingBox())!.width
+
+      for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
         await page.setViewportSize(viewport)
-        await expect(back.getByText('Volver al panel')).toBeHidden()
         await expect(back.locator('svg')).toBeVisible()
-        await expect(back).toHaveCSS('width', '44px')
         await expect(back).toHaveCSS('height', '44px')
+        if (route === './shorts/' && viewport.height > viewport.width) {
+          await expect(label).toBeVisible()
+          const button = (await back.boundingBox())!
+          const heading = (await page.getByRole('heading', { name: 'Mis Shorts', exact: true }).boundingBox())!
+          expect(button.width).toBeCloseTo(desktopWidth, 0)
+          expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
+          expect(Math.abs(button.y + button.height / 2 - heading.y - heading.height / 2)).toBeLessThan(2)
+        } else {
+          await expect(label).toBeHidden()
+          await expect(back).toHaveCSS('width', '44px')
+        }
       }
       await back.press('Enter')
       await expect(page.getByRole('heading', { name: 'Not Enough Time' })).toBeVisible()

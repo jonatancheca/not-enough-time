@@ -729,9 +729,10 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             · Actualizado {{ formatPublishedAt(data.generatedAt) }}
             <p class="mt-1">La franja roja superior muestra la cuota mensual y la verde inferior, el visto estimado del canal.</p>
           </div>
-          <div class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-3">
+          <div class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-3 portrait:grid portrait:grid-cols-[minmax(0,1fr)_auto] portrait:items-center">
             <ListPagination
               label="Paginación superior de canales"
+              class="portrait:col-span-full portrait:grid portrait:grid-cols-[auto_minmax(0,1fr)_auto] portrait:[&>span]:whitespace-normal portrait:[&>span]:text-center"
               :page="ranking.page"
               :page-count="ranking.pageCount"
               silent
@@ -739,7 +740,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             />
             <button
               type="button"
-              class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50"
+              class="inline-flex h-10 items-center gap-2 rounded-md border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50 portrait:h-auto portrait:min-h-10 portrait:justify-self-start portrait:py-1 portrait:text-left"
               :aria-pressed="rankingByName"
               :aria-disabled="rankingOrderBusy"
               @click="toggleRankingOrder"
@@ -749,7 +750,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </button>
             <button
               ref="newChannelsButton" type="button" :aria-pressed="newChannelsOnly"
-              class="h-10 rounded-md border px-3 text-sm font-semibold"
+              class="h-10 rounded-md border px-3 text-sm font-semibold portrait:justify-self-end"
               :class="newChannelsOnly ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
               @click="toggleChannelView('new')"
             >
@@ -757,13 +758,13 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             </button>
             <button
               ref="excludedChannelsButton" type="button" :aria-pressed="excludedChannelsOnly"
-              class="h-10 rounded-md border px-3 text-sm font-semibold"
+              class="h-10 rounded-md border px-3 text-sm font-semibold portrait:col-span-full portrait:justify-self-start"
               :class="excludedChannelsOnly ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
               @click="toggleChannelView('excluded')"
             >
               Ver excluidos
             </button>
-            <div role="search" class="relative ml-auto w-full text-sm sm:w-56">
+            <div role="search" class="relative ml-auto w-full text-sm portrait:col-span-full sm:landscape:w-56">
               <label for="channel-filter" class="sr-only">Filtrar por nombre del canal</label>
               <input
                 id="channel-filter" ref="rankingFilterInput" v-model="rankingFilter"
@@ -866,7 +867,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                 <ChevronDown class="ml-auto size-5 transition-transform group-open:rotate-180" aria-hidden="true" />
               </h2>
             </summary>
-            <div class="flex flex-wrap items-center gap-3 border-y border-slate-200 px-5 py-3">
+            <div class="flex flex-wrap items-center gap-3 border-y border-slate-200 px-5 py-3 portrait:grid">
               <div
                 class="grid grid-cols-3 rounded-md border border-slate-200 bg-slate-50 p-1"
                 role="group"
@@ -884,11 +885,15 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
                   {{ option.label }}
                 </button>
               </div>
-              <div class="flex flex-wrap gap-2" role="group" aria-label="Formato de vídeos recientes">
-                <div v-for="option in formatOptions" :key="option.key" class="inline-flex max-w-full items-center gap-2">
+              <div class="flex flex-wrap gap-2 portrait:grid portrait:grid-cols-3" role="group" aria-label="Formato de vídeos recientes">
+                <div
+                  v-for="option in formatOptions" :key="option.key"
+                  class="inline-flex max-w-full items-center gap-2"
+                  :class="{ 'portrait:col-span-full portrait:flex-wrap': option.key === 'hidden' }"
+                >
                   <button
                     type="button" :aria-pressed="selectedFormat === option.key"
-                    class="min-h-10 rounded-md border px-3 text-sm font-semibold"
+                    class="min-h-10 rounded-md border px-3 text-sm font-semibold portrait:flex-1 portrait:px-2"
                     :class="selectedFormat === option.key ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
                     @click="selectedFormat = option.key"
                   >
@@ -905,7 +910,7 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
               </div>
               <button
                 type="button"
-                class="min-h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:ml-auto"
+                class="min-h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:landscape:ml-auto"
                 :aria-pressed="includeLikedVideos"
                 :title="includeLikedVideos ? 'Ocultar vídeos con Me gusta' : 'Incluir vídeos con Me gusta'"
                 @click="includeLikedVideos = !includeLikedVideos"
