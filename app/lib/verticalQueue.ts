@@ -61,3 +61,13 @@ export function pendingVerticals(ordered: PublishedVideo[], progress: VerticalPr
   }
   return pending
 }
+
+export function currentShort(pending: PublishedVideo[], progress: VerticalProgress | null, liked: ShortPublication | null) {
+  const manual = manualShortMark(progress)
+  // A sync can insert older pending Shorts before the one already playing.
+  // Keep the position without advancing the watched boundary until Next.
+  if (progress && !progress.finished && progress.seconds > 0 && manual && (!liked || comparePublication(manual, liked) >= 0)) {
+    return pending.find((video) => video.id === progress.id) ?? pending[0]
+  }
+  return pending[0]
+}

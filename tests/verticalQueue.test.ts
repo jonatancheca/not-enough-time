@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cachedVerticalReference, getVerticalVideos, mergeVerticalProgress, pendingVerticals } from '../app/lib/verticalQueue'
+import { cachedVerticalReference, currentShort, getVerticalVideos, mergeVerticalProgress, pendingVerticals } from '../app/lib/verticalQueue'
 import type { PublishedVideo } from '../app/lib/youtubeTypes'
 
 const now = new Date('2026-11-30T12:00:00Z')
@@ -47,6 +47,19 @@ describe('vertical queue', () => {
     expect(cachedVerticalReference(ordered)).toBe(newer)
     expect(pendingVerticals(ordered, saved, newer)).toEqual([next])
     expect(pendingVerticals(ordered, saved, older)).toEqual([newer, next])
+  })
+
+  it('resumes playback only while Next still sets the boundary and the Short remains available', () => {
+    const at = (hour: number) => video(String(hour), 0, { publishedAt: `2026-11-29T${hour}:00:00Z` })
+    const [older, manual, newer, inserted, playing, next] = [at(10), at(11), at(12), at(13), at(14), at(15)]
+    const progress = { ...playing, seconds: 17, finished: false, watchedThrough: manual }
+    const resume = (liked: PublishedVideo, available = [older, manual, newer, inserted, playing, next]) =>
+      currentShort(pendingVerticals(available, progress, liked), progress, liked)
+    expect(resume(older)).toBe(playing)
+    expect(resume(older, [older, manual, inserted, next])).toBe(inserted)
+    expect(resume(newer)).toBe(inserted)
+    expect(resume(playing)).toBe(next)
+    expect(resume(next)).toBeUndefined()
   })
 
   it('resumes a liked current video, then preserves pending videos with the same timestamp', () => {

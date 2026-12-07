@@ -4,7 +4,7 @@ import { includesCategory, onlyShorts } from '~/lib/contentRules'
 import { formatInteger } from '~/lib/watchload'
 import { createYouTubeActions } from '~/lib/youtubeVote'
 import {
-  cachedVerticalReference, getVerticalVideos, laterPublication, latestLikedShort, manualShortMark, mergeVerticalProgress, pendingVerticals,
+  cachedVerticalReference, currentShort, getVerticalVideos, laterPublication, latestLikedShort, manualShortMark, mergeVerticalProgress, pendingVerticals,
   type VerticalProgress
 } from '~/lib/verticalQueue'
 import { readVerticalProgress, verticalProgressKey } from '~/lib/verticalProgress'
@@ -129,7 +129,8 @@ const pending = computed(() => ready.value ? pendingVerticals(videos.value, prog
 const current = computed(() => {
   if (!ready.value) return undefined
   const previousId = review.value === null ? undefined : history.value[review.value]
-  return videos.value.find((video) => video.id === previousId) ?? pending.value[0]
+  return videos.value.find((video) => video.id === previousId)
+    ?? currentShort(pending.value, progress.value, playbackReference.value ?? null)
 })
 const channel = computed(() => snapshot.value?.subscriptions.find((item) => item.id === current.value?.channelId))
 function hasLike(video: PublishedVideo) {

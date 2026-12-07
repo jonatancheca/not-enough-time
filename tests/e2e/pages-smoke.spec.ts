@@ -793,6 +793,18 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
   await ranking.getByRole('button', { name: 'Detalles estimación' }).click()
   await expect(ranking.getByText(/2 min pendientes. Shorts vistos hasta/).locator('time')).toHaveAttribute('datetime', expected.publishedAt)
   progress.seconds = 17
+  await test.step('cold start resumes after Next even if sync fills a gap before the playing Short', async () => {
+    await page.route('**/shorts/', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+    })
+    videos.push(video('late-arrival', 40))
+    await page.goto('./shorts/')
+    await expect(title).toHaveText(saved.id)
+    await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)
+    expect(progress.watchedThrough?.id).toBe(expected.id)
+    videos.pop()
+  })
   await visitVerticals()
   await expect(page.locator('#playing-title')).toHaveText(saved.id)
   await expect(page.locator('iframe[title^="Reproductor"]')).toHaveAttribute('src', /[?&]start=17(&|$)/)

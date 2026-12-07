@@ -87,6 +87,9 @@ _Evitar_: Último vídeo visto estimado, último Short publicado
 **Marca de avance de Shorts**:
 Short hasta el que la persona ha avanzado con «Siguiente». Al restablecer la fecha del último visto, la marca pasa al Short disponible con «Me gusta» de publicación más reciente.
 
+**Short actual**:
+Short que la persona dejó en reproducción y puede retomar en el segundo guardado mientras la marca de avance siga siendo la referencia. Reproducirlo a medias no lo marca como visto.
+
 **Cola de Shorts**:
 Secuencia de Shorts disponibles de los canales suscritos, del más antiguo al más reciente y con un orden estable entre publicaciones simultáneas. Continúa después del Short de referencia y conserva el punto de reproducción del Short actual hasta que la persona decide avanzar.
 _Evitar_: Tiempo pendiente estimado por canal
