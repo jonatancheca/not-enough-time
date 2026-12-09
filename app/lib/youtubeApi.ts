@@ -76,6 +76,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
   setVideoLiked(videoId: string, liked: boolean, options?: YouTubeRequestOptions): Promise<void>
   addToPlaylist(title: VideoPlaylist, videoId: string, options?: YouTubeRequestOptions): Promise<void>
   podcastPlaylist(options?: YouTubeRequestOptions): Promise<PodcastPlaylist | null>
+  removePodcast(itemId: string, options?: YouTubeRequestOptions): Promise<void>
   movePodcast(playlistId: string, itemId: string, destination: PodcastDestination, options?: YouTubeRequestOptions): Promise<PodcastPlaylist>
   getVerticalReference(videoIds: string[], options?: YouTubeRequestOptions): Promise<VerticalLike | null>
 } {
@@ -225,13 +226,14 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
 
   async function readPodcastPlaylist(playlistId: string, options?: YouTubeRequestOptions): Promise<PodcastPlaylist> {
     const entries = await podcastEntries(playlistId, options)
-    const videos = await listVideoDetails(entries.flatMap(({ videoId }) => videoId ?? []), options)
+    const ids = entries.flatMap(({ videoId }) => videoId ?? [])
+    const [videos, likes] = await Promise.all([listVideoDetails(ids, options), getVideoLikes(ids, options)])
     const byId = new Map(videos.map((video) => [video.id, video]))
     return {
       id: playlistId,
       entries: entries.map(({ id, videoId, title }) => {
         const video = videoId ? byId.get(videoId) ?? null : null
-        return { id, videoId, title: video?.title ?? title, video }
+        return { id, videoId, title: video?.title ?? title, video, likedByMe: videoId ? likes.get(videoId) : undefined }
       })
     }
   }
@@ -255,6 +257,14 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     return readPodcastPlaylist(playlistId, options)
   }
 
+  async function deletePlaylistItem(itemId: string, options?: YouTubeRequestOptions) {
+    try {
+      await send('DELETE', 'playlistItems', { id: itemId }, options)
+    } catch (error) {
+      if (!(error instanceof YouTubeApiError && error.status === 404 && error.reason === 'playlistItemNotFound')) throw error
+    }
+  }
+
   async function removeFromWatchLater(videoId: string, options?: YouTubeRequestOptions) {
     const matches = (await findPlaylists(options))['watch later - propia']
     if (matches.length > 1) throw new Error('Tienes varias listas «watch later - propia». Dales nombres distintos.')
@@ -267,13 +277,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
       for (const item of page.items) if (isRecord(item) && typeof item.id === 'string') entries.add(item.id)
       pageToken = page.nextPageToken
     } while (pageToken)
-    for (const id of entries) {
-      try {
-        await send('DELETE', 'playlistItems', { id }, options)
-      } catch (error) {
-        if (!(error instanceof YouTubeApiError && error.status === 404 && error.reason === 'playlistItemNotFound')) throw error
-      }
-    }
+    for (const id of entries) await deletePlaylistItem(id, options)
   }
 
   async function addToPlaylist(title: VideoPlaylist, videoId: string, requestOptions?: YouTubeRequestOptions) {
@@ -553,6 +557,7 @@ export function createYouTubeApiClient(options: YouTubeApiClientOptions): YouTub
     playlistPage,
     podcastPlaylist,
     movePodcast,
+    removePodcast: deletePlaylistItem,
     removeFromWatchLater,
     setVideoLiked,
     addToPlaylist,

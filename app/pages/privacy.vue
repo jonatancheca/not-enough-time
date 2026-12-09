@@ -80,7 +80,7 @@ useSeoMeta({
             <p class="mt-3">
               Al votar en Mis Shorts o Mis vídeos, o guardar en una lista desde Vídeos recientes o Mis vídeos, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto, añadir el vídeo a la lista elegida o reordenar un episodio en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
-              Mis vídeos consulta el contenido de «Podcasts» y «watch later - propia». Dar «Me gusta» desde una tarjeta retira el vídeo de «watch later - propia» si estaba guardado. Mis podcasts consulta y reordena tu lista «Podcasts» en YouTube. Al empezar a reproducir un episodio en Mis podcasts, se mueve al primer puesto de la lista con el permiso de escritura de YouTube.
+              Mis vídeos consulta el contenido de «Podcasts» y «watch later - propia». Dar «Me gusta» desde una tarjeta retira el vídeo de «watch later - propia» si estaba guardado. Mis podcasts consulta tu lista «Podcasts» y los «Me gusta» para mostrar los episodios pendientes. Puedes reordenar o retirar episodios de la lista de YouTube con el permiso de escritura. Al empezar a reproducir un episodio en Mis podcasts, se mueve al primer puesto de la lista con el permiso de escritura de YouTube.
               El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual. Al pulsar «Siguiente», guarda el identificador y la fecha de publicación del Short que dejas para estimar qué Shorts has visto.
             </p>
             <p v-if="personal" class="mt-3">

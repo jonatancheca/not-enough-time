@@ -241,22 +241,33 @@ export function changeMockPlaylist(title: VideoPlaylist, id: string, add: boolea
 
 export function createMockYouTubeClient(now = new Date()): YouTubeClient & CatalogClient & {
   podcastPlaylist(): Promise<PodcastPlaylist>
+  removePodcast(itemId: string): Promise<void>
   movePodcast(playlistId: string, itemId: string, destination: PodcastDestination): Promise<PodcastPlaylist>
 } {
   const videos = buildVideos(now)
 
+  async function getVideoLikes(videoIds: string[]) {
+    const likedIds = new Set(['dev-testing', 'history-archive', ...mockVerticalLikes().map((vote) => vote.id)])
+    return new Map(videoIds.map((id) => [id, likedIds.has(id)]))
+  }
+
   async function podcastPlaylist(): Promise<PodcastPlaylist> {
+    const ids = mockPlaylist('Podcasts')
+    const likes = await getVideoLikes(ids)
     return {
       id: 'Podcasts',
-      entries: mockPlaylist('Podcasts').map((id) => {
+      entries: ids.map((id) => {
         const video = videos.find((candidate) => candidate.id === id) ?? null
-        return { id, videoId: id, title: video?.title ?? 'Episodio no disponible', video }
+        return { id, videoId: id, title: video?.title ?? 'Episodio no disponible', video, likedByMe: likes.get(id) }
       })
     }
   }
 
   return {
     podcastPlaylist,
+    async removePodcast(itemId) {
+      changeMockPlaylist('Podcasts', itemId, false)
+    },
     async movePodcast(_playlistId, itemId, destination) {
       const { entries } = await podcastPlaylist()
       const { from, to } = podcastMovePositions(entries, itemId, destination)
@@ -293,10 +304,7 @@ export function createMockYouTubeClient(now = new Date()): YouTubeClient & Catal
           .toSorted((left, right) => new Date(right.publishedAt).getTime() - new Date(left.publishedAt).getTime())
       )
     },
-    async getVideoLikes(videoIds) {
-      const likedIds = new Set(['dev-testing', 'history-archive', ...mockVerticalLikes().map((vote) => vote.id)])
-      return new Map(videoIds.map((id) => [id, likedIds.has(id)]))
-    },
+    getVideoLikes,
     async listVerticalLikes(videoIds) {
       const eligible = new Set(videoIds)
       return mockVerticalLikes().filter((vote) => eligible.has(vote.id))

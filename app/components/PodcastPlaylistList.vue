@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpToLine, GripVertical } from '@lucide/vue'
+import { ArrowUpToLine, GripVertical, Trash2 } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry } from '~/lib/podcasts'
 import { formatDuration } from '~/lib/watchload'
 
@@ -8,6 +8,7 @@ const emit = defineEmits<{
   move: [id: string, destination: PodcastDestination]
   play: [entry: PodcastEntry, event: MouseEvent]
   announce: [message: string]
+  remove: [entry: PodcastEntry, trigger: HTMLElement]
 }>()
 
 const list = useTemplateRef('list')
@@ -160,7 +161,7 @@ onBeforeUnmount(() => stopDrag())
     <TransitionGroup tag="ol" name="episode" class="relative space-y-3" :class="{ 'drop-at-end': dropBefore === null }" aria-label="Episodios de Podcasts">
       <li
         v-for="(entry, index) in entries" :key="entry.id" :data-podcast-entry="entry.id"
-        class="episode-row relative grid min-w-0 scroll-my-3 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg border border-slate-200 bg-white p-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-3 sm:p-3"
+        class="episode-row relative grid min-w-0 scroll-my-3 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-lg border border-slate-200 bg-white p-2 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:gap-3 sm:p-3"
         :class="{ 'drop-before': dropBefore === entry.id, 'dragged-episode': draggingId === entry.id, 'ring-2 ring-sky-600': picked?.id === entry.id }"
         :style="draggingId === entry.id ? { translate: `0 ${dragOffset}px` } : undefined"
       >
@@ -193,7 +194,7 @@ onBeforeUnmount(() => stopDrag())
           <ArrowUpToLine class="size-4" aria-hidden="true" />Mover al primero
         </button>
         <button
-          type="button" class="drag-handle col-start-2 row-span-2 row-start-1 grid size-11 place-items-center rounded text-slate-700 hover:bg-slate-100 aria-disabled:opacity-50 sm:col-start-3 sm:row-span-1"
+          type="button" class="drag-handle col-start-2 row-span-3 row-start-1 grid size-11 place-items-center rounded text-slate-700 hover:bg-slate-100 aria-disabled:opacity-50 sm:col-start-4 sm:row-span-1"
           :aria-label="picked && picked.id !== entry.id ? `Colocar antes de ${entry.title}` : `Reordenar ${entry.title}`"
           :aria-pressed="picked?.id === entry.id ? true : undefined"
           :aria-disabled="busy || entries.length < 2 || (!picked && !entry.videoId)"
@@ -201,6 +202,13 @@ onBeforeUnmount(() => stopDrag())
           @pointerup="stopDrag" @pointercancel="stopDrag" @lostpointercapture="stopDrag"
         >
           <GripVertical class="size-5" aria-hidden="true" />
+        </button>
+        <button
+          type="button" class="col-start-1 row-start-3 inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded px-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-disabled:opacity-50 sm:col-start-3 sm:row-start-1"
+          :aria-label="`Retirar · ${entry.title}`" :aria-disabled="busy || Boolean(picked) || Boolean(draggingId)"
+          @click="!busy && !picked && !draggingId && emit('remove', entry, $event.currentTarget as HTMLElement)"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />Retirar
         </button>
       </li>
     </TransitionGroup>

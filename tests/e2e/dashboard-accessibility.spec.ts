@@ -71,6 +71,39 @@ test('Mis podcasts keeps playlist order and moves an episode only after playback
   await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
 })
 
+test('Mis podcasts hides liked episodes and removes entries only after confirmation', async ({ page }) => {
+  await page.addInitScript(() => {
+    const key = 'not-enough-time:mock-list:Podcasts'
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify(['prod-focus', 'science-solar', 'science-old']))
+    }
+  })
+  await page.goto('./podcasts/')
+  const rows = page.getByRole('listitem')
+  const order = () => rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-podcast-entry')))
+  const refresh = page.getByRole('button', { name: 'Actualizar lista' })
+  const remove = rows.last().getByRole('button', { name: /^Retirar · / })
+  const dialog = page.getByRole('dialog', { name: '¿Retirar episodio?' })
+  await expect.poll(order).toEqual(['prod-focus', 'science-old'])
+
+  await remove.click()
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
+  expect(await order()).toEqual(['prod-focus', 'science-old'])
+
+  await remove.click()
+  await dialog.getByRole('button', { name: 'Retirar', exact: true }).click()
+  await expect.poll(order).toEqual(['prod-focus'])
+  await expect(page.getByRole('heading', { name: 'Mis podcasts' })).toBeFocused()
+
+  await page.evaluate(() => localStorage.setItem('not-enough-time:mock-vertical-likes', '[]'))
+  await refresh.click()
+  await expect.poll(order).toEqual(['prod-focus', 'science-solar'])
+  await page.reload()
+  await expect.poll(order).toEqual(['prod-focus', 'science-solar'])
+})
+
 test.describe('Mis podcasts on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 568 } })
 

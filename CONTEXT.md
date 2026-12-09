@@ -104,4 +104,4 @@ Elección entre YouTube y el reproductor de «Mis vídeos» al pulsar una tarjet
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».
 
 **Mis podcasts**
-Vista de los episodios guardados en la lista «Podcasts» del canal propio de YouTube. Comparte el orden de esa lista y lleva al primer puesto el episodio que empieza a reproducirse en la vista.
+Vista de los episodios guardados en la lista «Podcasts» del canal propio de YouTube. Muestra los episodios sin «Me gusta» en el orden de esa lista. Al empezar a reproducir un episodio en la vista, pasa al primer puesto de la lista. Retirar un episodio lo quita de la lista de YouTube.

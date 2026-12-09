@@ -6,16 +6,24 @@ import { createYouTubeActions } from '~/lib/youtubeVote'
 
 useSeoMeta({ title: 'Mis podcasts · Not Enough Time' })
 
-const { startupState, accountId, auth, personal, mockMode, podcastPlaylist, error, refresh, voteClientId,
+const { startupState, accountId, auth, personal, mockMode, podcastPlaylist, invalidateCatalogLists, error, refresh, voteClientId,
   requestVoteToken, disconnectAccount } = useYoutubeWatchload(true, true)
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const owner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
 const playlist = shallowRef<PodcastPlaylist | null>()
+const visibleEntries = computed(() => playlist.value?.entries.filter((entry) => entry.likedByMe !== true) ?? [])
 const player = useTemplateRef('player')
+const heading = useTemplateRef('heading')
+const removeDialog = useTemplateRef('removeDialog')
+const removeTitleId = useId()
+const removeDescriptionId = useId()
+const pendingRemoval = shallowRef<{ entry: PodcastEntry, trigger: HTMLElement }>()
 const useExternalPlayer = ref(false)
 const playingId = ref<string>()
 const loading = ref(false)
-const busy = ref(false)
+const operation = ref<'move' | 'remove'>()
+const busy = computed(() => Boolean(operation.value))
+const busyMessage = computed(() => operation.value === 'remove' ? 'Retirando el episodio de YouTube…' : 'Guardando el orden en YouTube…')
 const loadError = ref('')
 const actionError = ref('')
 const notice = ref('')
@@ -78,7 +86,7 @@ async function move(id: string, destination: PodcastDestination) {
   const generation = session
   const ownerId = owner.value
   const entry = entries[from]!
-  busy.value = true
+  operation.value = 'move'
   actionError.value = ''
   announce('')
   const reordered = entries.toSpliced(from, 1)
@@ -99,7 +107,53 @@ async function move(id: string, destination: PodcastDestination) {
       ? 'Elige el orden manual en la lista «Podcasts» de YouTube para poder mover episodios.'
       : cause instanceof Error ? cause.message : 'No se pudo guardar el orden en YouTube.'
   } finally {
-    if (session === generation) busy.value = false
+    if (session === generation) operation.value = undefined
+  }
+}
+
+async function askToRemove(entry: PodcastEntry, trigger: HTMLElement) {
+  if (!owner.value || busy.value || loading.value || pendingRemoval.value || !removeDialog.value) return
+  pendingRemoval.value = { entry, trigger }
+  await nextTick()
+  if (pendingRemoval.value?.entry === entry) removeDialog.value?.showModal()
+}
+
+async function finishRemoval() {
+  const removal = pendingRemoval.value
+  pendingRemoval.value = undefined
+  const dialog = removeDialog.value
+  if (!dialog) return
+  const confirmed = dialog.returnValue === 'remove'
+  dialog.returnValue = ''
+
+  const ownerId = owner.value
+  const previous = playlist.value
+  if (!confirmed || !removal || !ownerId || !previous || busy.value || loading.value) return
+  const { entry, trigger } = removal
+  const generation = session
+  operation.value = 'remove'
+  actionError.value = ''
+  announce('')
+  try {
+    if (import.meta.dev && mockMode) {
+      await (await import('~/lib/youtubeMock')).createMockYouTubeClient().removePodcast(entry.id)
+    } else {
+      await youtubeActions().removePodcast(ownerId, entry.id)
+    }
+    if (session !== generation) return
+    if (document.activeElement === trigger || document.activeElement === document.body) {
+      heading.value?.focus()
+    }
+    playlist.value = { ...previous, entries: previous.entries.filter(({ id }) => id !== entry.id) }
+    announce(`«${entry.title}» se retiró de la lista «Podcasts».`)
+    await invalidateCatalogLists?.()
+  } catch (cause) {
+    if (session !== generation) return
+    actionError.value = playlist.value === previous
+      ? cause instanceof Error ? cause.message : 'No se pudo retirar el episodio de YouTube.'
+      : 'Se retiró el episodio, pero no se pudo actualizar «Mis vídeos».'
+  } finally {
+    if (session === generation) operation.value = undefined
   }
 }
 
@@ -121,7 +175,9 @@ function reset() {
   actions = undefined
   playlist.value = undefined
   loading.value = false
-  busy.value = false
+  operation.value = undefined
+  pendingRemoval.value = undefined
+  removeDialog.value?.close()
   loadError.value = ''
   actionError.value = ''
   announce('')
@@ -150,7 +206,7 @@ onScopeDispose(() => {
     <header class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-slate-200 pb-5">
       <div class="flex min-w-0 flex-1 items-center gap-3">
         <AppLogo />
-        <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
+        <h1 ref="heading" tabindex="-1" class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
       </div>
       <BackToDashboardLink />
       <div v-if="connected" class="flex shrink-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:basis-auto lg:flex-nowrap lg:gap-3">
@@ -169,20 +225,28 @@ onScopeDispose(() => {
       <p v-if="loadError" role="alert" class="mb-3 text-red-800">{{ loadError }}</p>
       <template v-if="!playingId">
         <p v-if="actionError" role="alert" class="mb-3 text-red-800">{{ actionError }}</p>
-        <p v-if="busy" role="status" class="mb-3">Guardando el orden en YouTube…</p>
+        <p v-if="busy" role="status" class="mb-3">{{ busyMessage }}</p>
         <div v-if="cancelConsent" class="mb-3 flex flex-wrap gap-4 rounded-md border bg-white px-3 text-sm">
           <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center underline">Abrir autorización de Google</a>
           <button type="button" class="min-h-11 underline" @click="cancelConsent()">Cancelar autorización</button>
         </div>
       </template>
       <p role="status" class="sr-only">{{ notice }}</p>
-      <PodcastPlaylistList v-if="playlist?.entries.length" :entries="playlist.entries" :busy="busy || loading" :open-in-you-tube="useExternalPlayer" @move="move" @play="play" @announce="announce" />
-      <p v-else-if="playlist && !loading">La lista «Podcasts» está vacía.</p>
+      <PodcastPlaylistList v-if="visibleEntries.length" :entries="visibleEntries" :busy="busy || loading" :open-in-you-tube="useExternalPlayer" @move="move" @play="play" @announce="announce" @remove="askToRemove" />
+      <p v-else-if="playlist && !loading">{{ playlist.entries.length ? 'Todos los episodios tienen «Me gusta».' : 'La lista «Podcasts» está vacía.' }}</p>
       <p v-else-if="playlist === null && !loading && !loadError">No se encontró una lista llamada «Podcasts» en tu cuenta de YouTube.</p>
+      <dialog ref="removeDialog" :aria-labelledby="removeTitleId" :aria-describedby="removeDescriptionId" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/60" @close="finishRemoval">
+        <h2 :id="removeTitleId" class="text-lg font-bold">¿Retirar episodio?</h2>
+        <p :id="removeDescriptionId" class="mt-2 break-words">«{{ pendingRemoval?.entry.title }}» se quitará de la lista «Podcasts» de YouTube.</p>
+        <form method="dialog" class="mt-4 flex flex-wrap justify-end gap-2">
+          <button value="cancel" autofocus class="min-h-11 rounded px-3 font-semibold hover:bg-slate-100">Cancelar</button>
+          <button value="remove" class="min-h-11 rounded bg-red-700 px-3 font-semibold text-white hover:bg-red-800">Retirar</button>
+        </form>
+      </dialog>
       <VideoPlayerDialog ref="player" @started="movePlayingToFirst" @closed="playingId = undefined">
         <template #footer>
           <div v-if="busy || actionError" class="flex flex-wrap items-center gap-x-4 bg-slate-950 px-4 text-sm text-white">
-            <p v-if="busy" role="status" class="py-2">Guardando el orden en YouTube…</p>
+            <p v-if="busy" role="status" class="py-2">{{ busyMessage }}</p>
             <p v-if="actionError" role="alert" class="py-2">{{ actionError }}</p>
             <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center underline">Abrir autorización de Google</a>
             <button v-if="cancelConsent" type="button" class="min-h-11 underline" @click="cancelConsent()">Cancelar autorización</button>

@@ -292,16 +292,30 @@ describe('YouTube Data API client', () => {
     expect(writes).toEqual([{ snippet: { playlistId: 'pod-list', resourceId: { kind: 'youtube#video', videoId: 'episode' } } }])
   })
 
-  it('keeps playlist positions and moves just the selected entry when a podcast appears twice', async () => {
+  it('reads ratings and moves or removes only the selected entry when a podcast appears twice', async () => {
     const playlist = [
       { id: 'one', videoId: 'episode', title: 'Episodio' },
       { id: 'private', videoId: 'unavailable', title: 'Vídeo privado' },
       { id: 'two', videoId: 'episode', title: 'Episodio' }
     ]
     const writes: unknown[] = []
+    const removals: string[] = []
     const fetcher = vi.fn<typeof fetch>(async (input, init) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/playlists')) return jsonResponse({ items: [{ id: 'pod-list', snippet: { title: 'Podcasts' } }] })
+      if (url.pathname.endsWith('/getRating')) {
+        expect(url.searchParams.get('id')).toBe('episode,unavailable')
+        return jsonResponse({ items: [{ videoId: 'episode', rating: 'like' }] })
+      }
+      if (init?.method === 'DELETE') {
+        expect(url.pathname).toBe('/youtube/v3/playlistItems')
+        const id = url.searchParams.get('id')!
+        removals.push(id)
+        const index = playlist.findIndex((entry) => entry.id === id)
+        if (index === -1) return jsonResponse({ error: { errors: [{ reason: 'playlistItemNotFound' }] } }, 404)
+        playlist.splice(index, 1)
+        return new Response(null, { status: 204 })
+      }
       if (url.pathname.endsWith('/videos')) return jsonResponse({ items: [videoItem('episode')] })
       if (init?.method === 'PUT') {
         const body = JSON.parse(String(init.body))
@@ -318,6 +332,7 @@ describe('YouTube Data API client', () => {
     const client = createClient(fetcher)
     const initial = await client.podcastPlaylist()
     expect(initial?.entries.map(({ id }) => id)).toEqual(['one', 'private', 'two'])
+    expect(initial?.entries.map(({ likedByMe }) => likedByMe)).toEqual([true, undefined, true])
     expect(initial?.entries[1]).toMatchObject({ title: 'Vídeo privado', video: null })
 
     expect((await client.movePodcast('pod-list', 'two', 'first')).entries.map(({ id }) => id)).toEqual(['two', 'one', 'private'])
@@ -326,6 +341,11 @@ describe('YouTube Data API client', () => {
     expect(writes).toEqual([0, 2].map((position) => ({
       id: 'two', snippet: { playlistId: 'pod-list', position, resourceId: { kind: 'youtube#video', videoId: 'episode' } }
     })))
+
+    await client.removePodcast('two')
+    await client.removePodcast('two')
+    expect(removals).toEqual(['two', 'two'])
+    expect(playlist.map(({ id }) => id)).toEqual(['one', 'private'])
   })
 
   it.each([[true, 'like'], [false, 'none']] as const)('sets liked to %s using the YouTube rating %s', async (liked, rating) => {

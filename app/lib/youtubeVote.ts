@@ -84,6 +84,7 @@ export function createYouTubeActions(
     removeFromWatchLater: (accountId: string, videoId: string) => run(accountId, (client) => client.removeFromWatchLater(videoId, options)),
     addToPlaylist: (accountId: string, title: VideoPlaylist, videoId: string) =>
       run(accountId, (client) => client.addToPlaylist(title, videoId, options)),
+    removePodcast: (accountId: string, itemId: string) => run(accountId, (client) => client.removePodcast(itemId, options)),
     movePodcast: (accountId: string, playlistId: string, itemId: string, destination: PodcastDestination) =>
       run(accountId, (client) => client.movePodcast(playlistId, itemId, destination, options)),
     close() {

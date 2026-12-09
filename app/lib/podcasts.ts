@@ -5,6 +5,7 @@ export interface PodcastEntry {
   videoId: string | null
   title: string
   video: PublishedVideo | null
+  likedByMe?: boolean
 }
 
 export interface PodcastPlaylist {
