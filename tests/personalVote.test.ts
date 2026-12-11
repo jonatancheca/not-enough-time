@@ -107,7 +107,7 @@ it.each(['owner', 'other-channel', 'denied', 'reconnected'])('delivers only a va
   expect((await call(oldLink)).headers.get('location')).toBe(start.headers.get('location'))
   const url = new URL(start.headers.get('location')!)
   expect(url.searchParams.get('scope')).toBe(YOUTUBE_VOTE_SCOPE)
-  expect(url.searchParams.get('access_type')).toBe('online')
+  expect(url.searchParams.get('access_type')).toBe('offline')
   expect(url.searchParams.get('redirect_uri')).toBe(origin + '/api/personal/callback')
   expect(url.href).not.toContain(ticket)
   const cookie = reopened.headers.get('set-cookie')!
@@ -155,6 +155,60 @@ it.each(['owner', 'other-channel', 'denied', 'reconnected'])('delivers only a va
   expect(exchange).toHaveBeenCalledTimes(allowed ? 1 : 0)
   expect(await (await poll()).json()).toEqual({ grant: null })
   expect(personalDb().prepare('SELECT credential FROM connection').get()?.credential).toBe('read-grant')
+})
+
+it('remembers write consent across visits and asks again on use after expiry or revocation', async () => {
+  const requestGrant = () => call('vote-prepare', {
+    method: 'POST', headers: { 'x-net-generation': generation, 'content-type': 'application/json' },
+    body: JSON.stringify({ ticket: randomUUID(), reuse: true })
+  })
+  const day = 86400_000
+  const grantedAt = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(grantedAt)
+  const db = personalDb()
+  let refreshStatus = 200
+  const fetcher = vi.fn(async (input: string | URL, init: RequestInit) => {
+    if (String(input).startsWith('https://www.googleapis.com/youtube/v3/channels')) return Response.json({ items: [{ id: 'owner' }] })
+    const fields = init.body as URLSearchParams
+    if (fields.get('grant_type') === 'authorization_code') {
+      return Response.json({ access_token: 'initial', refresh_token: 'renewable', scope: YOUTUBE_VOTE_SCOPE })
+    }
+    expect(fields.get('refresh_token')).toBe('renewable')
+    return refreshStatus === 200
+      ? Response.json({ access_token: 'renewed', expires_in: 3600 })
+      : Response.json({ error: refreshStatus === 400 ? 'invalid_grant' : 'temporarily_unavailable' }, { status: refreshStatus })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  try {
+    const { url } = await (await requestGrant()).json()
+    const handoff = await call(url.replace('/api/personal/', ''))
+    const state = new URL(handoff.headers.get('location')!).searchParams.get('state')
+    const cookie = handoff.headers.get('set-cookie')!.split(';')[0]!
+    expect((await call('callback?code=ok&state=' + state, { headers: { cookie } })).status).toBe(200)
+    const saved = db.prepare('SELECT * FROM youtube_write_grant WHERE owner=?').get('owner')!
+    expect(saved).toMatchObject({ granted_at: grantedAt, expires_at: grantedAt + 7 * day })
+    expect(saved.credential).not.toBe('renewable')
+
+    clock.mockReturnValue(grantedAt + 7 * day - 5000)
+    expect(await (await requestGrant()).json()).toEqual({ grant: { access_token: 'renewed', scope: YOUTUBE_VOTE_SCOPE, expires_in: 5 } })
+    refreshStatus = 503
+    expect((await requestGrant()).status).toBe(502)
+    expect(db.prepare('SELECT 1 FROM youtube_write_grant').get()).toBeTruthy()
+    refreshStatus = 400
+    expect(await (await requestGrant()).json()).toMatchObject({ url: expect.stringContaining('vote-consent') })
+    expect(db.prepare('SELECT 1 FROM youtube_write_grant').get()).toBeUndefined()
+    expect(db.prepare('SELECT credential FROM connection WHERE owner=?').get('owner')?.credential).toBe('read-grant')
+
+    db.prepare('INSERT INTO youtube_write_grant(owner,credential,granted_at,expires_at) VALUES(?,?,?,?)')
+      .run('owner', saved.credential!, grantedAt, grantedAt + 7 * day)
+    clock.mockReturnValue(grantedAt + 7 * day)
+    fetcher.mockClear()
+    expect(await (await requestGrant()).json()).toMatchObject({ url: expect.stringContaining('vote-consent') })
+    expect(fetcher).not.toHaveBeenCalled()
+  } finally {
+    clock.mockRestore()
+    db.exec('DELETE FROM youtube_write_grant')
+  }
 })
 
 it('rejects an oversized reference before contacting YouTube', async () => {

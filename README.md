@@ -100,7 +100,7 @@ En **Google Auth Platform** del mismo proyecto:
 Consulta la documentación oficial sobre [audiencia y usuarios de prueba](https://support.google.com/cloud/answer/15549945)
 y el [token model de Google Identity Services](https://developers.google.com/identity/oauth2/web/guides/use-token-model).
 Testing admite como máximo 100 usuarios añadidos explícitamente. Las
-autorizaciones de scopes no básicos caducan a los 7 días. Estos límites no
+autorizaciones de scopes no básicos caducan a los 7 días. En el servidor personal, la primera acción de escritura solicita permiso. El mismo perfil puede reutilizarlo para votos, listas y podcasts desde cualquier dispositivo hasta que caduque o Google lo invalide. Estos límites no
 equivalen a una verificación para lanzamiento público.
 
 ### 3. Crear el OAuth Client ID web

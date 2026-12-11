@@ -341,7 +341,7 @@ onScopeDispose(() => {
       <button v-for="id in pending" v-show="!busy" :key="id" class="min-h-11 underline" type="button" @click="vote(id)">
         Completar retirada de «watch later - propia» · {{ id }}
       </button>
-      <div v-if="cancelConsent" class="sticky top-2 z-10 flex flex-wrap gap-4 rounded-md border bg-white p-3 shadow">
+      <div v-if="cancelConsent && (!personal || consentUrl)" class="sticky top-2 z-10 flex flex-wrap gap-4 rounded-md border bg-white p-3 shadow">
         <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="underline">Abrir autorización de Google</a>
         <button type="button" class="underline" @click="cancelConsent()">Cancelar autorización</button>
       </div>

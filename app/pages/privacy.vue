@@ -86,7 +86,7 @@ useSeoMeta({
             <p v-if="personal" class="mt-3">
               El servidor conserva en SQLite las páginas del mosaico, las pertenencias a estas listas y los votos consultados. La caché se reutiliza durante una hora y se purga a los 30 días.
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.
-              Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube. Al autorizar un voto, el servidor conserva el token de escritura en memoria hasta que lo recoge el reproductor o pasan diez minutos.
+              Así mantiene la conexión entre visitas y obtiene tokens de acceso temporales para consultar YouTube. La primera vez que modificas YouTube, el servidor guarda también la credencial de renovación de escritura cifrada y la fecha del permiso. Puedes reutilizarlo desde tus dispositivos hasta siete días. Si caduca o Google lo revoca antes, la siguiente acción de escritura te pedirá autorización.
             </p>
             <p v-else class="mt-3">
               En la edición estática, el navegador consulta YouTube con un token de lectura temporal.

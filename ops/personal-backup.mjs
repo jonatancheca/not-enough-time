@@ -81,6 +81,10 @@ async function filterProfiles(filename, credentialFor) {
   const db = new DatabaseSync(filename)
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; BEGIN')
+    // A snapshot cannot establish whether a separate write grant is still authorized.
+    if (db.prepare('SELECT 1 FROM sqlite_schema WHERE type=? AND name=?').get('table', 'youtube_write_grant')) {
+      db.exec('DELETE FROM youtube_write_grant')
+    }
     const rows = db.prepare('SELECT profile, owner, generation, credential FROM connection').all()
     for (const row of rows) {
       const credential = await credentialFor(row)

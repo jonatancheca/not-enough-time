@@ -44,13 +44,13 @@ export const personalStateCookieOptions = (event: H3Event) => ({
   sameSite: 'lax' as const, maxAge: PERSONAL_STATE_MAX_AGE_SECONDS
 })
 
-export function googleAuthorizationUrl(event: H3Event, state: string, verifier: string, scope: string, offline: boolean) {
+export function googleAuthorizationUrl(event: H3Event, state: string, verifier: string, scope: string) {
   const google = personalGoogle()
   if (!google) throw createError({ statusCode: 503, statusMessage: 'Google OAuth pending configuration' })
   const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
   url.search = new URLSearchParams({
     client_id: google.client_id, redirect_uri: redirectUri(event), response_type: 'code',
-    scope, access_type: offline ? 'offline' : 'online', prompt: offline ? 'consent' : 'select_account',
+    scope, access_type: 'offline', prompt: 'consent',
     state, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url')
   }).toString()
   return url.href
@@ -65,10 +65,10 @@ export function personalAuthorization(event: H3Event) {
   const profile = event.context.personalProfile
   const state = connectionState(profile, readConnection(personalDb(), profile)?.generation, verifier)
   setCookie(event, stateCookie, state + '.' + verifier, personalStateCookieOptions(event))
-  return { url: googleAuthorizationUrl(event, state, verifier, YOUTUBE_READONLY_SCOPE, true) }
+  return { url: googleAuthorizationUrl(event, state, verifier, YOUTUBE_READONLY_SCOPE) }
 }
 
-interface TokenReply { access_token?: string, expires_in?: number, refresh_token?: string, error?: string, scope?: string }
+interface TokenReply { access_token?: string, expires_in?: number, refresh_token?: string, refresh_token_expires_in?: number, error?: string, scope?: string }
 async function exchange(fields: Record<string, string>) {
   const google = personalGoogle()
   if (!google) throw createError({ statusCode: 503 })
@@ -79,7 +79,15 @@ async function exchange(fields: Record<string, string>) {
   if (!response.ok || !result.access_token) {
     throw createError({ statusCode: result.error === 'invalid_grant' ? 401 : 502, statusMessage: 'Google authorization failed' })
   }
-  return { access: result.access_token, scope: result.scope, refresh: result.refresh_token, expires: Date.now() + Number(result.expires_in ?? 3600) * 1000 }
+  return { access: result.access_token, scope: result.scope, refresh: result.refresh_token, refreshLifetime: result.refresh_token_expires_in, expires: Date.now() + Number(result.expires_in ?? 3600) * 1000 }
+}
+
+export function encryptRefreshToken(value: string) {
+  return sealToken(value, key())
+}
+
+export function refreshPersonalToken(credential: string) {
+  return exchange({ grant_type: 'refresh_token', refresh_token: openToken(credential, key()) })
 }
 
 export function exchangePersonalCode(event: H3Event, code: string, verifier: string) {
@@ -103,7 +111,7 @@ export async function personalCallback(event: H3Event) {
   if (before?.generation !== current?.generation || (current && current.owner !== owner)) {
     return sendRedirect(event, '/?youtube=account', 303)
   }
-  const encrypted = token.refresh ? sealToken(token.refresh, key()) : current?.credential
+  const encrypted = token.refresh ? encryptRefreshToken(token.refresh) : current?.credential
   if (!encrypted) throw createError({ statusCode: 409, statusMessage: 'Google did not grant offline access' })
   const generation = randomUUID()
   const saved = db.prepare(`INSERT INTO connection(profile,owner,generation,credential) VALUES(?,?,?,?)
@@ -132,10 +140,10 @@ export async function accessToken(c: Connection): Promise<string> {
   if (!c.credential) throw createError({ statusCode: 401 })
   const pending = refreshing.get(c.generation)
   if (pending) return pending
-  const promise = exchange({ grant_type: 'refresh_token', refresh_token: openToken(c.credential, key()) })
+  const promise = refreshPersonalToken(c.credential)
     .then((token) => {
       if (readConnection(personalDb(), c.profile)?.generation !== c.generation) throw createError({ statusCode: 409 })
-      if (token.refresh) personalDb().prepare('UPDATE connection SET credential=? WHERE generation=?').run(sealToken(token.refresh, key()), c.generation)
+      if (token.refresh) personalDb().prepare('UPDATE connection SET credential=? WHERE generation=?').run(encryptRefreshToken(token.refresh), c.generation)
       access.set(c.generation, { value: token.access, expires: token.expires })
       return token.access
     })
@@ -181,9 +189,12 @@ export async function personalSnapshot(c: Connection, force: boolean) {
 }
 
 export async function clearPersonalConnection(c: Connection) {
-  if (c.credential) {
+  const writeGrant = personalDb().prepare('SELECT credential FROM youtube_write_grant WHERE owner=?').get(c.owner)
+  const credentials = new Set([c.credential, writeGrant && String(writeGrant.credential)])
+  for (const credential of credentials) {
+    if (!credential) continue
     const response = await fetch('https://oauth2.googleapis.com/revoke', {
-      method: 'POST', body: new URLSearchParams({ token: openToken(c.credential, key()) }), signal: AbortSignal.timeout(15000)
+      method: 'POST', body: new URLSearchParams({ token: openToken(credential, key()) }), signal: AbortSignal.timeout(15000)
     })
     if (!response.ok && response.status !== 400) throw createError({ statusCode: 502, statusMessage: 'Google revocation failed' })
   }

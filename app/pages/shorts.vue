@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
         <a v-if="cancelConsent && voteConsentUrl" :href="voteConsentUrl" target="_blank" rel="noopener noreferrer" class="play-button mt-2 px-3">
           Abrir autorización de Google
         </a>
-        <button v-if="cancelConsent" type="button" class="play-button mt-2 px-3" @click="cancelConsent()">
+        <button v-if="cancelConsent && (!personal || voteConsentUrl)" type="button" class="play-button mt-2 px-3" @click="cancelConsent()">
           Cancelar autorización
         </button>
         <p v-if="voteError" role="alert" class="mt-2 text-sm">{{ voteError }}</p>

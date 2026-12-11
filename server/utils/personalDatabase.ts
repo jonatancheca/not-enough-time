@@ -86,6 +86,10 @@ export function openPersonalDatabase(filename: string, legacyProfile?: string) {
       db.exec('DROP TABLE connection; ALTER TABLE profile_connection RENAME TO connection')
       if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Hay datos personales sin conexión asociada.')
     }
+    db.exec(`CREATE TABLE IF NOT EXISTS youtube_write_grant (
+      owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
+      credential TEXT NOT NULL, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+    )`)
     db.exec('COMMIT; PRAGMA foreign_keys=ON;')
   } catch (error) {
     db.close()

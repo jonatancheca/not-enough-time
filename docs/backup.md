@@ -43,7 +43,7 @@ tmp=$(mktemp -d)
 node "$data/backup-tools/ops/personal-backup.mjs" restore "$tmp/$name" "$tmp/recovered.sqlite3" --current "$data/personal.sqlite3"
 ```
 
-Una conexión borrada o reemplazada después de la copia queda fuera. Cada conexión admitida recupera su credencial vigente. Si la credencial ya se invalidó, se conservan sus ajustes y se eliminan sus cachés. El comando comprueba la integridad del resultado.
+Una conexión borrada o reemplazada después de la copia queda fuera. Cada conexión admitida recupera su credencial de lectura vigente. Tras restaurar, la primera acción de escritura vuelve a solicitar permiso. Si la credencial ya se invalidó, se conservan sus ajustes y se eliminan sus cachés. El comando comprueba la integridad del resultado.
 
 ## Pérdida total del servidor
 

@@ -4,13 +4,15 @@ import { YOUTUBE_VOTE_SCOPE } from '../../app/lib/youtubeAuth'
 import { createYouTubeApiClient } from '../../app/lib/youtubeApi'
 import { withYoutubeCapacity } from './personalLimits'
 import { readConnection, type Connection } from './personalDatabase'
-import { exchangePersonalCode, googleAuthorizationUrl, personalDb, personalStateCookieOptions, PERSONAL_STATE_MAX_AGE_SECONDS } from './personalYoutube'
+import { encryptRefreshToken, refreshPersonalToken, exchangePersonalCode, googleAuthorizationUrl, personalDb, personalStateCookieOptions, PERSONAL_STATE_MAX_AGE_SECONDS } from './personalYoutube'
 
 // Only the originating player has the ticket. Google and the consent window see its digest.
 function voteState(ticket: unknown) {
   if (typeof ticket !== 'string' || !/^[0-9a-f-]{36}$/.test(ticket)) throw createError({ statusCode: 400 })
   return 'vote-' + createHash('sha256').update(ticket).digest('hex')
 }
+
+const weekMs = 7 * 24 * 60 * 60 * 1000
 
 type VoteResult = { error: string } | { access_token: string, scope: string, expires: number }
 const launchLifetimeMs = 120_000
@@ -52,6 +54,47 @@ function registerVoteConsent(ticket: unknown, connection: Connection) {
   return launch
 }
 
+// Share a refresh in flight when two devices request a token for the same connection.
+const renewals = new Map<string, Promise<Awaited<ReturnType<typeof refreshPersonalToken>>>>()
+
+export async function savedPersonalVoteGrant(connection: Connection) {
+  const db = personalDb()
+  const row = db.prepare('SELECT credential, expires_at FROM youtube_write_grant WHERE owner=?').get(connection.owner)
+  if (!row) return null
+  const credential = String(row.credential)
+  const discard = () => db.prepare('DELETE FROM youtube_write_grant WHERE owner=? AND credential=?').run(connection.owner, credential)
+  const expiresAt = Number(row.expires_at)
+  if (expiresAt <= Date.now()) {
+    discard()
+    return null
+  }
+
+  let pending = renewals.get(connection.generation)
+  if (!pending) {
+    pending = withYoutubeCapacity(connection.profile, () => refreshPersonalToken(credential))
+      .finally(() => renewals.delete(connection.generation))
+    renewals.set(connection.generation, pending)
+  }
+  let token
+  try {
+    token = await pending
+  } catch (error) {
+    if ((error as { statusCode?: number }).statusCode !== 401) throw error
+    discard()
+    return null
+  }
+  const current = readConnection(db, connection.profile)
+  if (!current?.credential || current.generation !== connection.generation) throw createError({ statusCode: 409 })
+  const seconds = Math.floor((Math.min(expiresAt, token.expires) - Date.now()) / 1000)
+  if (seconds <= 0 || (token.scope !== undefined && !token.scope.split(/\s+/).includes(YOUTUBE_VOTE_SCOPE))) {
+    discard()
+    return null
+  }
+  if (token.refresh) db.prepare('UPDATE youtube_write_grant SET credential=? WHERE owner=? AND credential=?')
+    .run(encryptRefreshToken(token.refresh), connection.owner, credential)
+  return { access_token: token.access, scope: YOUTUBE_VOTE_SCOPE, expires_in: seconds }
+}
+
 export function preparePersonalVoteConsent(ticket: unknown, connection: Connection) {
   return { url: '/api/personal/vote-consent/' + registerVoteConsent(ticket, connection) }
 }
@@ -74,7 +117,7 @@ export function openPersonalVoteConsent(event: H3Event, launch: unknown) {
   const { generation, state, verifier } = attempt
   const options = personalStateCookieOptions(event)
   setCookie(event, (options.secure ? '__Secure-' : '') + state, [generation, verifier, launch].join('.'), options)
-  return sendRedirect(event, googleAuthorizationUrl(event, state, verifier, YOUTUBE_VOTE_SCOPE, false), 303)
+  return sendRedirect(event, googleAuthorizationUrl(event, state, verifier, YOUTUBE_VOTE_SCOPE), 303)
 }
 
 export async function startPersonalVoteConsent(event: H3Event) {
@@ -101,6 +144,7 @@ export async function finishPersonalVoteConsent(event: H3Event, state: string) {
 
   const { code } = getQuery(event)
   const denied = { error: 'Google no concedió el permiso para votar.' }
+  let saved: { credential: string, grantedAt: number, expiresAt: number } | undefined
   let result: VoteResult = denied
   if (typeof code === 'string') {
     try {
@@ -110,7 +154,12 @@ export async function finishPersonalVoteConsent(event: H3Event, state: string) {
         const client = createYouTubeApiClient({ getAccessToken: () => token.access })
         const channel = await client.getMyChannelId({ signal: AbortSignal.timeout(15000) })
         if (channel !== connection.owner) return { error: 'Elige la misma cuenta de YouTube que abriste en la aplicación.' }
-        return { access_token: token.access, scope: token.scope, expires: token.expires }
+        const grantedAt = Date.now()
+        const expiresAt = grantedAt + Math.min(weekMs, (token.refreshLifetime ?? weekMs / 1000) * 1000)
+        if (token.refresh && expiresAt > grantedAt) {
+          saved = { credential: encryptRefreshToken(token.refresh), grantedAt, expiresAt }
+        }
+        return { access_token: token.access, scope: token.scope, expires: Math.min(token.expires, expiresAt) }
       })
     } catch {
       result = { error: 'No se pudo completar la autorización de Google. Vuelve a intentarlo.' }
@@ -122,6 +171,11 @@ export async function finishPersonalVoteConsent(event: H3Event, state: string) {
     return retryVotePage(event, 409)
   }
   if (attempts.get(profile)?.get(launch) !== attempt) return retryVotePage(event, 410)
+  if (saved && !('error' in result)) {
+    personalDb().prepare(`INSERT INTO youtube_write_grant(owner,credential,granted_at,expires_at) VALUES(?,?,?,?)
+      ON CONFLICT(owner) DO UPDATE SET credential=excluded.credential,granted_at=excluded.granted_at,expires_at=excluded.expires_at`)
+      .run(current.owner, saved.credential, saved.grantedAt, saved.expiresAt)
+  }
   attempt.result = result
   clearTimeout(attempt.timer)
   attempt.timer = setTimeout(() => forgetAttempt(profile, launch), options.maxAge * 1000).unref()

@@ -118,7 +118,7 @@ La interfaz y la documentación deben mantener visibles estos puntos:
 
 - la aplicación usa YouTube API Services;
 - el historial de reproducción no se consulta;
-- el servidor personal guarda el token de renovación cifrado en SQLite y el navegador conserva el token de escritura durante la sesión;
+- el servidor personal guarda cifradas las credenciales de renovación de lectura y escritura en SQLite. El permiso de escritura se solicita al usarlo y se reutiliza hasta siete días. El navegador recibe un token de acceso temporal;
 - los controles de desconexión y borrado explican qué datos se eliminan en cada edición;
 - el usuario puede revocar acceso desde la aplicación y desde su cuenta Google;
 - la privacidad enlaza la Política de privacidad de Google;

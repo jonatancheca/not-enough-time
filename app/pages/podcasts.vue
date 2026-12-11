@@ -252,7 +252,7 @@ onScopeDispose(() => {
       <template v-if="!playingId">
         <p v-if="actionError" role="alert" class="mb-3 text-red-800">{{ actionError }}</p>
         <p v-if="busy" role="status" class="mb-3">{{ busyMessage }}</p>
-        <div v-if="cancelConsent" class="mb-3 flex flex-wrap gap-4 rounded-md border bg-white px-3 text-sm">
+        <div v-if="cancelConsent && (!personal || consentUrl)" class="mb-3 flex flex-wrap gap-4 rounded-md border bg-white px-3 text-sm">
           <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center underline">Abrir autorización de Google</a>
           <button type="button" class="min-h-11 underline" @click="cancelConsent()">Cancelar autorización</button>
         </div>
@@ -275,7 +275,7 @@ onScopeDispose(() => {
             <p v-if="busy" role="status" class="py-2">{{ busyMessage }}</p>
             <p v-if="actionError" role="alert" class="py-2">{{ actionError }}</p>
             <a v-if="consentUrl" :href="consentUrl" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center underline">Abrir autorización de Google</a>
-            <button v-if="cancelConsent" type="button" class="min-h-11 underline" @click="cancelConsent()">Cancelar autorización</button>
+            <button v-if="cancelConsent && (!personal || consentUrl)" type="button" class="min-h-11 underline" @click="cancelConsent()">Cancelar autorización</button>
             <button v-if="actionError" type="button" class="min-h-11 underline" @click="movePlayingToFirst">Mover al primero</button>
           </div>
         </template>

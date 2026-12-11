@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { maxReferenceVideos, withYoutubeCapacity } from '../../utils/personalLimits'
 import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
-import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
+import { finishPersonalVoteConsent, preparePersonalVoteConsent, savedPersonalVoteGrant, takePersonalVoteGrant } from '../../utils/personalVote'
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { resetToLikedShort } from '../../../app/lib/verticalQueue'
 import { createYouTubeApiClient, YouTubeApiError } from '../../../app/lib/youtubeApi'
@@ -72,8 +72,13 @@ export default defineEventHandler(async (event) => {
     case 'videos':
       if (body.cursor != null && !validId(body.cursor)) throw invalid()
       return withYoutubeCapacity(c.profile, () => personalVideoCatalog(c, body.cursor))
-    case 'vote-prepare':
+    case 'vote-prepare': {
+      if (body.reuse === true) {
+        const grant = await savedPersonalVoteGrant(c)
+        if (grant) return { grant }
+      }
       return preparePersonalVoteConsent(body.ticket, c)
+    }
     case 'vote-grant':
       return { grant: takePersonalVoteGrant(body.ticket, c) }
     case 'vertical-reference': {
