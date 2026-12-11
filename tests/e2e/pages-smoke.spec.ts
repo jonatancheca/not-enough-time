@@ -90,7 +90,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   await page.route('**/api/personal/session', async (route) => {
     await sessionGate
     if (!sessionAvailable) return route.fulfill({ status: 403 })
-    return route.fulfill({ json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test' } })
+    return route.fulfill({ json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test', profileKey: 'owner-profile' } })
   })
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => route.fulfill({
     json: {
@@ -295,7 +295,7 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
   await page.context().route(episode.url, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: 'connected', accountId: 'owner', generation: 'podcasts', clientId: 'fixture' }
+    json: { status: 'connected', accountId: 'owner', generation: 'podcasts', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
   await page.route('**/api/personal/podcasts', (route) => {
     expect(route.request().headers()['x-net-generation']).toBe('podcasts')
@@ -403,7 +403,7 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
   })
   await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: 'connected', accountId: 'owner', generation: 'mosaic', clientId: 'fixture' }
+    json: { status: 'connected', accountId: 'owner', generation: 'mosaic', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
   await page.route('**/api/personal/videos', (route) => {
     const { cursor } = route.request().postDataJSON()
@@ -530,7 +530,7 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
     } } } }`
   }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: 'connected', accountId: 'owner', generation: 'test', clientId: 'fixture' }
+    json: { status: 'connected', accountId: 'owner', generation: 'test', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
   await page.route('**/api/personal/dashboard', (route) => route.fulfill({
     json: {
@@ -610,6 +610,31 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
   await expect(pace).toContainText('2 min')
   await expect(periodCards.getByText('1,0 h', { exact: true })).toHaveCount(3)
   await expect(periodCards.getByText('2 vídeos sin descartar', { exact: true })).toHaveCount(3)
+
+  await test.step('discard is recovered after Cloudflare Access redirects an API request', async () => {
+    let restored = false
+    await page.route('**' + basePath, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+    })
+    await page.route('**/api/personal/hidden-video', async (route) => {
+      if (!restored) return route.fulfill({ status: 302, headers: { location: 'https://test.cloudflareaccess.com/login' } })
+      expect(route.request().headers()['x-requested-with']).toBe('XMLHttpRequest')
+      expect(route.request().postDataJSON()).toEqual({ id: 'first', hidden: true })
+      hidden.add('first')
+      discarded.add('first')
+      return route.fulfill({ json: hiddenSettings() })
+    })
+    await first.getByRole('button', { name: 'No quiero verlo' }).click()
+    const login = page.getByRole('button', { name: 'Volver a iniciar sesión' })
+    await expect(login).toBeVisible()
+    expect(discarded.has('first')).toBe(false)
+    restored = true
+    await login.click()
+    await expect.poll(() => discarded.has('first')).toBe(true)
+    await expect(login).toHaveCount(0)
+    await expect(first).toHaveCount(0)
+  })
 })
 
 routedPlayerTest('connected player reads subscriptions, asks to vote on demand and keeps navigation independent', async ({ page }) => {
@@ -746,7 +771,7 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
   await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: 'connected', accountId: 'owner', generation: 'test' }
+    json: { status: 'connected', accountId: 'owner', generation: 'test', profileKey: 'owner-profile' }
   }))
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => {
     if (!likesAvailable && route.request().method() === 'POST') return route.fulfill({ status: 503 })
@@ -835,7 +860,7 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     let approved: string | undefined
     let activeOwner = 'another-channel'
     await page.route('**/api/personal/session', (route) => route.fulfill({
-      json: { status: 'connected', accountId: activeOwner, generation: 'renewed' }
+      json: { status: 'connected', accountId: activeOwner, generation: 'renewed', profileKey: 'owner-profile' }
     }))
     await page.route('**/api/personal/vote-prepare', (route) => {
       expect(route.request().method()).toBe('POST')
@@ -902,6 +927,41 @@ routedPlayerTest('personal queue combines manual advances and likes by publicati
     await expect.poll(() => cached).toEqual(['like', 'none'])
     expect(votes).toEqual(['like', 'none'])
   })
+
+  await test.step('Next keeps moving while Access is expired and restores the latest mark', async () => {
+    await page.unroute('**/api/personal/session')
+    await page.route('**/api/personal/session', (route) => route.fulfill({
+      json: { status: 'connected', accountId: 'owner', generation: 'test', profileKey: 'owner-profile' }
+    }))
+    reference = { id: anchor.id, likedAt: published(3) }
+    progress = { id: anchor.id, publishedAt: anchor.publishedAt, seconds: 0, finished: true }
+    let expired = true
+    let rejected = 0
+    await page.route('**/api/personal/progress', (route) => {
+      if (expired) {
+        rejected++
+        return route.fulfill({ status: 401 })
+      }
+      progress = route.request().postDataJSON()
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto('./shorts/')
+    await expect(title).toHaveText(expected.id)
+    await expect.poll(() => rejected).toBeGreaterThan(0)
+    const login = page.getByRole('button', { name: 'Volver a iniciar sesión' })
+    await expect(login).toHaveCount(0)
+    await next.click()
+    await expect(title).toHaveText(saved.id)
+    await expect(login).toBeVisible()
+    await next.click()
+    await expect(title).toHaveText(newest.id)
+    expect(progress.id).toBe(anchor.id)
+    expired = false
+    await login.click()
+    await expect(title).toHaveText(newest.id)
+    await expect.poll(() => progress.watchedThrough?.id).toBe(saved.id)
+    await expect(login).toHaveCount(0)
+  })
 })
 
 test('partial vertical queue plays available videos and keeps its place when channels recover', async ({ page }) => {
@@ -931,7 +991,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
   await page.route('https://www.youtube.com/**', (route) => route.fulfill({ body: '' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
-    json: { status: 'connected', accountId: 'owner', generation: 'test' }
+    json: { status: 'connected', accountId: 'owner', generation: 'test', profileKey: 'owner-profile' }
   }))
   await page.route('**/api/personal/progress', (route) => {
     progress = route.request().postDataJSON()

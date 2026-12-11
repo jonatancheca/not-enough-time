@@ -3,6 +3,7 @@ import { CircleX, Clock3, Mic, ThumbsUp } from '@lucide/vue'
 import { useTimedUndo } from '~/composables/useTimedUndo'
 import { includesCategory } from '~/lib/contentRules'
 import { hiddenReason } from '~/lib/hiddenVideos'
+import { deferPersonalIntent, PersonalAccessExpired, resumePersonalIntents } from '~/lib/personalAccess'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from '~/lib/youtubeApi'
 import { createYouTubeActions } from '~/lib/youtubeVote'
 import { compareCatalogVideos, memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo, type HiddenReason } from '~/lib/videoCatalog'
@@ -69,7 +70,7 @@ function savePending(owner: string, ids: string[]) {
   else sessionStorage.removeItem(pendingKey(owner))
 }
 
-function restart() {
+function restart(loadImmediately = true) {
   epoch++
   cursor = undefined
   next = null
@@ -79,7 +80,7 @@ function restart() {
   more.value = true
   loading.value = false
   loadError.value = ''
-  if (accountId.value && connected.value) void load()
+  if (loadImmediately && accountId.value && connected.value) void load()
 }
 
 async function load() {
@@ -113,6 +114,9 @@ async function load() {
     cards.value = [...cards.value, ...batch.filter((video) => !seen.has(video.id))]
   } catch (cause) {
     if (epoch !== generation) return
+    if (catalogPage && cause instanceof PersonalAccessExpired) {
+      deferPersonalIntent(cause, 'videos-page', cards.value, next)
+    }
     resetRequired = (cause as { statusCode?: number }).statusCode === 410 || (cause instanceof YouTubeApiError && cause.reason === 'invalidPageToken')
     loadError.value = resetRequired
       ? 'La sesión de paginación ha caducado. Vuelve a cargar los vídeos.'
@@ -198,6 +202,8 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
     observeEnd()
   } catch (cause) {
     if (epoch === generation) {
+      if (playlist && !playlistChanged) deferPersonalIntent(cause, 'videos-action', { kind: 'playlist', video, playlist })
+      if (cause instanceof PersonalAccessExpired) return
       actionError.value = playlistChanged
         ? `YouTube ha actualizado «${playlist}», pero no se pudo guardar el cambio en la aplicación. Vuelve a intentarlo.`
         : cause instanceof Error ? cause.message : 'No se pudo guardar el cambio. Vuelve a intentarlo.'
@@ -216,6 +222,7 @@ async function vote(id: string) {
   notice.value = ''
   const actions = youtubeActions()
   let liked = pending.value.includes(id)
+  let writingCache = false
   try {
     if (!liked) {
       if (!mockMode) await actions.setLiked(owner, id, true)
@@ -226,6 +233,7 @@ async function vote(id: string) {
     }
     await removeFromWatchLater(owner, id)
     if (epoch !== generation) return
+    writingCache = true
     await setCachedVideoLike(owner, id, new Date().toISOString())
     if (epoch !== generation) return
     cache.invalidateLists()
@@ -235,15 +243,22 @@ async function vote(id: string) {
     await nextTick()
     observeEnd()
   } catch (cause) {
-    if (epoch === generation) actionError.value = liked
-      ? 'El «Me gusta» está guardado. Queda por completar la retirada o actualizar la caché.'
-      : cause instanceof Error ? cause.message : 'No se pudo registrar el «Me gusta».'
+    if (epoch === generation) {
+      if (cause instanceof PersonalAccessExpired) {
+        if (writingCache) savePending(owner, pending.value.filter((item) => item !== id))
+        else deferPersonalIntent(cause, 'videos-action', { kind: 'vote', id })
+        return
+      }
+      actionError.value = liked
+        ? 'El «Me gusta» está guardado. Queda por completar la retirada o actualizar la caché.'
+        : cause instanceof Error ? cause.message : 'No se pudo registrar el «Me gusta».'
+    }
   } finally {
     if (epoch === generation) busy.value = ''
   }
 }
 
-watch(() => startupState.value === 'ready' && connected.value ? accountId.value : null, (owner) => {
+watch(() => startupState.value === 'ready' && connected.value ? accountId.value : null, async (owner) => {
   voter?.close()
   voter = undefined
   void player.value?.close()
@@ -253,7 +268,21 @@ watch(() => startupState.value === 'ready' && connected.value ? accountId.value 
   removedIds.clear()
   clearUndos()
   pending.value = owner && import.meta.client ? JSON.parse(sessionStorage.getItem(pendingKey(owner)) ?? '[]') : []
-  restart()
+  restart(!personal)
+  if (personal && owner) {
+    const generation = epoch
+    const resumed = await resumePersonalIntents('videos-page', async (previous: CatalogVideo[], cursor: string | null) => {
+      cards.value = previous
+      next = cursor
+      await load()
+      if (resetRequired) restart()
+    })
+    if (epoch !== generation) return
+    if (!resumed) void load()
+    await resumePersonalIntents('videos-action', (
+      intent: { kind: 'playlist', video: CatalogVideo, playlist: VideoPlaylist } | { kind: 'vote', id: string }
+    ) => intent.kind === 'playlist' ? hideOrSave(intent.video, intent.playlist) : vote(intent.id))
+  }
 }, { immediate: true })
 watch(sentinel, observeEnd)
 onMounted(() => {

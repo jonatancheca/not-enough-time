@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CalendarDays, ExternalLink, EyeOff, ListVideo, RefreshCw, RotateCcw, SkipBack, SkipForward, ThumbsUp, TvMinimalPlay, Users } from '@lucide/vue'
 import { includesCategory, onlyShorts } from '~/lib/contentRules'
+import { deferPersonalIntent, PersonalAccessExpired, resumePersonalIntents } from '~/lib/personalAccess'
 import { formatInteger } from '~/lib/watchload'
 import { createYouTubeActions } from '~/lib/youtubeVote'
 import {
@@ -172,19 +173,19 @@ async function hideChannel(channelId: string) {
   }
 }
 
-function storeProgress(next: VerticalProgress) {
+function storeProgress(next: VerticalProgress, interactive = false) {
   if (!accountId.value || !connected.value) return
   progress.value = mergeVerticalProgress(progress.value, { ...next, resetId: progress.value?.resetId })
-  void saveProgress(progress.value).then(() => {
+  void saveProgress(progress.value, interactive).then(() => {
     storageFailed.value = false
-  }, () => {
-    storageFailed.value = true
+  }, (cause) => {
+    storageFailed.value = !(cause instanceof PersonalAccessExpired)
   })
 }
 
 function checkpoint(video: PublishedVideo, seconds: number, finished = false) {
   const reference = playbackReference.value ? { id: playbackReference.value.id } : null
-  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference })
+  storeProgress({ id: video.id, publishedAt: video.publishedAt, seconds, finished, reference }, finished)
 }
 
 watch([() => current.value?.id, () => progress.value?.resetId], () => {
@@ -207,7 +208,7 @@ function next() {
   if (review.value !== null) {
     if (progress.value) {
       const watchedThrough = laterPublication(manualShortMark(progress.value), { id: video.id, publishedAt: video.publishedAt })
-      storeProgress({ ...progress.value, watchedThrough })
+      storeProgress({ ...progress.value, watchedThrough }, true)
     }
     review.value = review.value + 1 < history.value.length ? review.value + 1 : null
     return
@@ -228,11 +229,14 @@ function previous() {
   autoplay.value = false
 }
 
-async function toggleLike() {
+function toggleLike() {
   const video = current.value
+  if (video) return setLike(video.id, !hasLike(video))
+}
+
+async function setLike(id: string, liked: boolean) {
   const owner = accountId.value
-  if (!video || !owner || voteBusy.value || resetting.value || refreshing.value) return
-  const nextLiked = !hasLike(video)
+  if (!owner || voteBusy.value || resetting.value || refreshing.value) return
   const request = requestVoteToken && ((signal: AbortSignal) => requestVoteToken(signal, (url) => {
     voteConsentUrl.value = url
   }))
@@ -247,15 +251,16 @@ async function toggleLike() {
   try {
     if (!mockMode) {
       if (!personal && !auth.getAccessToken()) throw new Error('Vuelve a autorizar la cuenta para votar.')
-      await session.setLiked(owner, video.id, nextLiked)
+      await session.setLiked(owner, id, liked)
     }
     if (session !== voter) return
     confirmed = true
-    const likedAt = nextLiked ? new Date(Math.floor(Date.now() / 1000) * 1000).toISOString() : null
-    sessionVotes.value.set(video.id, likedAt)
-    await setCachedVideoLike(owner, video.id, likedAt)
+    const likedAt = liked ? new Date(Math.floor(Date.now() / 1000) * 1000).toISOString() : null
+    sessionVotes.value.set(id, likedAt)
+    await setCachedVideoLike(owner, id, likedAt)
   } catch (cause) {
-    if (session === voter && current.value?.id === video.id) {
+    if (session === voter && !confirmed) deferPersonalIntent(cause, 'shorts-like', id, liked)
+    if (session === voter && current.value?.id === id && !(cause instanceof PersonalAccessExpired)) {
       voteError.value = confirmed
         ? 'YouTube confirmó el cambio, pero no se pudo guardar en la aplicación.'
         : cause instanceof Error ? cause.message : 'No se pudo registrar el voto.'
@@ -264,6 +269,10 @@ async function toggleLike() {
     if (session === voter) voteBusy.value = false
   }
 }
+
+watch(() => personal && ready.value && !refreshing.value, (available) => {
+  if (available) void resumePersonalIntents('shorts-like', setLike)
+})
 
 function restoreProgress(saved: VerticalProgress | null) {
   if (saved?.resetId !== progress.value?.resetId) {

@@ -346,7 +346,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
       if (!accountId.value || !saveDailyCapacityMinutes(accountId.value, minutes)) throw new Error('No se pudo guardar la capacidad diaria.')
       capacityMinutes.value = minutes
     },
-    saveProgress: async (progress: VerticalProgress) => {
+    saveProgress: async (progress: VerticalProgress, _interactive = false) => {
       if (!accountId.value || !writeVerticalProgress(accountId.value, progress)) throw new Error('No se pudo guardar la posición.')
     },
     async resetProgress(reference: ShortPublication) {

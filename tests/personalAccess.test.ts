@@ -36,8 +36,12 @@ it('selects each profile from its verified Access token', async () => {
     .setProtectedHeader({ alg: 'RS256' }).setIssuer(options.iss ?? issuer).setAudience(options.aud ?? audience)
     .setExpirationTime(options.exp ?? '1h').sign(options.key ?? keys.privateKey)
   const otherKeys = await generateKeyPair('RS256')
-  expect((await call()).status).toBe(403)
-  for (const invalid of [{ aud: 'other-app' }, { iss: 'https://other.example.test' }, { exp: 1 }, { key: otherKeys.privateKey }]) {
+  const missing = await call()
+  expect(missing.status).toBe(401)
+  expect(missing.headers.get('x-net-origin')).toBe('1')
+  expect((await missing.json()).statusMessage).toBe('Access session required')
+  expect((await call(await sign('owner@example.test', { exp: 1 }))).status).toBe(401)
+  for (const invalid of [{ aud: 'other-app' }, { iss: 'https://other.example.test' }, { key: otherKeys.privateKey }]) {
     expect((await call(await sign('owner@example.test', invalid))).status).toBe(403)
   }
   expect((await call(await sign())).status).toBe(403)

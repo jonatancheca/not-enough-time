@@ -72,17 +72,22 @@ test('personal SSR enforces Access and authorizes only its own inline scripts', 
     .setIssuer(access.NET_ACCESS_ISSUER).setAudience(access.NET_ACCESS_AUD).setExpirationTime('1m').sign(keys.privateKey)
   const headers = { 'cf-access-jwt-assertion': token }
   const sessionUrl = origin + '/api/personal/session'
-  assert.equal((await fetch(sessionUrl)).status, 403)
+  const anonymous = await fetch(sessionUrl)
+  assert.equal(anonymous.status, 401)
+  assert.equal(anonymous.headers.get('x-net-origin'), '1')
   const session = await fetch(sessionUrl, { headers })
   assert.equal(session.status, 200)
   assert.equal(session.headers.get('cache-control'), 'private, no-store')
-  const connect = (body) => fetch(origin + '/api/personal/connect', {
-    method: 'POST', headers: { ...headers, origin: access.NET_ORIGIN }, body
+  const { profileKey } = await session.json()
+  assert.match(profileKey, /^[a-f0-9]{64}$/)
+  const connect = (body, expectedProfile = profileKey) => fetch(origin + '/api/personal/connect', {
+    method: 'POST', headers: { ...headers, 'origin': access.NET_ORIGIN, 'x-net-profile': expectedProfile }, body
   })
   const oversized = Readable.toWeb(Readable.from([Buffer.alloc(32768), Buffer.alloc(32769)]))
   assert.equal((await fetch(origin + '/api/personal/connect', {
     method: 'POST', headers: { ...headers, origin: access.NET_ORIGIN }, body: oversized, duplex: 'half'
   })).status, 413)
+  assert.equal((await connect('{}', 'previous-profile')).status, 409)
   const authorization = await connect('{}')
   assert.equal(authorization.status, 200)
   assert.equal(new URL((await authorization.json()).url).hostname, 'accounts.google.com')

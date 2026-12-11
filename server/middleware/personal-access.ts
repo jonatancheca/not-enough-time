@@ -14,6 +14,7 @@ export default defineEventHandler(async (event) => {
     return
   }
   const api = event.path.startsWith('/api/personal/')
+  if (api) setHeader(event, 'X-NET-Origin', '1')
   if (api || !local) setHeader(event, 'Cache-Control', 'private, no-store')
   if (!local) {
     const nonce = randomBytes(18).toString('base64')
@@ -35,13 +36,16 @@ export default defineEventHandler(async (event) => {
     }
     const { issuer, audience } = access
     const token = getHeader(event, 'cf-access-jwt-assertion')
-    if (!token) throw createError({ statusCode: 403 })
+    if (!token) throw createError({ statusCode: 401, statusMessage: 'Access session required' })
     try {
       keys ??= createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer))
       const { payload } = await jwtVerify(token, keys, { issuer, audience, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })
       if (typeof payload.email !== 'string' || !payload.email.trim()) throw new Error()
       event.context.personalProfile = payload.email.trim().toLowerCase()
-    } catch {
+    } catch (cause) {
+      if ((cause as { code?: string })?.code === 'ERR_JWT_EXPIRED') {
+        throw createError({ statusCode: 401, statusMessage: 'Access session required' })
+      }
       throw createError({ statusCode: 403 })
     }
   } else {

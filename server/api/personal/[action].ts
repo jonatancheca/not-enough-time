@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { maxReferenceVideos, withYoutubeCapacity } from '../../utils/personalLimits'
 import { personalVideoCatalog } from '../../utils/personalVideoCatalog'
 import { finishPersonalVoteConsent, preparePersonalVoteConsent, takePersonalVoteGrant } from '../../utils/personalVote'
@@ -16,6 +17,11 @@ export default defineEventHandler(async (event) => {
     if (typeof state === 'string' && /^vote-[0-9a-f]{64}$/.test(state)) return finishPersonalVoteConsent(event, state)
     return withYoutubeCapacity(event.context.personalProfile, () => personalCallback(event))
   }
+  const expectedProfile = getHeader(event, 'x-net-profile')
+  const profileKey = expectedProfile !== undefined || action === 'session'
+    ? createHash('sha256').update(event.context.personalProfile).digest('hex')
+    : undefined
+  if (expectedProfile !== undefined && expectedProfile !== profileKey) throw createError({ statusCode: 409, statusMessage: 'Session changed' })
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 
   const db = personalDb()
@@ -24,7 +30,7 @@ export default defineEventHandler(async (event) => {
     const google = personalGoogle()
     return {
       status: !google ? 'missing_configuration' : !c ? 'disconnected' : c.credential ? 'connected' : 'expired',
-      accountId: c?.owner ?? null, generation: c?.generation ?? null, clientId: google?.client_id ?? ''
+      accountId: c?.owner ?? null, generation: c?.generation ?? null, clientId: google?.client_id ?? '', profileKey
     }
   }
   if (!c || getHeader(event, 'x-net-generation') !== c.generation) throw createError({ statusCode: 409, statusMessage: 'Session changed' })

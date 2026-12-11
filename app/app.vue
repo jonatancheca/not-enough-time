@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import iphoneScreens from '~~/shared/iphone-screens.json'
 import { applyTheme, themeStorageKey, type ThemePreference } from '~/lib/themePreference'
+import { personalAccessNeedsLogin, personalAccessNotice, renewPersonalAccess } from '~/lib/personalAccess'
+import { waitForPersonalSaves } from '~/composables/usePersonalWatchload'
 
 const theme = useState<ThemePreference>('theme-preference', () => 'system')
 
@@ -34,6 +36,10 @@ useHead({
 function syncTheme(event: StorageEvent) {
   if (event.key === null || event.key === themeStorageKey) theme.value = applyTheme(event.newValue)
 }
+async function renewSession() {
+  await waitForPersonalSaves()
+  renewPersonalAccess()
+}
 
 onMounted(() => {
   theme.value = applyTheme(document.documentElement.dataset.theme)
@@ -49,5 +55,13 @@ onBeforeUnmount(() => window.removeEventListener('storage', syncTheme))
 
 <template>
   <NuxtRouteAnnouncer />
+  <div class="pointer-events-none fixed inset-x-2 top-2 z-50 mx-auto max-w-lg">
+    <div :class="personalAccessNotice && 'pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3 text-slate-950 shadow-lg'">
+      <p role="status">{{ personalAccessNotice }}</p>
+      <button v-if="personalAccessNeedsLogin" type="button" class="rounded bg-red-700 px-3 py-2 text-white" @click="renewSession">
+        Volver a iniciar sesión
+      </button>
+    </div>
+  </div>
   <NuxtPage />
 </template>

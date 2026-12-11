@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RefreshCw } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry, type PodcastPlaylist } from '~/lib/podcasts'
+import { deferPersonalIntent, PersonalAccessExpired, resumePersonalIntents } from '~/lib/personalAccess'
 import { YouTubeApiError } from '~/lib/youtubeApi'
 import { createYouTubeActions } from '~/lib/youtubeVote'
 
@@ -81,6 +82,7 @@ async function move(id: string, destination: PodcastDestination) {
   if (!owner.value || !playlist.value || busy.value || loading.value) return
   const previous = playlist.value
   const { entries, id: playlistId } = previous
+  if (!entries.some((entry) => entry.id === id)) return
   const { from, to } = podcastMovePositions(entries, id, destination)
   if (from === to) return
   const generation = session
@@ -103,6 +105,10 @@ async function move(id: string, destination: PodcastDestination) {
   } catch (cause) {
     if (session !== generation) return
     playlist.value = previous
+    if (cause instanceof PersonalAccessExpired) {
+      deferPersonalIntent(cause, 'podcasts-action', { kind: 'move', id, destination })
+      return
+    }
     actionError.value = cause instanceof YouTubeApiError && cause.reason === 'manualSortRequired'
       ? 'Elige el orden manual en la lista «Podcasts» de YouTube para poder mover episodios.'
       : cause instanceof Error ? cause.message : 'No se pudo guardar el orden en YouTube.'
@@ -125,11 +131,13 @@ async function finishRemoval() {
   if (!dialog) return
   const confirmed = dialog.returnValue === 'remove'
   dialog.returnValue = ''
+  if (confirmed && removal) await remove(removal.entry, removal.trigger)
+}
 
+async function remove(entry: PodcastEntry, trigger?: HTMLElement) {
   const ownerId = owner.value
   const previous = playlist.value
-  if (!confirmed || !removal || !ownerId || !previous || busy.value || loading.value) return
-  const { entry, trigger } = removal
+  if (!ownerId || !previous || busy.value || loading.value) return
   const generation = session
   operation.value = 'remove'
   actionError.value = ''
@@ -149,6 +157,10 @@ async function finishRemoval() {
     await invalidateCatalogLists?.()
   } catch (cause) {
     if (session !== generation) return
+    if (cause instanceof PersonalAccessExpired) {
+      if (playlist.value === previous) deferPersonalIntent(cause, 'podcasts-action', { kind: 'remove', id: entry.id })
+      return
+    }
     actionError.value = playlist.value === previous
       ? cause instanceof Error ? cause.message : 'No se pudo retirar el episodio de YouTube.'
       : 'Se retiró el episodio, pero no se pudo actualizar «Mis vídeos».'
@@ -191,6 +203,20 @@ watch(owner, () => {
   reset()
   void load()
 }, { immediate: true })
+
+watch(() => personal && Boolean(playlist.value) && !loading.value, (available) => {
+  if (available) {
+    void resumePersonalIntents('podcasts-action', async (
+      intent: { kind: 'remove', id: string } | { kind: 'move', id: string, destination: PodcastDestination }
+    ) => {
+      if (intent.kind === 'move') await move(intent.id, intent.destination)
+      else {
+        const entry = playlist.value?.entries.find(({ id }) => id === intent.id)
+        if (entry) await remove(entry)
+      }
+    })
+  }
+})
 
 onScopeDispose(() => {
   session++
