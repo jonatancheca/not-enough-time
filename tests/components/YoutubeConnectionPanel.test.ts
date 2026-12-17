@@ -21,6 +21,23 @@ const global = {
 }
 
 describe('YouTube connection panel', () => {
+  it('offers Cloudflare logout only for a personal channel ownership conflict', async () => {
+    const wrapper = mount(YoutubeConnectionPanel, { global, props: { ...baseProps, personal: true } })
+    const logout = 'a[href="/cdn-cgi/access/logout"]'
+    expect(wrapper.find(logout).exists()).toBe(false)
+
+    await wrapper.setProps({ linkConflict: true })
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('ya está vinculado a otro perfil')
+    expect(alert.get(logout).text()).toBe('Cambiar cuenta de Cloudflare')
+    expect(alert.text()).not.toContain('@')
+
+    await wrapper.setProps({ personal: false })
+    expect(wrapper.find(logout).exists()).toBe(false)
+    await wrapper.setProps({ personal: true, linkConflict: false, authError: 'Google no concedió el acceso.' })
+    expect(wrapper.find(logout).exists()).toBe(false)
+  })
+
   it('requires explicit terms acceptance before connecting', async () => {
     const wrapper = mount(YoutubeConnectionPanel, { global, props: baseProps })
 

@@ -105,6 +105,7 @@ const connectionPanelProps = computed(() => ({
   personal,
   accountId: data.value?.accountId ?? null,
   authError: authError.value,
+  linkConflict: 'linkConflict' in auth && auth.linkConflict.value,
   authStatus: authStatus.value,
   disconnecting: isDisconnecting.value,
   showHelp: showConnectionHelp.value

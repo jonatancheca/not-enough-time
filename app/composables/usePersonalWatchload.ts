@@ -17,6 +17,7 @@ export function usePersonalWatchload(catalogOnly = false) {
   const session = ref<AccessProfile>({ status: 'disconnected', accountId: null, generation: null, profileKey: '' })
   const status = ref<YouTubeAuthStatus>('disconnected')
   const authError = ref<string | null>(null)
+  const linkConflict = ref(false)
   const error = ref<YouTubeSyncError | null>(null)
   const syncState = shallowRef<YouTubeSyncState | null>(null)
   const settings = ref<PersonalDashboard['settings'] | null>(null)
@@ -91,6 +92,7 @@ export function usePersonalWatchload(catalogOnly = false) {
   }
 
   async function connect() {
+    linkConflict.value = false
     authError.value = null
     try {
       const result = await personalWrite<{ url: string }>('connect', session.value)
@@ -141,7 +143,7 @@ export function usePersonalWatchload(catalogOnly = false) {
 
   onMounted(() => {
     const issue = new URLSearchParams(window.location.search).get('youtube')
-    if (issue === 'linked') authError.value = 'Ese canal de YouTube ya está vinculado a otro perfil. Elige otro canal.'
+    if (issue === 'linked') linkConflict.value = true
     else if (issue) authError.value = issue === 'account' ? 'Selecciona la misma cuenta de YouTube.' : 'Google no concedió el acceso.'
     void dashboard()
   })
@@ -168,7 +170,7 @@ export function usePersonalWatchload(catalogOnly = false) {
     startupState,
     profile: settings,
     accountId: computed(() => catalogOnly ? session.value.accountId : settings.value?.preferences.accountId ?? null),
-    auth: { status, error: authError, connect, reauthorize: connect, getAccessToken: () => null },
+    auth: { status, error: authError, linkConflict, connect, reauthorize: connect, getAccessToken: () => null },
     async requestVoteToken(signal: AbortSignal, showConsentLink: (url: string) => void) {
       const owner = catalogOnly ? session.value.accountId : settings.value?.preferences.accountId
       const active = await personalRequest<AccessProfile>('session', { signal })

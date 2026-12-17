@@ -7,6 +7,7 @@ const props = defineProps<{
   personal?: boolean
   accountId: string | null
   authError: string | null
+  linkConflict?: boolean
   authStatus: YouTubeAuthStatus
   disconnecting: boolean
   showHelp: boolean
@@ -58,6 +59,21 @@ const acceptedTerms = ref(false)
           >
             {{ statusLabels[authStatus] }}
           </span>
+        </div>
+        <div
+          v-if="personal && linkConflict && authStatus === 'disconnected'"
+          role="alert"
+          class="mt-3 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900"
+        >
+          <p class="font-semibold">Este canal de YouTube ya está vinculado a otro perfil.</p>
+          <p class="mt-1">Para usarlo, vuelve a entrar con la cuenta de Cloudflare que usaste al vincularlo.</p>
+          <a
+            href="/cdn-cgi/access/logout"
+            class="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-red-700 px-3 py-2 text-center font-semibold text-white hover:bg-red-800 sm:w-auto"
+          >
+            <LogOut class="size-4 shrink-0" aria-hidden="true" />
+            Cambiar cuenta de Cloudflare
+          </a>
         </div>
         <p class="mt-2 text-sm text-slate-600">
           Al conectar tu cuenta, autorizas a Not Enough Time a consultar tus suscripciones, sus vídeos y tus «Me gusta»
