@@ -3,8 +3,11 @@ overrides:
   simple-git@3: ^4.0.1
   minimatch@10: ^11.0.1
   glob@13: ^14.0.6
+  # The viewer patch edits index.html directly, removing the dependency on glob 7.
+  'tailwind-config-viewer@2.0.4>replace-in-file': '-'
   # The patch for node-pre-gyp 2.0.3 adapts its calls to the tar 8 API.
   '@mapbox/node-pre-gyp@2.0.3>tar': ^8.0.5
 
 patchedDependencies:
+  'tailwind-config-viewer@2.0.4': patches/tailwind-config-viewer@2.0.4.patch
   '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
