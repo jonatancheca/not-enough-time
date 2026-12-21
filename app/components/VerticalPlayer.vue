@@ -100,7 +100,7 @@ onMounted(async () => {
         }
       }
     })
-    if (!props.mosaic) timer = setInterval(save, 1000)
+    timer = setInterval(save, props.mosaic ? 10000 : 1000)
   } catch {
     if (active) error.value = 'No se pudo conectar con los controles de YouTube.'
   }

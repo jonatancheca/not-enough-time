@@ -5,7 +5,7 @@ import { finishPersonalVoteConsent, preparePersonalVoteConsent, savedPersonalVot
 import { MAX_DAILY_CAPACITY_MINUTES } from '../../../app/lib/capacityLimit'
 import { resetToLikedShort } from '../../../app/lib/verticalQueue'
 import { createYouTubeApiClient, YouTubeApiError } from '../../../app/lib/youtubeApi'
-import { invalidateCatalogLists, readConnection, restoreDiscard, restoreNewChannel, personalSettings, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
+import { invalidateCatalogLists, playbackPositions, readConnection, restoreDiscard, restoreNewChannel, personalSettings, saveChannelRule, savePlaybackPosition, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../../utils/personalDatabase'
 import { accessToken, personalDb, personalGoogle, personalSnapshot, personalVerticalReference, personalCallback, personalAuthorization, clearPersonalConnection } from '../../utils/personalYoutube'
 
 export default defineEventHandler(async (event) => {
@@ -39,6 +39,7 @@ export default defineEventHandler(async (event) => {
     return sendNoContent(event)
   }
   if (!c.credential) throw createError({ statusCode: 401 })
+  if (action === 'positions' && method === 'GET') return playbackPositions(db, c.owner)
   if (action === 'podcasts' && method === 'GET') {
     const playlist = await withYoutubeCapacity(c.profile, async () => {
       const token = await accessToken(c)
@@ -69,6 +70,10 @@ export default defineEventHandler(async (event) => {
   const invalid = () => createError({ statusCode: 400, statusMessage: 'Invalid settings' })
   if (!body || typeof body !== 'object') throw invalid()
   switch (action) {
+    case 'position':
+      if (!validId(body.id) || !Number.isSafeInteger(body.seconds) || body.seconds < 0) throw invalid()
+      savePlaybackPosition(db, c.owner, body.id, body.seconds)
+      break
     case 'videos':
       if (body.cursor != null && !validId(body.cursor)) throw invalid()
       return withYoutubeCapacity(c.profile, () => personalVideoCatalog(c, body.cursor))

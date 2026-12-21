@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ArrowUpToLine, GripVertical, Trash2 } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry } from '~/lib/podcasts'
-import { formatDuration } from '~/lib/watchload'
+import { formatDuration, formatPosition } from '~/lib/watchload'
 
-const props = defineProps<{ entries: PodcastEntry[], busy: boolean, openInYouTube: boolean }>()
+const props = defineProps<{ entries: PodcastEntry[], positions: Record<string, number>, busy: boolean, openInYouTube: boolean }>()
 const emit = defineEmits<{
   move: [id: string, destination: PodcastDestination]
   play: [entry: PodcastEntry, event: MouseEvent]
@@ -173,12 +173,16 @@ onBeforeUnmount(() => stopDrag())
           :aria-describedby="`${publicationId}-${entry.id}`"
           @click="!openInYouTube && !playbackDisabled && emit('play', entry, $event)"
         >
-          <img :src="entry.video.thumbnailUrl" alt="" width="120" height="68" loading="lazy" class="aspect-video w-14 shrink-0 rounded bg-slate-200 object-cover sm:w-24">
+          <span class="relative w-14 shrink-0 overflow-hidden rounded bg-slate-200 sm:w-24">
+            <img :src="entry.video.thumbnailUrl" alt="" width="120" height="68" loading="lazy" class="aspect-video h-auto w-full object-cover">
+            <PlaybackBar :seconds="positions[entry.video.id]" :duration="entry.video.durationSeconds" />
+          </span>
           <span class="min-w-0">
             <span class="block break-words font-semibold leading-snug">{{ entry.title }}</span>
             <span class="text-xs text-slate-600 sm:text-sm">
               {{ entry.video.channelTitle ? `${entry.video.channelTitle} · ` : '' }}{{ formatDuration(entry.video.durationSeconds) }} ·
               <span :id="`${publicationId}-${entry.id}`" class="whitespace-nowrap">
+                <span v-if="positions[entry.video.id]" class="sr-only">Posición guardada en la app: {{ formatPosition(positions[entry.video.id]!) }}. </span>
                 <span class="sr-only">Publicado el </span><time :datetime="entry.video.publishedAt">{{ publicationDate.format(new Date(entry.video.publishedAt)) }}</time>
               </span>
             </span>

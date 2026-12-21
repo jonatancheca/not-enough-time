@@ -9,10 +9,12 @@ import { createYouTubeActions } from '~/lib/youtubeVote'
 import { compareCatalogVideos, memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo, type HiddenReason } from '~/lib/videoCatalog'
 
 useSeoMeta({ title: 'Mis vídeos - sin algoritmos · Not Enough Time' })
-const { startupState, accountId, auth, personal, mockMode, catalogPage, invalidateCatalogLists, channelRule, hiddenVideoIds, syncState,
+const { startupState, accountId, auth, personal, mockMode, readPositions, writePosition, catalogPage, invalidateCatalogLists, channelRule, hiddenVideoIds, syncState,
   error, refresh, voteClientId, requestVoteToken, setCachedVideoLike, setVideoHidden, undoVideoDiscard, disconnectAccount } = useYoutubeWatchload(true, true)
 const cards = shallowRef<CatalogVideo[]>([])
 const connected = computed(() => mockMode || auth.status.value === 'connected')
+const activeOwner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
+const { positions, playback, positionError } = usePlaybackPositions(activeOwner, readPositions, writePosition)
 const channels = computed(() => new Map(syncState.value?.snapshot?.subscriptions.map((channel) => [channel.id, channel.title])))
 const loading = ref(false)
 const more = ref(true)
@@ -26,7 +28,7 @@ const cancelConsent = shallowRef<(() => void) | null>(null)
 const sentinel = ref<HTMLElement>()
 const player = useTemplateRef('player')
 const mobileLayout = ref(false)
-const mobileExternalPlayer = ref(true)
+const mobileExternalPlayer = ref(false)
 const desktopExternalPlayer = ref(false)
 
 let cache = memoryCatalogCache()
@@ -258,7 +260,7 @@ async function vote(id: string) {
   }
 }
 
-watch(() => startupState.value === 'ready' && connected.value ? accountId.value : null, async (owner) => {
+watch(activeOwner, async (owner) => {
   voter?.close()
   voter = undefined
   void player.value?.close()
@@ -328,6 +330,7 @@ onScopeDispose(() => {
       :disconnecting="false" :show-help="false" @connect="auth.connect" @reauthorize="auth.reauthorize" @disconnect="disconnectAccount"
     />
     <template v-else>
+      <p v-if="positionError" role="status" class="text-red-800">{{ positionError }}</p>
       <p v-if="actionError" role="alert" class="sticky top-2 z-10 rounded-md border bg-white p-3 text-red-800">{{ actionError }}</p>
       <p role="status" class="sr-only">{{ notice }}</p>
       <div aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
@@ -348,7 +351,7 @@ onScopeDispose(() => {
       <ul class="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         <li v-for="video in cards" :key="video.id" class="min-w-0">
           <VideoCatalogCardHeader
-            :video="video" :channel="video.channelTitle || channels.get(video.channelId)"
+            :video="video" :position="positions[video.id]" :channel="video.channelTitle || channels.get(video.channelId)"
             :open-in-youtube="mobileLayout ? mobileExternalPlayer : desktopExternalPlayer" @play="player?.open(video, $event)"
           />
           <div class="video-actions grid grid-cols-2 gap-y-3 text-sm font-normal">
@@ -377,7 +380,7 @@ onScopeDispose(() => {
       </div>
       <a href="https://www.youtube.com/" class="text-sm underline">YouTube</a>
     </template>
-    <VideoPlayerDialog ref="player" @closed="observeEnd" />
+    <VideoPlayerDialog ref="player" :playback="playback" @closed="observeEnd" />
   </main>
 </template>
 

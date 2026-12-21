@@ -4,7 +4,7 @@ import type { PersonalSession } from '../../shared/personal'
 export type AccessProfile = PersonalSession & { clientId?: string, profileKey: string }
 
 const writeActions = [
-  'connect', 'disconnect', 'refresh', 'ranking-order', 'minutes', 'progress', 'reset-progress',
+  'connect', 'disconnect', 'refresh', 'ranking-order', 'minutes', 'progress', 'reset-progress', 'position',
   'rule', 'undo-new-exclusion', 'liked', 'hidden-video', 'undo-discard', 'invalidate-catalog-lists'
 ] as const
 type WriteAction = typeof writeActions[number]
@@ -153,6 +153,8 @@ function remember(write: PendingWrite) {
   const previous = pending.at(-1)
   // Every checkpoint carries the latest mark as well as the playback position.
   if (write.action === 'progress' && previous?.action === 'progress'
+    && previous.generation === write.generation && previous.profileKey === write.profileKey) pending.pop()
+  if (write.action === 'position' && previous?.action === 'position' && previous.body?.id === write.body?.id
     && previous.generation === write.generation && previous.profileKey === write.profileKey) pending.pop()
   pending.push(write)
   try {

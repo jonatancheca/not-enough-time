@@ -2,7 +2,10 @@
 import { X } from '@lucide/vue'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
+const props = defineProps<{ playback?: (video: PublishedVideo) => Promise<{ start: number, save: (seconds: number) => void }> }>()
 const emit = defineEmits<{ closed: [], started: [] }>()
+const start = ref<number>()
+let checkpoint: ((seconds: number) => void) | undefined
 const dialog = ref<HTMLDialogElement>()
 const screen = ref<HTMLElement>()
 const selected = shallowRef<PublishedVideo>()
@@ -11,13 +14,34 @@ let closing = false
 let opener: HTMLElement | null = null
 let offset = 0
 
-function openPlayer(video: PublishedVideo, event: MouseEvent) {
+async function openPlayer(video: PublishedVideo, event: MouseEvent) {
   if (!screen.value || !dialog.value) return
   selected.value = video
+  start.value = undefined
+  checkpoint = undefined
   opener = event.currentTarget as HTMLElement
   offset = window.scrollY
   dialog.value.showModal()
   void screen.value.requestFullscreen?.().catch(() => {})
+  const playback = await props.playback?.(video)
+  if (selected.value !== video || closing) return
+  checkpoint = playback?.save
+  start.value = playback?.start ?? 0
+}
+
+async function restart() {
+  const save = checkpoint
+  // Ignore the old iframe's final checkpoint while replacing it.
+  checkpoint = undefined
+  start.value = 0
+  save?.(0)
+  await nextTick()
+  checkpoint = save
+}
+
+function finish() {
+  checkpoint?.(0)
+  void closePlayer()
 }
 
 async function closePlayer() {
@@ -57,9 +81,16 @@ defineExpose({ open: openPlayer, close: closePlayer, isOpen: computed(() => Bool
           <X class="size-5" aria-hidden="true" /> Cerrar
         </button>
       </header>
-      <VerticalPlayer v-if="selected" :video="selected" :start="0" autoplay mosaic class="flex-1" @started="emit('started')" @ended="closePlayer" />
+      <p v-if="selected && start === undefined" role="status" class="m-auto">Recuperando posición…</p>
+      <VerticalPlayer
+        v-if="selected && start !== undefined" :key="start" :video="selected" :start="start" autoplay mosaic class="flex-1"
+        @position="(_, seconds) => checkpoint?.(seconds)" @started="emit('started')" @ended="finish"
+      />
       <slot v-if="selected" name="footer" />
-      <a v-if="selected" :href="selected.url" target="_blank" rel="noopener noreferrer" class="self-end px-4 py-2 text-sm underline">Abrir en YouTube</a>
+      <div v-if="selected" class="flex flex-wrap items-center justify-end gap-x-3 px-4 text-sm">
+        <button v-if="start" type="button" class="mr-auto min-h-11 underline" @click="restart">Empezar desde el principio</button>
+        <a :href="selected.url" target="_blank" rel="noopener noreferrer" class="py-3 underline">Abrir en YouTube</a>
+      </div>
     </div>
   </dialog>
 </template>

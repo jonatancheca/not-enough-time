@@ -32,6 +32,7 @@ import {
 } from '~/lib/youtubeSync'
 import { clearVerticalProgress, readVerticalProgress, verticalProgressKey, writeVerticalProgress } from '~/lib/verticalProgress'
 import { watchloadData } from '~/lib/watchloadData'
+import { clearPositions, readPositions, writePosition } from '~/lib/playbackPositions'
 import type { PersonalSettings, ShortPublication } from '../../shared/personal'
 import { resetToLikedShort, type VerticalProgress } from '~/lib/verticalQueue'
 import { clearDailyCapacityMinutes, dailyCapacityStorageKey, loadDailyCapacityMinutes, saveDailyCapacityMinutes } from '~/lib/viewingCapacity'
@@ -199,6 +200,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
 
     for (const id of readHiddenVideos(targetAccountId)) storeHiddenVideo(targetAccountId, id, false)
     clearVerticalProgress(targetAccountId)
+    clearPositions(targetAccountId)
     clearContentPreferences(targetAccountId)
     clearDailyCapacityMinutes(targetAccountId)
     writeRankingByName(targetAccountId, false)
@@ -327,6 +329,10 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
 
   return {
     personal: false,
+    readPositions: async () => accountId.value ? readPositions(accountId.value) : {},
+    writePosition: async (id: string, seconds: number) => {
+      if (accountId.value) writePosition(accountId.value, id, seconds)
+    },
     invalidateCatalogLists: undefined,
     catalogPage: undefined,
     podcastPlaylist: client().podcastPlaylist,

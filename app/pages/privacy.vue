@@ -83,6 +83,10 @@ useSeoMeta({
               Mis vídeos consulta el contenido de «Podcasts» y «watch later - propia». Dar «Me gusta» desde una tarjeta retira el vídeo de «watch later - propia» si estaba guardado. Mis podcasts consulta tu lista «Podcasts» y los «Me gusta» para mostrar los episodios pendientes. Puedes reordenar o retirar episodios de la lista de YouTube con el permiso de escritura. Al empezar a reproducir un episodio en Mis podcasts, se mueve al primer puesto de la lista con el permiso de escritura de YouTube.
               El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual. Al pulsar «Siguiente», guarda el identificador y la fecha de publicación del Short que dejas para estimar qué Shorts has visto.
             </p>
+            <p class="mt-3">
+              Al reproducir aquí en Mis vídeos o Mis podcasts, se guardan el identificador del vídeo y el segundo de reproducción para poder continuar.
+              El punto de reanudación se borra al empezar desde el principio, al alcanzar el 95 % o al terminar. No se registra el avance fuera de la aplicación.
+            </p>
             <p v-if="personal" class="mt-3">
               El servidor conserva en SQLite las páginas del mosaico, las pertenencias a estas listas y los votos consultados. La caché se reutiliza durante una hora y se purga a los 30 días.
               El servidor guarda el token de renovación cifrado en SQLite y la clave en un archivo privado separado.
@@ -114,7 +118,7 @@ useSeoMeta({
                 </thead>
                 <tbody class="align-top">
                   <tr class="border-b border-slate-200">
-                    <th scope="row" class="px-3 py-3">Orden de los canales, reglas por canal, identificadores de vídeos ocultados, capacidad diaria y posición en la cola de Shorts por cuenta</th>
+                    <th scope="row" class="px-3 py-3">Orden de los canales, reglas por canal, identificadores de vídeos ocultados, capacidad diaria, posición en la cola de Shorts y puntos de reanudación por cuenta</th>
                     <td data-label="Ubicación y duración:" class="px-3 py-3">{{ personal ? 'SQLite en el servidor de esta instalación. Se conservan para la misma cuenta si tienes que volver a autorizarla.' : 'localStorage de este navegador. Se conservan entre visitas.' }}</td>
                     <td data-label="Borrado:" class="px-3 py-3">Desconectar</td>
                   </tr>

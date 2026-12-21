@@ -49,6 +49,11 @@ export function openPersonalDatabase(filename: string, legacyProfile?: string) {
         owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
         video_id TEXT NOT NULL, PRIMARY KEY(owner, video_id)
       );
+      CREATE TABLE IF NOT EXISTS playback_position (
+        owner TEXT NOT NULL REFERENCES connection(owner) ON DELETE CASCADE,
+        video_id TEXT NOT NULL, seconds INTEGER NOT NULL CHECK(seconds > 0),
+        PRIMARY KEY(owner, video_id)
+      );
       CREATE TABLE IF NOT EXISTS cache (
         owner TEXT PRIMARY KEY REFERENCES connection(owner) ON DELETE CASCADE,
         updated INTEGER NOT NULL, snapshot TEXT NOT NULL
@@ -106,6 +111,20 @@ export function readConnection(db: DatabaseSync, profile: string): Connection | 
 
 export function connectedProfiles(db: DatabaseSync): Connection[] {
   return db.prepare(`SELECT ${connectionFields} FROM connection WHERE credential IS NOT NULL ORDER BY profile`).all() as unknown as Connection[]
+}
+
+export function playbackPositions(db: DatabaseSync, owner: string): Record<string, number> {
+  const rows = db.prepare('SELECT video_id, seconds FROM playback_position WHERE owner=?').all(owner)
+  return Object.fromEntries(rows.map((row) => [String(row.video_id), Number(row.seconds)]))
+}
+
+export function savePlaybackPosition(db: DatabaseSync, owner: string, id: string, seconds: number) {
+  if (!seconds) {
+    db.prepare('DELETE FROM playback_position WHERE owner=? AND video_id=?').run(owner, id)
+    return
+  }
+  db.prepare(`INSERT INTO playback_position(owner,video_id,seconds) VALUES(?,?,?)
+    ON CONFLICT(owner,video_id) DO UPDATE SET seconds=excluded.seconds`).run(owner, id, seconds)
 }
 
 function hiddenVideoSettings(db: DatabaseSync, owner: string) {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { preparePersonalStorage } from '../server/utils/personalStorage'
-import { openPersonalDatabase, openToken, personalCache, personalSettings, readConnection, sealToken, restoreDiscard, restoreNewChannel, saveChannelRule, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
+import { openPersonalDatabase, openToken, personalCache, personalSettings, playbackPositions, readConnection, sealToken, restoreDiscard, restoreNewChannel, saveChannelRule, savePlaybackPosition, saveVerticalProgress, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
 import type { YouTubeCacheSnapshot } from '../app/lib/youtubeCache'
 import { resetToLikedShort } from '../app/lib/verticalQueue'
 
@@ -47,6 +47,26 @@ describe('personal SQLite storage', () => {
       db.prepare('DELETE FROM connection WHERE profile=?').run(second.profile)
       expect(personalSettings(db, original).preferences.channelRules['shared-channel']?.excluded).toBe(true)
       expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    } finally { db.close() }
+  })
+
+  it('persists independent playback positions per owner and video until cleared or disconnected', () => {
+    const file = join(dir, 'positions.sqlite3')
+    let db = openPersonalDatabase(file)
+    db.prepare('INSERT INTO connection(profile,owner,generation) VALUES(?,?,?),(?,?,?)').run('a', 'one', '1', 'b', 'two', '2')
+    savePlaybackPosition(db, 'one', 'same', 91)
+    savePlaybackPosition(db, 'one', 'same', 53)
+    savePlaybackPosition(db, 'one', 'other', 42)
+    savePlaybackPosition(db, 'two', 'same', 17)
+    db.close()
+    db = openPersonalDatabase(file)
+    try {
+      expect(playbackPositions(db, 'one')).toEqual({ same: 53, other: 42 })
+      savePlaybackPosition(db, 'one', 'same', 0)
+      expect(playbackPositions(db, 'one')).toEqual({ other: 42 })
+      db.prepare('DELETE FROM connection WHERE owner=?').run('one')
+      expect(playbackPositions(db, 'one')).toEqual({})
+      expect(playbackPositions(db, 'two')).toEqual({ same: 17 })
     } finally { db.close() }
   })
 

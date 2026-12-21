@@ -1,5 +1,5 @@
 <script lang="ts">
-import { formatDuration } from '~/lib/watchload'
+import { formatDuration, formatPosition } from '~/lib/watchload'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
 const dates = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium' })
@@ -7,7 +7,7 @@ const times = new Intl.DateTimeFormat('es-ES', { timeStyle: 'medium', hour12: fa
 </script>
 
 <script setup lang="ts">
-const props = defineProps<{ video: PublishedVideo, channel?: string, openInYoutube?: boolean }>()
+const props = defineProps<{ video: PublishedVideo, position?: number, channel?: string, openInYoutube?: boolean }>()
 const emit = defineEmits<{ play: [event: MouseEvent] }>()
 const title = useTemplateRef('title')
 const titleTip = useId()
@@ -32,10 +32,12 @@ function prepareTooltip(event: Event) {
     v-bind="openInYoutube ? { href: video.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
     class="group block w-full text-left" :interestfor="titleTip"
     :aria-label="openInYoutube ? 'Abrir en YouTube · ' + video.title : 'Reproducir ' + video.title"
+    :aria-description="position ? 'Posición guardada en la app: ' + formatPosition(position) : undefined"
     @click="!openInYoutube && emit('play', $event)"
   >
     <span class="relative block overflow-hidden rounded-lg bg-slate-200">
       <img :src="video.thumbnailUrl" alt="" loading="lazy" width="480" height="270" class="aspect-video h-auto w-full object-cover">
+      <PlaybackBar :seconds="position" :duration="video.durationSeconds" />
       <span class="absolute bottom-1.5 right-1.5 rounded bg-black/90 px-1.5 py-0.5 text-xs font-semibold text-white">{{ formatDuration(video.durationSeconds) }}</span>
     </span>
     <span ref="title" class="mt-2 line-clamp-2 h-[2.75em] break-words font-semibold leading-snug group-hover:underline">{{ video.title }}</span>

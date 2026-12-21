@@ -28,7 +28,7 @@ async function mockPlayer(page: Page) {
       getVideoUrl() { return 'https://www.youtube.com/watch?v=' + this.videoId }
       loadVideoById({ videoId }) { this.videoId = videoId }
       cueVideoById({ videoId }) { this.videoId = videoId }
-      getCurrentTime() { return 17 }
+      getCurrentTime() { return window.fixtureSeconds ?? 17 }
       destroy() { window.removeEventListener('fixture-player-state', this.listener) }
     } }; window.onYouTubeIframeAPIReady()`
   }))
@@ -69,6 +69,8 @@ test('Mis podcasts keeps playlist order and moves an episode only after playback
   await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click()
   await page.reload()
   await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
+  await list.locator('[data-podcast-entry="prod-focus"]').getByRole('button', { name: /^Reproducir / }).click()
+  await expect(dialog.locator('iframe')).toHaveAttribute('src', /[?&]start=17&/)
 })
 
 test('Mis podcasts hides liked episodes and removes entries only after confirmation', async ({ page }) => {
@@ -172,6 +174,45 @@ test('Mis vídeos can save, move to Podcasts and discard videos across reloads',
 test.describe('Mis vídeos on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
+  test('resumes, restarts and clears only the playback position at 95%', async ({ page }) => {
+    await mockPlayer(page)
+    await page.goto('./videos/')
+    const play = page.getByRole('button', { name: 'Reproducir Arquitectura limpia en un proyecto Nuxt real' })
+    const frame = page.getByRole('dialog').locator('iframe')
+    const close = page.getByRole('button', { name: 'Cerrar', exact: true })
+    const state = (seconds: number, detail: number) => page.evaluate(({ seconds, detail }) => {
+      Object.assign(window, { fixtureSeconds: seconds })
+      window.dispatchEvent(new CustomEvent('fixture-player-state', { detail }))
+    }, { seconds, detail })
+    await play.click()
+    await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
+    await state(1150, 1)
+    await state(1150, 2)
+    await close.click()
+    await page.reload()
+    await expect(play.locator('.bg-red-600')).toHaveAttribute('style', /width: 50%/)
+    await play.click()
+    await expect(frame).toHaveAttribute('src', /[?&]start=1150&/)
+    await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
+    await state(1200, 1)
+    await page.getByRole('button', { name: 'Empezar desde el principio' }).click()
+    await expect(frame).toHaveAttribute('src', /[?&]start=0&/)
+    await close.click()
+    await expect(play.locator('.bg-red-600')).toHaveCount(0)
+    await play.click()
+    await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
+    await state(2184, 1)
+    await state(2184, 2)
+    await expect(play.locator('.bg-red-600')).toHaveCount(1)
+    await state(2185, 1)
+    await close.click()
+    await page.reload()
+    await expect(play).toBeVisible()
+    await expect(play.locator('.bg-red-600')).toHaveCount(0)
+    await play.click()
+    await expect(frame).toHaveAttribute('src', /[?&]start=0&/)
+  })
+
   test('keeps the back link labelled on desktop and icon-only in both phone orientations', async ({ page }) => {
     await page.goto('./videos/')
     const back = page.getByRole('link', { name: 'Volver al panel', exact: true })
@@ -195,7 +236,7 @@ test.describe('Mis vídeos on a phone', () => {
     await expect(page.getByRole('heading', { name: 'Not Enough Time' })).toBeVisible()
   })
 
-  test('opens YouTube by default and remembers the chosen player across visits and rotation', async ({ page, context }) => {
+  test('opens here by default and remembers the chosen player across visits and rotation', async ({ page, context }) => {
     await mockPlayer(page)
     const url = 'https://www.youtube.com/watch?v=dev-cache-2026'
     await context.route(url, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
@@ -206,6 +247,9 @@ test.describe('Mis vídeos on a phone', () => {
     const title = 'Arquitectura limpia en un proyecto Nuxt real'
     const external = page.getByRole('link', { name: 'Abrir en YouTube · ' + title })
     const embedded = page.getByRole('button', { name: 'Reproducir ' + title })
+    await expect(hereMode).toBeInViewport()
+    await expect(embedded).toBeVisible()
+    await hereMode.click()
     await expect(youtubeMode).toBeInViewport()
     await expect.poll(() => heading.innerText()).toBe('Mis vídeos\nsin algoritmos')
     expect((await youtubeMode.boundingBox())!.y).toBeGreaterThanOrEqual(await heading.evaluate((element) => element.getBoundingClientRect().bottom))

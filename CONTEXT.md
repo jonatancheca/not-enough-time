@@ -100,6 +100,10 @@ Selección personal de vídeos horizontales de los canales que permiten «Vídeo
 **Destino de reproducción de «Mis vídeos»**
 Elección entre YouTube y el reproductor de «Mis vídeos» al pulsar una tarjeta. El navegador recuerda destinos distintos para móvil y escritorio.
 
+**Punto de reanudación**
+Segundo guardado para que un **perfil** pueda continuar un vídeo o episodio en «Mis vídeos» o «Mis podcasts». Es común a ambas vistas y no determina si se ha visto el vídeo.
+_Evitar_: Último vídeo visto estimado, porcentaje visto
+
 **Vídeo visto en «Mis vídeos»**
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».
 

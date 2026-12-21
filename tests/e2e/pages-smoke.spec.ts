@@ -297,6 +297,7 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'podcasts', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
+  await page.route('**/api/personal/positions', (route) => route.fulfill({ json: { dos: 300 } }))
   await page.route('**/api/personal/podcasts', (route) => {
     expect(route.request().headers()['x-net-generation']).toBe('podcasts')
     const entries = items.map((id) => ({ id, videoId: id, title: id, video: id === episode.id ? episode : null }))
@@ -334,7 +335,7 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
   const player = page.getByRole('button', { name: 'Reproducir dos' })
   await expect(player.locator('time')).toHaveAttribute('datetime', episode.publishedAt)
   await expect(player.locator('time')).toHaveText('08/06/21')
-  await expect(player).toHaveAccessibleDescription('Publicado el 08/06/21')
+  await expect(player).toHaveAccessibleDescription('Posición guardada en la app: 5 min. Publicado el 08/06/21')
 
   const heading = page.getByRole('heading', { name: 'Mis podcasts' })
   const here = page.getByRole('button', { name: 'Abrir aquí', exact: true })
@@ -389,6 +390,57 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
   expect(writes).toEqual(Array(2).fill({ id: 'dos', snippet: { playlistId: 'list', position: 0, resourceId: { kind: 'youtube#video', videoId: 'dos' } } }))
 })
 
+routedPlayerTest('late position is loaded before playback and pause saves to the active profile', async ({ page }) => {
+  const pending = Promise.withResolvers<boolean>()
+  const writes: unknown[] = []
+  await page.route('**/videos/', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
+  })
+  await page.route('**/api/personal/session', (route) => route.fulfill({
+    json: { status: 'connected', accountId: 'owner', generation: 'current', profileKey: 'profile' }
+  }))
+  await page.route('**/api/personal/videos', (route) => route.fulfill({ json: { next: null, videos: [{
+    id: 'vid', title: 'Episodio', channelId: 'canal', publishedAt: '2021-01-01T10:05:42Z',
+    thumbnailUrl: '', url: 'https://youtu.be/vid', durationSeconds: 100, durationIso: 'PT100S', liveStatus: 'none'
+  }] } }))
+  await page.route('**/api/personal/positions', async (route) => {
+    await pending.promise
+    await route.fulfill({ json: { vid: 38 } })
+  })
+  await page.route('**/api/personal/position', (route) => {
+    const request = route.request()
+    writes.push([request.headers()['x-net-profile'], request.headers()['x-net-generation'], request.postDataJSON()])
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('https://www.youtube.com/embed/**', (route) => route.fulfill({ body: '<title>Test</title>' }))
+  await page.route('https://www.youtube.com/iframe_api', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.YT = { Player: class {
+      constructor(frame, { events }) {
+        queueMicrotask(() => {
+          events.onReady()
+          events.onStateChange({ data: 1 })
+          events.onStateChange({ data: 2 })
+        })
+      }
+      getVideoUrl() { return 'https://www.youtube.com/watch?v=vid' }
+      getCurrentTime() { return 53 }
+      destroy() {}
+    } }; window.onYouTubeIframeAPIReady()`
+  }))
+  await page.goto('./videos/')
+  try {
+    await page.getByRole('button', { name: 'Reproducir Episodio' }).click()
+    await expect(page.getByText('Recuperando posición…')).toBeVisible()
+    await expect(page.locator('dialog iframe')).toHaveCount(0)
+  } finally {
+    pending.resolve(true)
+  }
+  await expect(page.locator('dialog iframe')).toHaveAttribute('src', /[?&]start=38&/)
+  await expect.poll(() => writes).toEqual([['profile', 'current', { id: 'vid', seconds: 53 }]])
+})
+
 routedPlayerTest('personal mosaic pages on scroll and retries playlist removal without voting twice', async ({ page }) => {
   const cursors: (string | null)[] = []
   let votes = 0
@@ -405,6 +457,10 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'mosaic', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
+  await page.route('**/api/personal/positions', (route) => {
+    expect(route.request().headers()['x-net-generation']).toBe('mosaic')
+    return route.fulfill({ json: { v0: 42 } })
+  })
   await page.route('**/api/personal/videos', (route) => {
     const { cursor } = route.request().postDataJSON()
     expect(route.request().headers()['x-net-generation']).toBe('mosaic')
@@ -467,6 +523,7 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   })
   await page.goto('./videos/')
   await expect(page.getByRole('button', { name: 'Reproducir Contenido 0', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reproducir Contenido 0', exact: true }).locator('.bg-red-600')).toHaveAttribute('style', /width: 42%/)
   expect(cursors).toEqual([null])
   const first = page.getByRole('listitem').first()
   const long = page.getByRole('button', { name: 'Reproducir ' + longTitle })

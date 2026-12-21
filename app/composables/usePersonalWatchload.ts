@@ -112,7 +112,7 @@ export function usePersonalWatchload(catalogOnly = false) {
     }
   }
 
-  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'rule' | 'undo-new-exclusion' | 'liked' | 'hidden-video' | 'undo-discard' | 'invalidate-catalog-lists', body: Record<string, unknown>, interactive = true) {
+  function save<T = unknown>(action: 'ranking-order' | 'minutes' | 'progress' | 'reset-progress' | 'position' | 'rule' | 'undo-new-exclusion' | 'liked' | 'hidden-video' | 'undo-discard' | 'invalidate-catalog-lists', body: Record<string, unknown>, interactive = true) {
     const active = session.value
     const saved = saveQueue.then(() => personalWrite<T>(action, active, body, interactive))
     saveQueue = saved.catch((cause) => {
@@ -160,6 +160,11 @@ export function usePersonalWatchload(catalogOnly = false) {
 
   return {
     personal: true,
+    readPositions: async () => {
+      await saveQueue
+      return personalRequest<Record<string, number>>('positions', { headers: headers(), signal: AbortSignal.timeout(6000) }, false)
+    },
+    writePosition: (id: string, seconds: number) => save('position', { id, seconds }, false),
     invalidateCatalogLists: () => save('invalidate-catalog-lists', {}),
     catalogPage: (cursor: string | null) => personalRequest<{ videos: CatalogVideo[], next: string | null }>('videos', {
       method: 'POST', headers: headers(), body: { cursor }

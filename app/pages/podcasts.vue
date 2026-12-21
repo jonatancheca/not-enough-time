@@ -8,9 +8,10 @@ import { createYouTubeActions } from '~/lib/youtubeVote'
 useSeoMeta({ title: 'Mis podcasts · Not Enough Time' })
 
 const { startupState, accountId, auth, personal, mockMode, podcastPlaylist, invalidateCatalogLists, error, refresh, voteClientId,
-  requestVoteToken, disconnectAccount } = useYoutubeWatchload(true, true)
+  requestVoteToken, disconnectAccount, readPositions, writePosition } = useYoutubeWatchload(true, true)
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const owner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
+const { positions, playback, positionError } = usePlaybackPositions(owner, readPositions, writePosition)
 const playlist = shallowRef<PodcastPlaylist | null>()
 const visibleEntries = computed(() => playlist.value?.entries.filter((entry) => entry.likedByMe !== true) ?? [])
 const player = useTemplateRef('player')
@@ -248,6 +249,7 @@ onScopeDispose(() => {
     />
     <template v-else>
       <p v-if="loading" role="status" class="mb-3">Cargando episodios…</p>
+      <p v-if="positionError" role="status" class="mb-3 text-red-800">{{ positionError }}</p>
       <p v-if="loadError" role="alert" class="mb-3 text-red-800">{{ loadError }}</p>
       <template v-if="!playingId">
         <p v-if="actionError" role="alert" class="mb-3 text-red-800">{{ actionError }}</p>
@@ -258,7 +260,7 @@ onScopeDispose(() => {
         </div>
       </template>
       <p role="status" class="sr-only">{{ notice }}</p>
-      <PodcastPlaylistList v-if="visibleEntries.length" :entries="visibleEntries" :busy="busy || loading" :open-in-you-tube="useExternalPlayer" @move="move" @play="play" @announce="announce" @remove="askToRemove" />
+      <PodcastPlaylistList v-if="visibleEntries.length" :entries="visibleEntries" :positions="positions" :busy="busy || loading" :open-in-you-tube="useExternalPlayer" @move="move" @play="play" @announce="announce" @remove="askToRemove" />
       <p v-else-if="playlist && !loading">{{ playlist.entries.length ? 'Todos los episodios tienen «Me gusta».' : 'La lista «Podcasts» está vacía.' }}</p>
       <p v-else-if="playlist === null && !loading && !loadError">No se encontró una lista llamada «Podcasts» en tu cuenta de YouTube.</p>
       <dialog ref="removeDialog" :aria-labelledby="removeTitleId" :aria-describedby="removeDescriptionId" class="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/60" @close="finishRemoval">
@@ -269,7 +271,7 @@ onScopeDispose(() => {
           <button value="remove" class="min-h-11 rounded bg-red-700 px-3 font-semibold text-white hover:bg-red-800">Retirar</button>
         </form>
       </dialog>
-      <VideoPlayerDialog ref="player" @started="movePlayingToFirst" @closed="playingId = undefined">
+      <VideoPlayerDialog ref="player" :playback="playback" @started="movePlayingToFirst" @closed="playingId = undefined">
         <template #footer>
           <div v-if="busy || actionError" class="flex flex-wrap items-center gap-x-4 bg-slate-950 px-4 text-sm text-white">
             <p v-if="busy" role="status" class="py-2">{{ busyMessage }}</p>
