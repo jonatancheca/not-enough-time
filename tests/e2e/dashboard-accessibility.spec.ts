@@ -956,7 +956,17 @@ test('the player can exclude and restore a Shorts-only channel with its selectio
   await shorts.check()
   await page.getByRole('link', { name: 'Ver mis Shorts' }).click()
   await expect(page.locator('#playing-title')).toHaveText('Analizando diez prototipos jugables en una tarde')
-  await page.getByRole('button', { name: 'Excluir canal', exact: true }).click()
+  const exclude = page.getByRole('button', { name: 'Excluir canal', exact: true })
+  let question = ''
+  page.once('dialog', (dialog) => {
+    question = dialog.message()
+    return dialog.dismiss()
+  })
+  await exclude.click()
+  expect(question).toContain('Indie Games Lab')
+  await expect(page.locator('#playing-title')).toHaveText('Analizando diez prototipos jugables en una tarde')
+  page.once('dialog', (dialog) => dialog.accept())
+  await exclude.click()
   await expect(page.locator('#playing-title')).toHaveText('Tres cenas rápidas con arroz y verduras')
   await page.getByRole('link', { name: 'Canales ocultos (1)' }).click()
   await expect(page.getByRole('heading', { name: 'Canales ocultos' })).toBeVisible()

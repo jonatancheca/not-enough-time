@@ -265,22 +265,18 @@ test.describe('Media navigation', () => {
       await expect(back).toHaveCSS('border-top-width', '1px')
       const label = back.getByText('Volver al panel')
       await expect(label).toBeVisible()
-      const desktopWidth = (await back.boundingBox())!.width
 
       for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
         await page.setViewportSize(viewport)
         await expect(back.locator('svg')).toBeVisible()
         await expect(back).toHaveCSS('height', '44px')
+        await expect(label).toBeHidden()
+        await expect(back).toHaveCSS('width', '44px')
         if (route === './shorts/' && viewport.height > viewport.width) {
-          await expect(label).toBeVisible()
           const button = (await back.boundingBox())!
           const heading = (await page.getByRole('heading', { name: 'Mis Shorts', exact: true }).boundingBox())!
-          expect(button.width).toBeCloseTo(desktopWidth, 0)
           expect(button.x).toBeGreaterThanOrEqual(heading.x + heading.width)
           expect(Math.abs(button.y + button.height / 2 - heading.y - heading.height / 2)).toBeLessThan(2)
-        } else {
-          await expect(label).toBeHidden()
-          await expect(back).toHaveCSS('width', '44px')
         }
       }
       await back.press('Enter')
@@ -763,6 +759,7 @@ routedPlayerTest('connected player reads subscriptions, asks to vote on demand a
   await expect(page.locator('#playing-title')).toHaveText('current')
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await expect(page.locator('#playing-title')).toHaveText('later')
+  page.once('dialog', (dialog) => dialog.accept())
   await page.getByRole('button', { name: 'No ver Shorts de este canal' }).click()
   await expect(page.getByText('No quedan Shorts pendientes de los canales que has elegido ver.')).toBeVisible()
   await page.getByRole('link', { name: 'Canales ocultos (1)' }).click()
@@ -1071,12 +1068,12 @@ test('partial vertical queue plays available videos and keeps its place when cha
   const refresh = page.getByRole('button', { name: 'Actualizar', exact: true })
   const next = page.getByRole('button', { name: 'Siguiente' })
   const title = page.locator('#playing-title')
-  await expect(warning).toBeVisible()
   await expect(page.getByText('No quedan Shorts pendientes entre los vídeos disponibles.')).toBeVisible()
+  await expect(warning).toHaveCount(0)
   await refresh.click()
   await expect(title).toHaveText(first.title)
   await expect(page.getByRole('button', { name: 'Anterior' })).toBeDisabled()
-  await expect(warning).toBeVisible()
+  await expect(warning).toHaveCount(0)
   const hide = page.getByRole('button', { name: 'No ver Shorts de este canal' })
   for (const viewport of [{ width: 320, height: 700 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport)
@@ -1094,7 +1091,11 @@ test('partial vertical queue plays available videos and keeps its place when cha
     const queueBox = (await page.getByRole('heading', { name: 'Cola de Shorts' }).boundingBox())!
     if (viewport.width >= 844) expect(queueBox.x).toBeGreaterThan(detailsBox.x + detailsBox.width)
     else expect(queueBox.y).toBeGreaterThan(detailsBox.y + detailsBox.height)
-    for (const secondary of [title, hide, warning, refresh, page.getByText('3 pendientes', { exact: true })]) {
+    const youtube = (await page.getByRole('link', { name: 'Ver en YouTube' }).boundingBox())!
+    const action = (await hide.boundingBox())!
+    expect(action.y).toBe(youtube.y)
+    expect(action.x + action.width).toBeLessThanOrEqual(viewport.width)
+    for (const secondary of [title, hide, refresh, page.getByText('3 pendientes', { exact: true })]) {
       expect((await secondary.boundingBox())!.y).toBeGreaterThanOrEqual(viewport.height)
     }
   }
@@ -1109,6 +1110,7 @@ test('partial vertical queue plays available videos and keeps its place when cha
   const previous = page.getByRole('button', { name: 'Anterior' })
   await previous.click()
   await expect(title).toHaveText(cached.title)
+  page.once('dialog', (dialog) => dialog.accept())
   await hide.click()
   await expect(title).toHaveText(newer.title)
   await expect(next).toBeInViewport({ ratio: 1 })

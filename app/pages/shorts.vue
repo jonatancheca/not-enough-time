@@ -154,6 +154,11 @@ watch([hiddenIds, hiddenVideoIds], () => {
 
 async function hideChannel(channelId: string) {
   if (savingChannel.value || refreshing.value) return
+  const name = channel.value?.title ?? channelId
+  const question = onlyShorts(channelRule(channelId))
+    ? `¿Excluir el canal «${name}»?`
+    : `¿Dejar de ver Shorts de «${name}»?`
+  if (!window.confirm(question)) return
   const owner = accountId.value
   savingChannel.value = true
   channelError.value = ''
@@ -359,7 +364,7 @@ onBeforeUnmount(() => {
     <div class="shorts-panel mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <header class="mb-4 flex flex-wrap items-center justify-between gap-3 portrait:grid portrait:grid-cols-[minmax(0,1fr)_max-content]">
         <h1 class="text-3xl font-semibold text-slate-950 max-[350px]:portrait:text-2xl">Mis Shorts</h1>
-        <BackToDashboardLink show-label-in-portrait />
+        <BackToDashboardLink />
       </header>
       <YoutubeConnectionPanel
         v-if="!connected" :personal="personal" :account-id="accountId" :auth-status="auth.status.value" :auth-error="auth.error.value"
@@ -381,7 +386,7 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
               </div>
-              <div class="mt-4 flex flex-wrap gap-2">
+              <div class="channel-actions mt-4 flex gap-2">
                 <a :href="current.url" target="_blank" rel="noopener" class="queue-button">
                   <ExternalLink class="size-4 shrink-0" aria-hidden="true" /> Ver en YouTube<span class="sr-only"> (se abre en otra pestaña)</span>
                 </a>
@@ -434,9 +439,6 @@ onBeforeUnmount(() => {
           <p v-if="channelError" role="alert" class="text-sm text-red-800">{{ channelError }}</p>
           <p v-if="referenceError && ready && progress" role="status">Se conserva tu posición guardada. {{ referenceError }}</p>
           <p v-if="storageFailed" role="alert">No se ha podido guardar tu posición.</p>
-          <p v-if="failedChannelIds.length" role="status" class="text-sm text-slate-600">
-            {{ failedChannelIds.length === 1 ? 'No se pudo actualizar 1 canal.' : `No se pudieron actualizar ${formatInteger(failedChannelIds.length)} canales.` }}
-          </p>
         </div>
       </template>
       <FirefoxInstallHelp />
@@ -472,5 +474,10 @@ onBeforeUnmount(() => {
 }
 .queue-button {
   @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-60;
+}
+@container shorts-panel (max-width: 28rem) {
+  .channel-actions .queue-button {
+    @apply flex-auto gap-1 px-1 text-xs;
+  }
 }
 </style>
