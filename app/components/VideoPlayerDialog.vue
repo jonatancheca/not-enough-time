@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
+import { playbackUrl } from '~/lib/playbackPositions'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
-const props = defineProps<{ playback?: (video: PublishedVideo) => Promise<{ start: number, save: (seconds: number) => void }> }>()
+const props = defineProps<{
+  positions: Record<string, number>
+  playback?: (video: PublishedVideo) => Promise<{ start: number, save: (seconds: number) => void }>
+}>()
 const emit = defineEmits<{ closed: [], started: [] }>()
 const start = ref<number>()
 const playing = ref(false)
@@ -92,7 +96,7 @@ defineExpose({ open: openPlayer, close: closePlayer, isOpen: computed(() => Bool
       <slot v-if="selected" name="footer" />
       <div v-if="selected" v-show="!playing" class="flex flex-wrap items-center justify-end gap-x-3 px-4 text-sm">
         <button v-if="start" type="button" class="mr-auto min-h-11 underline" @click="restart">Empezar desde el principio</button>
-        <a :href="selected.url" target="_blank" rel="noopener noreferrer" class="py-3 underline">Abrir en YouTube</a>
+        <a :href="playbackUrl(selected.url, positions[selected.id])" target="_blank" rel="noopener noreferrer" class="py-3 underline">Abrir en YouTube</a>
       </div>
     </div>
   </dialog>

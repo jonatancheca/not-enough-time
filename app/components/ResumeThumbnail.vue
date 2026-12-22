@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Play } from '@lucide/vue'
+import { playbackUrl } from '~/lib/playbackPositions'
 import { formatPosition } from '~/lib/watchload'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
@@ -7,11 +8,7 @@ const props = defineProps<{ video: PublishedVideo, seconds: number, external: bo
 const emit = defineEmits<{ play: [event: MouseEvent] }>()
 const label = computed(() => 'Continuar ' + props.video.title + ' desde ' + formatPosition(props.seconds)
   + (props.external ? ' en YouTube' : ''))
-const url = computed(() => {
-  const target = new URL(props.video.url)
-  target.searchParams.set('t', String(props.seconds) + 's')
-  return target.href
-})
+const url = computed(() => playbackUrl(props.video.url, props.seconds))
 </script>
 
 <template>

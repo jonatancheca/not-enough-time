@@ -512,7 +512,7 @@ onScopeDispose(() => {
       </div>
       <a href="https://www.youtube.com/" class="text-sm underline">YouTube</a>
     </template>
-    <VideoPlayerDialog ref="player" :playback="playback" @closed="observeEnd" />
+    <VideoPlayerDialog ref="player" :positions="positions" :playback="playback" @closed="observeEnd" />
   </main>
 </template>
 

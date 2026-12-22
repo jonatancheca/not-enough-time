@@ -1,4 +1,5 @@
 <script lang="ts">
+import { playbackUrl } from '~/lib/playbackPositions'
 import { formatDuration, formatPosition } from '~/lib/watchload'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
@@ -29,7 +30,7 @@ function prepareTooltip(event: Event) {
 <template>
   <component
     :is="openInYoutube ? 'a' : 'button'"
-    v-bind="openInYoutube ? { href: video.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
+    v-bind="openInYoutube ? { href: playbackUrl(video.url, position), target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
     class="group block w-full text-left" :interestfor="titleTip"
     :aria-label="openInYoutube ? 'Abrir en YouTube · ' + video.title : 'Reproducir ' + video.title"
     :aria-description="position ? 'Posición guardada en la app: ' + formatPosition(position) : undefined"

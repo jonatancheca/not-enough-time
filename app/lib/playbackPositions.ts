@@ -2,6 +2,13 @@ import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from './contentPreferences
 
 export type PlaybackHistory = Record<string, number | { seconds: number, updated: number }>
 
+export function playbackUrl(url: string, seconds?: number) {
+  if (!seconds) return url
+  const target = new URL(url)
+  target.searchParams.set('t', seconds + 's')
+  return target.href
+}
+
 export function lastPlayed<T>(items: readonly T[], history: PlaybackHistory, getId: (item: T) => string | undefined) {
   let latest: T | undefined
   let time = -1

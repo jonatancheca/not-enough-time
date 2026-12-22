@@ -281,7 +281,7 @@ onScopeDispose(() => {
           <button value="remove" class="min-h-11 rounded bg-red-700 px-3 font-semibold text-white hover:bg-red-800">Retirar</button>
         </form>
       </dialog>
-      <VideoPlayerDialog ref="player" :playback="playback" @started="movePlayingToFirst" @closed="playingId = undefined">
+      <VideoPlayerDialog ref="player" :positions="positions" :playback="playback" @started="movePlayingToFirst" @closed="playingId = undefined">
         <template #footer>
           <div v-if="busy || actionError" class="flex flex-wrap items-center gap-x-4 bg-slate-950 px-4 text-sm text-white">
             <p v-if="busy" role="status" class="py-2">{{ busyMessage }}</p>

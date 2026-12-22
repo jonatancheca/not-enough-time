@@ -302,7 +302,8 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
   })
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
-  await page.context().route(episode.url, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
+  const resumeUrl = episode.url + '?t=300s'
+  await page.context().route(resumeUrl, (route) => route.fulfill({ contentType: 'text/html', body: '<title>YouTube</title>' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'podcasts', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
@@ -355,11 +356,11 @@ routedPlayerTest('personal Podcasts remembers the player and restores a dropped 
   expect(toggleBox!.y + toggleBox!.height / 2).toBeCloseTo(titleBox!.y + titleBox!.height / 2)
   await here.click()
   const external = page.getByRole('link', { name: 'Abrir en YouTube · dos' })
-  await expect(external).toHaveAttribute('href', episode.url)
+  await expect(external).toHaveAttribute('href', resumeUrl)
   const opened = page.waitForEvent('popup')
   await external.click()
   const popup = await opened
-  await expect(popup).toHaveURL(episode.url)
+  await expect(popup).toHaveURL(resumeUrl)
   await popup.close()
   await expect(rows.first()).toHaveAttribute('data-podcast-entry', 'uno')
   expect(writes).toEqual([])

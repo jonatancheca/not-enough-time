@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowUpToLine, GripVertical, Trash2 } from '@lucide/vue'
+import { playbackUrl } from '~/lib/playbackPositions'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry } from '~/lib/podcasts'
 import { formatDuration, formatPosition } from '~/lib/watchload'
 
@@ -167,7 +168,11 @@ onBeforeUnmount(() => stopDrag())
       >
         <component
           :is="openInYouTube ? 'a' : 'button'" v-if="entry.video"
-          v-bind="openInYouTube ? { href: playbackDisabled ? undefined : entry.video.url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button' }"
+          v-bind="openInYouTube ? {
+            href: playbackDisabled ? undefined : playbackUrl(entry.video.url, positions[entry.video.id]),
+            target: '_blank',
+            rel: 'noopener noreferrer'
+          } : { type: 'button' }"
           class="col-start-1 row-start-1 flex min-h-11 min-w-0 items-center gap-2 rounded text-left hover:underline sm:gap-4"
           :aria-label="openInYouTube ? `Abrir en YouTube · ${entry.title}` : `Reproducir ${entry.title}`" :aria-disabled="playbackDisabled"
           :aria-describedby="`${publicationId}-${entry.id}`"

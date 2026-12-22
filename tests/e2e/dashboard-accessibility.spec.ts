@@ -209,6 +209,8 @@ test.describe('Mis vídeos on a phone', () => {
     await page.goto('./videos/')
     const play = page.getByRole('button', { name: 'Reproducir Arquitectura limpia en un proyecto Nuxt real' })
     const frame = page.getByRole('dialog').locator('iframe')
+    const external = page.getByRole('dialog').getByRole('link', { name: 'Abrir en YouTube' })
+    const url = 'https://www.youtube.com/watch?v=dev-cache-2026'
     const close = page.getByRole('button', { name: 'Cerrar', exact: true })
     const state = (seconds: number, detail: number) => page.evaluate(({ seconds, detail }) => {
       Object.assign(window, { fixtureSeconds: seconds })
@@ -226,8 +228,10 @@ test.describe('Mis vídeos on a phone', () => {
     await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
     await state(1200, 1)
     await state(1200, 2)
+    await expect(external).toHaveAttribute('href', url + '&t=1200s')
     await page.getByRole('button', { name: 'Empezar desde el principio' }).click()
     await expect(frame).toHaveAttribute('src', /[?&]start=0&/)
+    await expect(external).toHaveAttribute('href', url)
     await close.click()
     await expect(play.locator('.bg-red-600')).toHaveCount(0)
     await play.click()
@@ -237,6 +241,7 @@ test.describe('Mis vídeos on a phone', () => {
     await expect(play.locator('.bg-red-600')).toHaveCount(1)
     await state(2185, 1)
     await state(2185, 2)
+    await expect(external).toHaveAttribute('href', url)
     await close.click()
     await page.reload()
     await expect(play).toBeVisible()
@@ -1120,6 +1125,23 @@ test('Mis vídeos undo restores the discarded card in order and persists it', as
   expect(await page.evaluate((key) => localStorage.getItem(key), hiddenKey)).toBe('playlist')
   await page.reload()
   await expect(page.getByRole('button', { name: title! })).toBeVisible()
+})
+
+test('a video card keeps its own YouTube timestamp in Mis vídeos and Ocultados', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('not-enough-time:positions:mock-youtube-account', JSON.stringify({
+      'dev-cache-2026': { seconds: 40, updated: 1 }, 'history-map': { seconds: 33, updated: 2 }
+    }))
+  })
+  await page.goto('./videos/')
+  await page.getByRole('button', { name: 'Abrir aquí', exact: true }).click()
+  const card = page.getByRole('link', { name: 'Abrir en YouTube · Arquitectura limpia en un proyecto Nuxt real' })
+  const url = 'https://www.youtube.com/watch?v=dev-cache-2026&t=40s'
+  await expect(card).toHaveAttribute('href', url)
+  await page.getByRole('listitem').filter({ has: card }).getByRole('button', { name: 'No quiero verlo' }).click()
+  await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'Ver ocultados' }).click()
+  await expect(card).toHaveAttribute('href', url)
 })
 
 test('Ocultados keeps the list open and removes each card only after an action', async ({ page }) => {

@@ -101,7 +101,7 @@ Selección personal de vídeos horizontales de los canales que permiten «Vídeo
 Elección entre YouTube y el reproductor de «Mis vídeos» al pulsar una tarjeta. El navegador recuerda destinos distintos para móvil y escritorio.
 
 **Punto de reanudación**
-Segundo guardado para que un **perfil** pueda continuar un vídeo o episodio en «Mis vídeos» o «Mis podcasts». Es común a ambas vistas y no determina si se ha visto el vídeo.
+Segundo guardado para que un **perfil** pueda continuar un vídeo o episodio en el reproductor integrado o en YouTube. Cada vídeo conserva su propio punto, común a «Mis vídeos», «Ocultados» y «Mis podcasts». No determina si se ha visto el vídeo.
 _Evitar_: Último vídeo visto estimado, porcentaje visto
 
 **Contenido a medias**
