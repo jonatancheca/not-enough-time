@@ -78,13 +78,13 @@ useSeoMeta({
               También se consulta la orientación de los vídeos cuando está disponible. El reproductor oficial usa la sesión de YouTube del navegador.
             </p>
             <p class="mt-3">
-              Al votar en Mis Shorts o Mis vídeos, o guardar en una lista desde Vídeos recientes o Mis vídeos, la aplicación solicita el permiso adicional
+              Al votar en Mis Shorts o Mis vídeos, o guardar en una lista desde Mis vídeos, la aplicación solicita el permiso adicional
               <code class="break-all rounded bg-slate-100 px-1 py-0.5 text-sm">youtube.force-ssl</code> para registrar el voto, añadir el vídeo a la lista elegida o reordenar un episodio en YouTube. «Podcasts» usa tu lista existente. «watch later - propia» se crea como lista privada la primera vez que la usas.
               Mis vídeos consulta el contenido de «Podcasts» y «watch later - propia». Dar «Me gusta» desde una tarjeta retira el vídeo de «watch later - propia» si estaba guardado. Mis podcasts consulta tu lista «Podcasts» y los «Me gusta» para mostrar los episodios pendientes. Puedes reordenar o retirar episodios de la lista de YouTube con el permiso de escritura. Al empezar a reproducir un episodio en Mis podcasts, se mueve al primer puesto de la lista con el permiso de escritura de YouTube.
               El token de escritura es temporal y se conserva en la memoria de la pestaña. La aplicación guarda el punto de reproducción del Short actual. Al pulsar «Siguiente», guarda el identificador y la fecha de publicación del Short que dejas para estimar qué Shorts has visto.
             </p>
             <p class="mt-3">
-              Al reproducir aquí en Mis vídeos o Mis podcasts, se guardan el identificador del vídeo y el segundo de reproducción para poder continuar.
+              Al reproducir aquí en Mis vídeos o Mis podcasts, se guardan el identificador del vídeo, el segundo de reproducción y la fecha del último avance para poder continuar.
               El punto de reanudación se borra al empezar desde el principio, al alcanzar el 95 % o al terminar. No se registra el avance fuera de la aplicación.
             </p>
             <p v-if="personal" class="mt-3">
@@ -142,7 +142,7 @@ useSeoMeta({
                 </tbody>
               </table>
             </div>
-            <p v-if="personal" class="mt-4">Si usas la aplicación en tu equipo, los datos se guardan en él. En la versión alojada, el correo que verifica Cloudflare Access identifica tu perfil privado y te permite acceder a los mismos datos desde tus dispositivos. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
+            <p v-if="personal" class="mt-4">Si usas la aplicación en tu equipo, los datos se guardan en él. En la versión alojada, el correo que verifica Cloudflare Access identifica tu perfil privado y te permite acceder a los mismos datos desde tus dispositivos. El servidor consulta Gravatar con el hash SHA-256 de ese correo para mostrar tu avatar si existe. Google y YouTube procesan las solicitudes conforme a sus políticas.</p>
             <p v-else class="mt-4">
               Los datos permanecen en el dispositivo y perfil de navegador donde se usó la
               aplicación. Google y YouTube procesan las solicitudes conforme a sus propias

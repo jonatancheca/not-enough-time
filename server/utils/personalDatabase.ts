@@ -65,6 +65,9 @@ export function openPersonalDatabase(filename: string, legacyProfile?: string) {
     if (!db.prepare('PRAGMA table_info(hidden_video)').all().some((column) => column.name === 'reason')) {
       db.exec('ALTER TABLE hidden_video ADD COLUMN reason TEXT NOT NULL DEFAULT \'legacy\'')
     }
+    if (!db.prepare('PRAGMA table_info(playback_position)').all().some((column) => column.name === 'updated')) {
+      db.exec('ALTER TABLE playback_position ADD COLUMN updated INTEGER NOT NULL DEFAULT 0')
+    }
     const connectionColumns = db.prepare('PRAGMA table_info(connection)').all()
     if (connectionColumns.some((column) => column.name === 'minutes' && column.notnull === 1)) {
       db.exec(`ALTER TABLE connection RENAME COLUMN minutes TO legacy_minutes;
@@ -113,9 +116,9 @@ export function connectedProfiles(db: DatabaseSync): Connection[] {
   return db.prepare(`SELECT ${connectionFields} FROM connection WHERE credential IS NOT NULL ORDER BY profile`).all() as unknown as Connection[]
 }
 
-export function playbackPositions(db: DatabaseSync, owner: string): Record<string, number> {
-  const rows = db.prepare('SELECT video_id, seconds FROM playback_position WHERE owner=?').all(owner)
-  return Object.fromEntries(rows.map((row) => [String(row.video_id), Number(row.seconds)]))
+export function playbackPositions(db: DatabaseSync, owner: string, withDates = false) {
+  const rows = db.prepare('SELECT video_id, seconds, updated FROM playback_position WHERE owner=?').all(owner)
+  return Object.fromEntries(rows.map((row) => [String(row.video_id), withDates ? { seconds: Number(row.seconds), updated: Number(row.updated) } : Number(row.seconds)]))
 }
 
 export function savePlaybackPosition(db: DatabaseSync, owner: string, id: string, seconds: number) {
@@ -123,8 +126,8 @@ export function savePlaybackPosition(db: DatabaseSync, owner: string, id: string
     db.prepare('DELETE FROM playback_position WHERE owner=? AND video_id=?').run(owner, id)
     return
   }
-  db.prepare(`INSERT INTO playback_position(owner,video_id,seconds) VALUES(?,?,?)
-    ON CONFLICT(owner,video_id) DO UPDATE SET seconds=excluded.seconds`).run(owner, id, seconds)
+  db.prepare(`INSERT INTO playback_position(owner,video_id,seconds,updated) VALUES(?,?,?,?)
+    ON CONFLICT(owner,video_id) DO UPDATE SET seconds=excluded.seconds, updated=excluded.updated`).run(owner, id, seconds, Date.now())
 }
 
 function hiddenVideoSettings(db: DatabaseSync, owner: string) {
@@ -205,6 +208,7 @@ export function invalidateCatalogLists(db: DatabaseSync, owner: string) {
 }
 
 export function restoreDiscard(db: DatabaseSync, owner: string, videoId: string, previous: HiddenReason | null) {
+  if (previous === 'playlist') invalidateCatalogLists(db, owner)
   if (previous === null) {
     db.prepare('DELETE FROM hidden_video WHERE owner=? AND video_id=? AND reason=?').run(owner, videoId, 'discard')
   } else {

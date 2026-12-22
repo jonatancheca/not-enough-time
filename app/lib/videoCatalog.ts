@@ -5,6 +5,7 @@ import type { PublishedVideo, YouTubeUploadReference } from './youtubeTypes'
 export interface CatalogVideo extends PublishedVideo {
   inWatchLater: boolean
   watchLaterOnly: boolean
+  outsideCatalog?: boolean
 }
 
 export type HiddenReason = 'discard' | 'playlist' | 'legacy'
@@ -61,6 +62,35 @@ async function personalLists(client: CatalogClient) {
 }
 
 interface Position { playlist: string, token?: string, offset: number }
+export type CatalogSelection = 'discarded' | 'resume'
+
+// Resolve saved IDs directly, including videos beyond the pages loaded by infinite scroll.
+export async function savedCatalogVideos(
+  client: CatalogClient, cache: CatalogCache, channels: string[], hidden: Map<string, HiddenReason>, positionIds?: string[]
+): Promise<CatalogVideo[]> {
+  const ids = positionIds ?? [...hidden].filter(([, reason]) => reason === 'discard').map(([id]) => id)
+  if (!ids.length) return []
+  const lists = await cached(cache, 'personal-lists', () => personalLists(client))
+  const saved = new Set(lists.watchLater.map(({ id }) => id))
+  const podcasts = new Set(lists.podcasts)
+  const included = new Set(channels)
+  const eligible = (id: string) => !podcasts.has(id) && hidden.get(id) !== 'discard'
+    && (hidden.get(id) !== 'legacy' || saved.has(id))
+  if (positionIds) {
+    const candidates = new Set(ids.filter(eligible))
+    const videos = await catalogDetails(client, cache, candidates, included, saved, hidden)
+    return videos.filter((video) => video.inWatchLater || included.has(video.channelId))
+  }
+
+  const [videos, likes] = await Promise.all([client.listVideoDetails(ids), client.getVideoLikes(ids)])
+  return videos.map((video) => ({
+    ...video,
+    inWatchLater: saved.has(video.id),
+    watchLaterOnly: !included.has(video.channelId),
+    outsideCatalog: podcasts.has(video.id) || classifyVideoContent(video) !== 'long' || likes.get(video.id) !== false
+  })).sort(compareCatalogVideos)
+}
+
 export interface CatalogCursor { positions: Position[], savedAfter?: YouTubeUploadReference }
 
 export async function videoCatalogPage(
@@ -134,6 +164,17 @@ export async function videoCatalogPage(
     if (!source || !savedIds.has(next.id)) candidates.add(next.id)
   }
 
+  const videos = await catalogDetails(client, cache, candidates, new Set(channels), savedIds, hidden)
+  const cursor: CatalogCursor | null = heads.size || savedIndex < saved.length
+    ? { positions: [...heads.keys()], savedAfter: saved[savedIndex - 1] ?? previous?.savedAfter }
+    : null
+  return { videos, cursor }
+}
+
+async function catalogDetails(
+  client: CatalogClient, cache: CatalogCache, candidates: Set<string>, includedChannels: Set<string>,
+  savedIds: Set<string>, hidden: Map<string, HiddenReason>
+) {
   const missing = [...candidates].filter((id) => cache.get<PublishedVideo | null>('info:' + id) === undefined)
   if (missing.length) {
     const [details, ratings] = await Promise.all([client.listVideoDetails(missing), client.getVideoLikes(missing)])
@@ -143,16 +184,11 @@ export async function videoCatalogPage(
       cache.set('info:' + id, video && classifyVideoContent(video) === 'long' && ratings.get(id) === false ? video : null)
     }
   }
-  const includedChannels = new Set(channels)
-  const videos: CatalogVideo[] = [...candidates].flatMap((id) => {
+  return [...candidates].flatMap((id) => {
     const video = cache.get<PublishedVideo | null>('info:' + id)
     if (!video) return []
     const inWatchLater = savedIds.has(id)
     const watchLaterOnly = inWatchLater && (!includedChannels.has(video.channelId) || hidden.get(id) === 'legacy')
     return [{ ...video, inWatchLater, watchLaterOnly }]
   }).sort(compareCatalogVideos)
-  const cursor: CatalogCursor | null = heads.size || savedIndex < saved.length
-    ? { positions: [...heads.keys()], savedAfter: saved[savedIndex - 1] ?? previous?.savedAfter }
-    : null
-  return { videos, cursor }
 }

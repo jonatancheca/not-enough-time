@@ -1,4 +1,5 @@
-import type { CatalogVideo, HiddenReason } from '~/lib/videoCatalog'
+import type { CatalogSelection, CatalogVideo, HiddenReason } from '~/lib/videoCatalog'
+import type { PlaybackHistory } from '~/lib/playbackPositions'
 import type { PodcastPlaylist } from '~/lib/podcasts'
 import { YouTubeSyncError, type YouTubeSyncState } from '~/lib/youtubeSync'
 import { createChannelContentRule, getChannelContentRule, type ChannelContentRule, type ChannelRuleField } from '~/lib/contentRules'
@@ -116,7 +117,7 @@ export function usePersonalWatchload(catalogOnly = false) {
     const active = session.value
     const saved = saveQueue.then(() => personalWrite<T>(action, active, body, interactive))
     saveQueue = saved.catch((cause) => {
-      if (!(cause instanceof PersonalAccessExpired) && action !== 'reset-progress') {
+      if (!catalogOnly && !(cause instanceof PersonalAccessExpired) && action !== 'reset-progress') {
         error.value = new YouTubeSyncError('No se pudo guardar el cambio en el servidor. Pulsa Actualizar y vuelve a intentarlo.', { kind: 'network' })
       }
     })
@@ -160,14 +161,15 @@ export function usePersonalWatchload(catalogOnly = false) {
 
   return {
     personal: true,
+    accessEmail: computed(() => session.value.accessEmail),
     readPositions: async () => {
       await saveQueue
-      return personalRequest<Record<string, number>>('positions', { headers: headers(), signal: AbortSignal.timeout(6000) }, false)
+      return personalRequest<PlaybackHistory>('positions', { headers: { ...headers(), 'x-net-position-dates': '1' }, signal: AbortSignal.timeout(6000) }, false)
     },
     writePosition: (id: string, seconds: number) => save('position', { id, seconds }, false),
     invalidateCatalogLists: () => save('invalidate-catalog-lists', {}),
-    catalogPage: (cursor: string | null) => personalRequest<{ videos: CatalogVideo[], next: string | null }>('videos', {
-      method: 'POST', headers: headers(), body: { cursor }
+    catalogPage: (cursor: string | null, selection?: CatalogSelection) => personalRequest<{ videos: CatalogVideo[], next: string | null }>('videos', {
+      method: 'POST', headers: headers(), body: { cursor, selection }
     }),
     podcastPlaylist: (options?: { signal?: AbortSignal }) => personalRequest<{ playlist: PodcastPlaylist | null }>('podcasts', {
       headers: headers(), signal: options?.signal
@@ -200,7 +202,8 @@ export function usePersonalWatchload(catalogOnly = false) {
     data: computed(() => watchloadData(syncState.value?.snapshot, settings.value?.preferences ?? null, settings.value?.progress ?? null, hiddenVideoIds.value, discardedVideoIds.value)),
     error, failedChannelIds: computed(() => syncState.value?.snapshot?.failedChannelIds ?? []),
     identityLoading: loading, mockMode: false, refreshing: loading, refresh: () => dashboard(true), syncState,
-    setCachedVideoLike: (_owner: string, id: string, likedAt: string | null) => save('liked', { id, likedAt }),
+    setCachedVideoLike: (_owner: string, id: string, likedAt: string | null, restore = false) =>
+      save('liked', { id, likedAt, ...(restore && { restore }) }),
     rankingByName: computed(() => settings.value?.rankingByName ?? false),
     async setRankingByName(byName: boolean) {
       const generation = session.value.generation

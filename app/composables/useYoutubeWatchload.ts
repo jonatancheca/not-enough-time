@@ -329,6 +329,7 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
 
   return {
     personal: false,
+    accessEmail: computed(() => undefined),
     readPositions: async () => accountId.value ? readPositions(accountId.value) : {},
     writePosition: async (id: string, seconds: number) => {
       if (accountId.value) writePosition(accountId.value, id, seconds)
@@ -371,9 +372,13 @@ export function useYoutubeWatchload(preferCache = false, catalogOnly = false) {
     failedChannelIds,
     identityLoading: computed(() => identityLoading.value),
     mockMode,
-    setCachedVideoLike: (id: string, videoId: string, likedAt: string | null) => {
+    setCachedVideoLike: async (id: string, videoId: string, likedAt: string | null, restore = false) => {
       if (mockMode) setMockVideoLike(videoId, likedAt)
-      return cache?.setVideoLike(id, videoId, likedAt)
+      await cache?.setVideoLike(id, videoId, likedAt)
+      if (likedAt && restore) {
+        restoreDiscard(id, videoId, null)
+        if (accountId.value === id) hiddenVideoIds.value = readHiddenVideos(id)
+      }
     },
     refresh,
     refreshing,

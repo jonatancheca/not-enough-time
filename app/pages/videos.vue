@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { CircleX, Clock3, Mic, ThumbsUp } from '@lucide/vue'
+import { CircleX, Clock3, Eye, EyeOff, Mic, ThumbsUp } from '@lucide/vue'
 import { useTimedUndo } from '~/composables/useTimedUndo'
 import { includesCategory } from '~/lib/contentRules'
+import { lastPlayed } from '~/lib/playbackPositions'
 import { hiddenReason } from '~/lib/hiddenVideos'
 import { deferPersonalIntent, PersonalAccessExpired, resumePersonalIntents } from '~/lib/personalAccess'
 import { createYouTubeApiClient, YouTubeApiError, type VideoPlaylist } from '~/lib/youtubeApi'
 import { createYouTubeActions } from '~/lib/youtubeVote'
-import { compareCatalogVideos, memoryCatalogCache, videoCatalogPage, type CatalogCursor, type CatalogVideo, type HiddenReason } from '~/lib/videoCatalog'
+import { compareCatalogVideos, memoryCatalogCache, savedCatalogVideos, videoCatalogPage, type CatalogSelection, type CatalogCursor, type CatalogVideo, type HiddenReason } from '~/lib/videoCatalog'
 
 useSeoMeta({ title: 'Mis vídeos - sin algoritmos · Not Enough Time' })
 const { startupState, accountId, auth, personal, mockMode, readPositions, writePosition, catalogPage, invalidateCatalogLists, channelRule, hiddenVideoIds, syncState,
@@ -14,7 +15,7 @@ const { startupState, accountId, auth, personal, mockMode, readPositions, writeP
 const cards = shallowRef<CatalogVideo[]>([])
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const activeOwner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
-const { positions, playback, positionError } = usePlaybackPositions(activeOwner, readPositions, writePosition)
+const { positions, history, playback, positionError } = usePlaybackPositions(activeOwner, readPositions, writePosition)
 const channels = computed(() => new Map(syncState.value?.snapshot?.subscriptions.map((channel) => [channel.id, channel.title])))
 const loading = ref(false)
 const more = ref(true)
@@ -22,7 +23,9 @@ const loadError = ref('')
 const actionError = ref('')
 const notice = ref('')
 const busy = ref('')
-const pending = ref<string[]>([])
+interface PendingVote { id: string, fromDiscarded: boolean }
+const pendingVotes = ref<PendingVote[]>([])
+const pending = computed(() => pendingVotes.value.map(({ id }) => id))
 const consentUrl = ref('')
 const cancelConsent = shallowRef<(() => void) | null>(null)
 const sentinel = ref<HTMLElement>()
@@ -38,7 +41,91 @@ let epoch = 0
 let voter: ReturnType<typeof createYouTubeActions> | undefined
 let observer: IntersectionObserver | undefined
 let resetRequired = false
-const removedIds = new Set<string>()
+const removedIds = reactive(new Set<string>())
+const showDiscarded = ref(false)
+const discarded = shallowRef<CatalogVideo[]>([])
+const resumeCandidates = shallowRef<CatalogVideo[]>([])
+const loadingDiscarded = ref(false)
+const discardedError = ref('')
+const visibleCards = computed(() => showDiscarded.value ? discarded.value : cards.value)
+const external = computed(() => mobileLayout.value ? mobileExternalPlayer.value : desktopExternalPlayer.value)
+const resume = computed(() => {
+  const available = [...cards.value, ...resumeCandidates.value].filter(({ id }) => !removedIds.has(id) && !pending.value.includes(id))
+  return lastPlayed(available.sort(compareCatalogVideos), history.value, (video) => video.id)
+})
+let previousScroll = 0
+
+async function localCatalog(owner: string) {
+  const client = import.meta.dev && mockMode
+    ? (await import('~/lib/youtubeMock')).createMockYouTubeClient()
+    : createYouTubeApiClient({ getAccessToken: auth.getAccessToken })
+  const ids = [...channels.value.keys()].filter((id) => includesCategory(channelRule(id), 'long'))
+  const reasons = new Map([...hiddenVideoIds.value].map((id) => [id, hiddenReason(owner, id)]))
+  return { client, ids, reasons }
+}
+
+async function selectionVideos(owner: string, selection: CatalogSelection) {
+  if (catalogPage) return (await catalogPage(null, selection)).videos
+  const { client, ids, reasons } = await localCatalog(owner)
+  return savedCatalogVideos(client, cache, ids, reasons, selection === 'resume' ? Object.keys(positions.value) : undefined)
+}
+
+const firstPageLoaded = ref(false)
+watch([firstPageLoaded, () => Object.keys(positions.value).sort().join(',')], async ([ready], _, onCleanup) => {
+  const owner = activeOwner.value
+  if (!ready || !owner) return
+  const loaded = new Set(cards.value.map(({ id }) => id))
+  const missing = Object.keys(positions.value).some((id) => !loaded.has(id) && !removedIds.has(id))
+  if (!missing) {
+    resumeCandidates.value = []
+    return
+  }
+  let current = true
+  onCleanup(() => {
+    current = false
+  })
+  try {
+    const videos = await selectionVideos(owner, 'resume')
+    if (current) resumeCandidates.value = videos
+  } catch {
+    // A failed lookup must not prevent playback of the loaded cards.
+    if (current) resumeCandidates.value = []
+  }
+})
+
+async function loadDiscarded() {
+  const owner = activeOwner.value
+  if (!owner || loadingDiscarded.value) return
+  const generation = epoch
+  loadingDiscarded.value = true
+  discardedError.value = ''
+  try {
+    const videos = await selectionVideos(owner, 'discarded')
+    if (generation === epoch) discarded.value = videos
+  } catch {
+    if (generation === epoch) discardedError.value = 'No se pudieron cargar los vídeos ocultados.'
+  } finally {
+    if (generation === epoch) loadingDiscarded.value = false
+  }
+}
+
+async function toggleDiscarded() {
+  if (busy.value) return
+  actionError.value = ''
+  if (!showDiscarded.value) {
+    previousScroll = window.scrollY
+    showDiscarded.value = true
+    observer?.disconnect()
+    discarded.value = []
+    void loadDiscarded()
+  } else {
+    showDiscarded.value = false
+    await nextTick()
+    window.scrollTo({ top: previousScroll, behavior: 'instant' })
+    observeEnd()
+  }
+}
+
 const { entries: undoVideos, add: offerUndo, dismiss: dismissUndo, clear: clearUndos } =
   useTimedUndo<{ video: CatalogVideo, previous: HiddenReason | null }>()
 
@@ -50,11 +137,7 @@ async function undoDiscard(video: CatalogVideo, previous: HiddenReason | null) {
   try {
     await undoVideoDiscard(video.id, previous)
     if (epoch !== generation) return
-    removedIds.delete(video.id)
-    if (!cards.value.some((card) => card.id === video.id)) {
-      cards.value = [...cards.value, video].sort(compareCatalogVideos)
-    }
-    dismissUndo(video.id)
+    finishRestore(video)
     notice.value = `«${video.title}» recuperado.`
   } catch (cause) {
     if (epoch === generation) actionError.value = cause instanceof Error ? cause.message : 'No se pudo recuperar el vídeo. Vuelve a intentarlo.'
@@ -63,12 +146,23 @@ async function undoDiscard(video: CatalogVideo, previous: HiddenReason | null) {
   }
 }
 
+function finishRestore(video: CatalogVideo, playlist?: VideoPlaylist) {
+  dismissUndo(video.id)
+  discarded.value = discarded.value.filter((card) => card.id !== video.id)
+  const inWatchLater = playlist === 'watch later - propia' ? !video.inWatchLater : video.inWatchLater
+  if (playlist === 'Podcasts' || video.outsideCatalog || (!inWatchLater && video.watchLaterOnly)) return
+  removedIds.delete(video.id)
+  if (!cards.value.some((card) => card.id === video.id)) {
+    cards.value = [...cards.value, { ...video, inWatchLater }].sort(compareCatalogVideos)
+  }
+}
+
 function pendingKey(owner: string) {
   return 'not-enough-time:pending-watch-later:' + owner
 }
-function savePending(owner: string, ids: string[]) {
-  pending.value = ids
-  if (ids.length) sessionStorage.setItem(pendingKey(owner), JSON.stringify(ids))
+function savePending(owner: string, votes: PendingVote[]) {
+  pendingVotes.value = votes
+  if (votes.length) sessionStorage.setItem(pendingKey(owner), JSON.stringify(votes))
   else sessionStorage.removeItem(pendingKey(owner))
 }
 
@@ -79,6 +173,11 @@ function restart(loadImmediately = true) {
   resetRequired = false
   cache = memoryCatalogCache()
   cards.value = []
+  firstPageLoaded.value = false
+  resumeCandidates.value = []
+  showDiscarded.value = false
+  loadingDiscarded.value = false
+  discarded.value = []
   more.value = true
   loading.value = false
   loadError.value = ''
@@ -87,7 +186,7 @@ function restart(loadImmediately = true) {
 
 async function load() {
   const owner = accountId.value
-  if (!owner || loading.value || !more.value || player.value?.isOpen) return
+  if (!owner || showDiscarded.value || loading.value || !more.value || player.value?.isOpen) return
   if (resetRequired) return restart()
   const generation = epoch
   loading.value = true
@@ -101,11 +200,7 @@ async function load() {
       next = result.next
       more.value = Boolean(next)
     } else {
-      const client = import.meta.dev && mockMode
-        ? (await import('~/lib/youtubeMock')).createMockYouTubeClient()
-        : createYouTubeApiClient({ getAccessToken: auth.getAccessToken })
-      const ids = [...channels.value.keys()].filter((id) => includesCategory(channelRule(id), 'long'))
-      const reasons = new Map([...hiddenVideoIds.value].map((id) => [id, hiddenReason(owner, id)]))
+      const { client, ids, reasons } = await localCatalog(owner)
       const result = await videoCatalogPage(client, cache, ids, reasons, cursor)
       if (epoch !== generation) return
       batch = result.videos
@@ -114,6 +209,7 @@ async function load() {
     }
     const seen = new Set([...cards.value.map((video) => video.id), ...pending.value, ...removedIds])
     cards.value = [...cards.value, ...batch.filter((video) => !seen.has(video.id))]
+    firstPageLoaded.value = true
   } catch (cause) {
     if (epoch !== generation) return
     if (catalogPage && cause instanceof PersonalAccessExpired) {
@@ -134,7 +230,7 @@ async function load() {
 
 function observeEnd() {
   observer?.disconnect()
-  if (sentinel.value && more.value && !loadError.value && !player.value?.isOpen) observer?.observe(sentinel.value)
+  if (!showDiscarded.value && sentinel.value && more.value && !loadError.value && !player.value?.isOpen) observer?.observe(sentinel.value)
 }
 
 function youtubeActions() {
@@ -160,7 +256,7 @@ async function removeFromWatchLater(owner: string, id: string) {
   } else await youtubeActions().removeFromWatchLater(owner, id)
 }
 
-async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
+async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist, fromDiscarded = showDiscarded.value) {
   const owner = accountId.value
   if (!owner || busy.value) return
   const generation = epoch
@@ -186,11 +282,16 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
       cache.invalidateLists()
     }
     let previous: HiddenReason | null = null
-    if (removing) await invalidateCatalogLists?.()
+    if (fromDiscarded) {
+      if (removing) await invalidateCatalogLists?.()
+      await undoVideoDiscard(video.id, removing ? null : 'playlist')
+    } else if (removing) await invalidateCatalogLists?.()
     else previous = await setVideoHidden(video.id, true, Boolean(playlist))
     if (epoch !== generation) return
 
-    if (playlist === 'watch later - propia' && !(removing && video.watchLaterOnly)) {
+    if (fromDiscarded) {
+      finishRestore(video, playlist)
+    } else if (playlist === 'watch later - propia' && !(removing && video.watchLaterOnly)) {
       cards.value = cards.value.map((card) => card.id === video.id ? { ...card, inWatchLater: !removing } : card)
     } else {
       removeCard(video.id)
@@ -204,7 +305,7 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
     observeEnd()
   } catch (cause) {
     if (epoch === generation) {
-      if (playlist && !playlistChanged) deferPersonalIntent(cause, 'videos-action', { kind: 'playlist', video, playlist })
+      if (playlist && !playlistChanged) deferPersonalIntent(cause, 'videos-action', { kind: 'playlist', video, playlist, fromDiscarded })
       if (cause instanceof PersonalAccessExpired) return
       actionError.value = playlistChanged
         ? `YouTube ha actualizado «${playlist}», pero no se pudo guardar el cambio en la aplicación. Vuelve a intentarlo.`
@@ -215,7 +316,7 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist) {
   }
 }
 
-async function vote(id: string) {
+async function vote(id: string, fromDiscarded = showDiscarded.value) {
   const owner = accountId.value
   if (!owner || busy.value) return
   const generation = epoch
@@ -223,32 +324,39 @@ async function vote(id: string) {
   actionError.value = ''
   notice.value = ''
   const actions = youtubeActions()
-  let liked = pending.value.includes(id)
+  const retry = pendingVotes.value.find((vote) => vote.id === id)
+  if (retry) fromDiscarded = retry.fromDiscarded
+  let liked = Boolean(retry)
   let writingCache = false
   try {
     if (!liked) {
       if (!mockMode) await actions.setLiked(owner, id, true)
       if (epoch !== generation) return
       liked = true
-      savePending(owner, [...pending.value, id])
-      removeCard(id)
+      savePending(owner, [...pendingVotes.value, { id, fromDiscarded }])
+      if (!fromDiscarded) removeCard(id)
     }
     await removeFromWatchLater(owner, id)
     if (epoch !== generation) return
     writingCache = true
-    await setCachedVideoLike(owner, id, new Date().toISOString())
+    await setCachedVideoLike(owner, id, new Date().toISOString(), fromDiscarded)
     if (epoch !== generation) return
+    if (fromDiscarded) {
+      discarded.value = discarded.value.filter((video) => video.id !== id)
+      dismissUndo(id)
+      removeCard(id)
+    }
     cache.invalidateLists()
     cache.set('info:' + id, null)
-    savePending(owner, pending.value.filter((item) => item !== id))
+    savePending(owner, pendingVotes.value.filter((item) => item.id !== id))
     notice.value = 'Me gusta guardado. Vídeo retirado del mosaico.'
     await nextTick()
     observeEnd()
   } catch (cause) {
     if (epoch === generation) {
       if (cause instanceof PersonalAccessExpired) {
-        if (writingCache) savePending(owner, pending.value.filter((item) => item !== id))
-        else deferPersonalIntent(cause, 'videos-action', { kind: 'vote', id })
+        if (writingCache) savePending(owner, pendingVotes.value.filter((item) => item.id !== id))
+        else deferPersonalIntent(cause, 'videos-action', { kind: 'vote', id, fromDiscarded })
         return
       }
       actionError.value = liked
@@ -269,7 +377,8 @@ watch(activeOwner, async (owner) => {
   busy.value = ''
   removedIds.clear()
   clearUndos()
-  pending.value = owner && import.meta.client ? JSON.parse(sessionStorage.getItem(pendingKey(owner)) ?? '[]') : []
+  const saved: (string | PendingVote)[] = owner && import.meta.client ? JSON.parse(sessionStorage.getItem(pendingKey(owner)) ?? '[]') : []
+  pendingVotes.value = saved.map((item) => typeof item === 'string' ? { id: item, fromDiscarded: false } : item)
   restart(!personal)
   if (personal && owner) {
     const generation = epoch
@@ -282,8 +391,8 @@ watch(activeOwner, async (owner) => {
     if (epoch !== generation) return
     if (!resumed) void load()
     await resumePersonalIntents('videos-action', (
-      intent: { kind: 'playlist', video: CatalogVideo, playlist: VideoPlaylist } | { kind: 'vote', id: string }
-    ) => intent.kind === 'playlist' ? hideOrSave(intent.video, intent.playlist) : vote(intent.id))
+      intent: { fromDiscarded?: boolean } & ({ kind: 'playlist', video: CatalogVideo, playlist: VideoPlaylist } | { kind: 'vote', id: string })
+    ) => intent.kind === 'playlist' ? hideOrSave(intent.video, intent.playlist, intent.fromDiscarded) : vote(intent.id, intent.fromDiscarded))
   }
 }, { immediate: true })
 watch(sentinel, observeEnd)
@@ -316,13 +425,25 @@ onScopeDispose(() => {
       <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
         <AppLogo />
         <h1 class="text-2xl font-bold tracking-tight min-[360px]:text-3xl">
-          Mis vídeos<span :class="{ 'portrait:hidden': mobileLayout }"> - </span><span :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
+          {{ showDiscarded ? 'Ocultados' : 'Mis vídeos' }}<span v-if="!showDiscarded" :class="{ 'portrait:hidden': mobileLayout }"> - </span><span v-if="!showDiscarded" :class="{ 'portrait:block': mobileLayout }">sin algoritmos</span>
         </h1>
       </div>
       <BackToDashboardLink />
-      <div v-if="connected" class="shrink-0 basis-full lg:basis-auto">
+      <div v-if="connected" class="flex shrink-0 basis-full items-center gap-2 lg:basis-auto">
         <YouTubePlaybackToggle v-if="mobileLayout" v-model="mobileExternalPlayer" storage-key="videos:mobile-player" />
         <YouTubePlaybackToggle v-else v-model="desktopExternalPlayer" storage-key="videos:desktop-player" />
+        <button
+          type="button" class="grid size-11 shrink-0 place-items-center rounded-md border border-slate-300 hover:bg-slate-100"
+          :class="{ 'bg-slate-100 text-red-700': showDiscarded }" :aria-pressed="showDiscarded" :disabled="Boolean(busy)"
+          :aria-label="showDiscarded ? 'Volver a mis vídeos' : 'Ver ocultados'"
+          :title="showDiscarded ? 'Volver a mis vídeos' : 'Ver ocultados'" @click="toggleDiscarded"
+        >
+          <component :is="showDiscarded ? EyeOff : Eye" class="size-5" aria-hidden="true" />
+        </button>
+        <ResumeThumbnail
+          v-if="resume" :video="resume" :seconds="positions[resume.id]!" :external="external"
+          @play="player?.open(resume, $event)"
+        />
       </div>
     </header>
     <YoutubeConnectionPanel
@@ -333,7 +454,7 @@ onScopeDispose(() => {
       <p v-if="positionError" role="status" class="text-red-800">{{ positionError }}</p>
       <p v-if="actionError" role="alert" class="sticky top-2 z-10 rounded-md border bg-white p-3 text-red-800">{{ actionError }}</p>
       <p role="status" class="sr-only">{{ notice }}</p>
-      <div aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
+      <div v-show="!showDiscarded" aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
         <div v-for="[id, { video, previous }] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
           <span>Ocultado · {{ video.title }}</span>
           <button type="button" class="min-h-10 font-semibold underline" :disabled="Boolean(busy)" @click="undoDiscard(video, previous)">
@@ -349,13 +470,16 @@ onScopeDispose(() => {
         <button type="button" class="underline" @click="cancelConsent()">Cancelar autorización</button>
       </div>
       <ul class="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <li v-for="video in cards" :key="video.id" class="min-w-0">
+        <li v-for="video in visibleCards" :key="video.id" class="min-w-0">
           <VideoCatalogCardHeader
             :video="video" :position="positions[video.id]" :channel="video.channelTitle || channels.get(video.channelId)"
-            :open-in-youtube="mobileLayout ? mobileExternalPlayer : desktopExternalPlayer" @play="player?.open(video, $event)"
+            :open-in-youtube="external" @play="player?.open(video, $event)"
           />
           <div class="video-actions grid grid-cols-2 gap-y-3 text-sm font-normal">
-            <button type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">
+            <button v-if="showDiscarded" type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="undoDiscard(video, null)">
+              <Eye class="size-4 shrink-0" aria-hidden="true" /> Volver a mostrar
+            </button>
+            <button v-else type="button" class="text-slate-700" :disabled="Boolean(busy)" @click="hideOrSave(video)">
               <CircleX class="size-4 shrink-0" aria-hidden="true" /> No quiero verlo
             </button>
             <button type="button" class="font-semibold" :disabled="Boolean(busy)" :aria-label="'Me gusta · ' + video.title" @click="vote(video.id)">
@@ -370,7 +494,15 @@ onScopeDispose(() => {
           </div>
         </li>
       </ul>
-      <div ref="sentinel" class="mb-6 text-center" :class="cards.length ? 'mt-3' : 'mt-6'">
+      <div v-if="showDiscarded" class="my-6 text-center">
+        <p v-if="loadingDiscarded" role="status">Cargando ocultados…</p>
+        <template v-else-if="discardedError">
+          <p role="alert">{{ discardedError }}</p>
+          <button type="button" class="min-h-11 font-semibold underline" @click="loadDiscarded">Reintentar</button>
+        </template>
+        <p v-else-if="!discarded.length" role="status">No hay vídeos ocultados.</p>
+      </div>
+      <div v-else ref="sentinel" class="mb-6 text-center" :class="cards.length ? 'mt-3' : 'mt-6'">
         <p v-if="loadError" role="alert">{{ loadError }}</p>
         <p v-if="loading" role="status">Cargando vídeos…</p>
         <button v-else-if="more" type="button" class="min-h-11 rounded border px-4 font-semibold" @click="load">

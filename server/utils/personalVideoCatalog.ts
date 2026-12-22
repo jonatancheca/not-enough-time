@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { includesCategory } from '../../app/lib/contentRules'
-import { catalogFreshMs, videoCatalogPage, type CatalogCache, type CatalogCursor, type HiddenReason } from '../../app/lib/videoCatalog'
+import { catalogFreshMs, savedCatalogVideos, videoCatalogPage, type CatalogSelection, type CatalogCache, type CatalogCursor, type HiddenReason } from '../../app/lib/videoCatalog'
 import { createYouTubeApiClient, YouTubeApiError } from '../../app/lib/youtubeApi'
-import { personalSettings, readConnection, type Connection } from './personalDatabase'
+import { personalSettings, playbackPositions, readConnection, type Connection } from './personalDatabase'
 import { accessToken, personalDb } from './personalYoutube'
 
-export async function personalVideoCatalog(connection: Connection, cursorId?: string) {
+export async function personalVideoCatalog(connection: Connection, cursorId?: string, selection?: CatalogSelection) {
   const db = personalDb()
   const { owner, generation } = connection
   function assertSession() {
@@ -38,6 +38,12 @@ export async function personalVideoCatalog(connection: Connection, cursorId?: st
   const channels = subscriptions.filter((id) => includesCategory(preferences.channelRules[id], 'long'))
   const hidden = new Map(db.prepare('SELECT video_id,reason FROM hidden_video WHERE owner=?').all(owner)
     .map((row) => [String(row.video_id), row.reason as HiddenReason]))
+  if (selection) {
+    const ids = selection === 'resume' ? Object.keys(playbackPositions(db, owner)) : undefined
+    const videos = await savedCatalogVideos(client, cache, channels, hidden, ids)
+    assertSession()
+    return { videos, next: null }
+  }
   const result = await videoCatalogPage(client, cache, channels, hidden, cursor).catch((error: unknown) => {
     if (error instanceof YouTubeApiError && error.reason === 'invalidPageToken') {
       assertSession()

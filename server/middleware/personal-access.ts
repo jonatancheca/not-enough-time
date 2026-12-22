@@ -42,6 +42,7 @@ export default defineEventHandler(async (event) => {
       const { payload } = await jwtVerify(token, keys, { issuer, audience, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })
       if (typeof payload.email !== 'string' || !payload.email.trim()) throw new Error()
       event.context.personalProfile = payload.email.trim().toLowerCase()
+      event.context.accessEmail = event.context.personalProfile
     } catch (cause) {
       if ((cause as { code?: string })?.code === 'ERR_JWT_EXPIRED') {
         throw createError({ statusCode: 401, statusMessage: 'Access session required' })

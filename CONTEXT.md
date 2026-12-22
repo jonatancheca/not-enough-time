@@ -73,9 +73,9 @@ _Evitar_: Largo, vídeo largo
 Vídeo que YouTube identifica como emisión próxima, activa o finalizada.
 _Evitar_: Stream, vídeo largo
 
-**Vídeo ocultado**:
-Publicación apartada de «Vídeos recientes» y de la cola de Shorts mediante un descarte o al guardarla en una lista. Puede recuperarse desde «Ocultados» mientras siga en el periodo consultado.
-_Evitar_: Vídeo visto, canal excluido
+**Ocultados**:
+Vista de «Mis vídeos» que reúne los **vídeos descartados** de cualquier antigüedad. Guardar una publicación en una lista no equivale a descartarla.
+_Evitar_: Vídeos vistos, canales excluidos
 
 **Vídeo descartado**:
 Publicación marcada con «No quiero verlo». Solo contribuye a la carga de publicación, queda fuera del ritmo diario requerido y de las estimaciones de tiempo visto y pendiente.
@@ -103,6 +103,10 @@ Elección entre YouTube y el reproductor de «Mis vídeos» al pulsar una tarjet
 **Punto de reanudación**
 Segundo guardado para que un **perfil** pueda continuar un vídeo o episodio en «Mis vídeos» o «Mis podcasts». Es común a ambas vistas y no determina si se ha visto el vídeo.
 _Evitar_: Último vídeo visto estimado, porcentaje visto
+
+**Contenido a medias**
+Vídeo o episodio con un **punto de reanudación** anterior al 95 % de su duración. «Mis vídeos» y «Mis podcasts» ofrecen continuar el último contenido a medias disponible en cada selección.
+_Evitar_: Último vídeo visto estimado
 
 **Vídeo visto en «Mis vídeos»**
 Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».

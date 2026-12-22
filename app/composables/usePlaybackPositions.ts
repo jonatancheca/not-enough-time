@@ -1,11 +1,14 @@
+import type { PlaybackHistory } from '~/lib/playbackPositions'
 import type { PublishedVideo } from '~/lib/youtubeTypes'
 
 export function usePlaybackPositions(
   owner: Ref<string | null>,
-  read: () => Promise<Record<string, number>>,
+  read: () => Promise<PlaybackHistory>,
   write: (id: string, seconds: number) => Promise<unknown>
 ) {
-  const positions = shallowRef<Record<string, number>>({})
+  const history = shallowRef<PlaybackHistory>({})
+  const positions = computed(() => Object.fromEntries(Object.entries(history.value)
+    .map(([id, value]) => [id, typeof value === 'number' ? value : value.seconds])))
   const positionError = ref('')
   let version = 0
   let pending: Promise<void> | undefined
@@ -16,7 +19,7 @@ export function usePlaybackPositions(
     try {
       const saved = await read()
       if (version === request) {
-        positions.value = saved
+        history.value = saved
         positionError.value = ''
       }
     } catch {
@@ -30,7 +33,7 @@ export function usePlaybackPositions(
 
   watch(owner, () => {
     version++
-    positions.value = {}
+    history.value = {}
     positionError.value = ''
     if (import.meta.client) load()
   }, { immediate: true })
@@ -43,7 +46,10 @@ export function usePlaybackPositions(
     const next = video.durationSeconds > 0 && seconds >= video.durationSeconds * 0.95 ? 0 : seconds
     if (positions.value[video.id] === next && !positionError.value) return
     version++
-    positions.value = { ...positions.value, [video.id]: next }
+    const updated = { ...history.value }
+    if (next) updated[video.id] = { seconds: next, updated: Date.now() }
+    else Reflect.deleteProperty(updated, video.id)
+    history.value = updated
     try {
       await write(video.id, next)
       if (owner.value === account) positionError.value = ''
@@ -63,5 +69,5 @@ export function usePlaybackPositions(
     }
   }
 
-  return { positions, playback, positionError }
+  return { positions, history, playback, positionError }
 }

@@ -44,8 +44,13 @@ test('personal SSR enforces Access and authorizes only its own inline scripts', 
   const keys = await generateKeyPair('RS256')
   const jwk = await exportJWK(keys.publicKey)
   const discovery = access.NET_ACCESS_ISSUER + '/cdn-cgi/access/certs'
-  // Only key discovery is substituted. The compiled middleware verifies a real signature.
+  // Stub key discovery and Gravatar. The compiled middleware verifies a real signature.
   const keyFixture = `globalThis.fetch = async (url) => {
+    if (String(url).startsWith('https://gravatar.com/avatar/')) {
+      const expected = (await import('node:crypto')).createHash('sha256').update('person@example.test').digest('hex')
+      if (String(url) !== 'https://gravatar.com/avatar/' + expected + '?s=96&d=404') throw new Error('Unexpected avatar lookup')
+      return new Response('fixture', { headers: { 'Content-Type': 'image/png' } })
+    }
     if (String(url) !== ${JSON.stringify(discovery)}) throw new Error('Unexpected external request in fixture');
     return Response.json({ keys: [${JSON.stringify(jwk)}] })
   }`
@@ -78,7 +83,14 @@ test('personal SSR enforces Access and authorizes only its own inline scripts', 
   const session = await fetch(sessionUrl, { headers })
   assert.equal(session.status, 200)
   assert.equal(session.headers.get('cache-control'), 'private, no-store')
-  const { profileKey } = await session.json()
+  const { profileKey, accessEmail } = await session.json()
+  assert.equal(accessEmail, 'person@example.test')
+  const avatarUrl = origin + '/api/personal/avatar'
+  assert.equal((await fetch(avatarUrl)).status, 401)
+  const avatar = await fetch(avatarUrl, { headers })
+  assert.equal(avatar.headers.get('cache-control'), 'private, no-store')
+  assert.equal(avatar.headers.get('content-type'), 'image/png')
+  assert.equal(await avatar.text(), 'fixture')
   assert.match(profileKey, /^[a-f0-9]{64}$/)
   const connect = (body, expectedProfile = profileKey) => fetch(origin + '/api/personal/connect', {
     method: 'POST', headers: { ...headers, 'origin': access.NET_ORIGIN, 'x-net-profile': expectedProfile }, body
@@ -93,7 +105,7 @@ test('personal SSR enforces Access and authorizes only its own inline scripts', 
   assert.equal(new URL((await authorization.json()).url).hostname, 'accounts.google.com')
 
   let previousNonce
-  for (const path of ['/', '/shorts/', '/podcasts/']) {
+  for (const path of ['/', '/shorts/', '/podcasts/', '/videos/', '/configuracion/']) {
     const page = await fetch(origin + path, { headers })
     assert.equal(page.status, 200)
     const policy = page.headers.get('content-security-policy')

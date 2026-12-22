@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lastPlayed } from '~/lib/playbackPositions'
 import { RefreshCw } from '@lucide/vue'
 import { podcastMovePositions, type PodcastDestination, type PodcastEntry, type PodcastPlaylist } from '~/lib/podcasts'
 import { deferPersonalIntent, PersonalAccessExpired, resumePersonalIntents } from '~/lib/personalAccess'
@@ -11,9 +12,10 @@ const { startupState, accountId, auth, personal, mockMode, podcastPlaylist, inva
   requestVoteToken, disconnectAccount, readPositions, writePosition } = useYoutubeWatchload(true, true)
 const connected = computed(() => mockMode || auth.status.value === 'connected')
 const owner = computed(() => startupState.value === 'ready' && connected.value ? accountId.value : null)
-const { positions, playback, positionError } = usePlaybackPositions(owner, readPositions, writePosition)
+const { positions, history, playback, positionError } = usePlaybackPositions(owner, readPositions, writePosition)
 const playlist = shallowRef<PodcastPlaylist | null>()
 const visibleEntries = computed(() => playlist.value?.entries.filter((entry) => entry.likedByMe !== true) ?? [])
+const resume = computed(() => lastPlayed(visibleEntries.value, history.value, (entry) => entry.video?.id))
 const player = useTemplateRef('player')
 const heading = useTemplateRef('heading')
 const removeDialog = useTemplateRef('removeDialog')
@@ -236,10 +238,14 @@ onScopeDispose(() => {
         <h1 ref="heading" tabindex="-1" class="text-2xl font-bold tracking-tight sm:text-3xl">Mis podcasts</h1>
       </div>
       <BackToDashboardLink />
-      <div v-if="connected" class="flex shrink-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 lg:basis-auto lg:flex-nowrap lg:gap-3">
+      <div v-if="connected" class="flex shrink-0 basis-full items-center gap-2 lg:basis-auto lg:gap-3">
         <YouTubePlaybackToggle v-show="Boolean(playlist)" v-model="useExternalPlayer" storage-key="podcasts:player" />
-        <button type="button" class="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 lg:ml-0" :disabled="loading || busy" @click="load">
-          <RefreshCw class="size-4" aria-hidden="true" /> Actualizar lista
+        <ResumeThumbnail
+          v-if="resume?.video" :video="resume.video" :seconds="positions[resume.video.id]!" :external="useExternalPlayer"
+          :disabled="loading || busy" @play="play(resume, $event)"
+        />
+        <button type="button" aria-label="Actualizar lista" title="Actualizar lista" class="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 lg:ml-0" :disabled="loading || busy" @click="load">
+          <RefreshCw class="size-4" aria-hidden="true" /> <span class="hidden min-[440px]:inline">Actualizar lista</span>
         </button>
       </div>
     </header>

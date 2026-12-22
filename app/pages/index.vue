@@ -6,7 +6,6 @@ import {
   CircleX,
   Clock3,
   Gauge,
-  ListVideo,
   Mic,
   PlayCircle,
   RefreshCw,
@@ -15,27 +14,23 @@ import {
   Trophy
 } from '@lucide/vue'
 import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from '~/lib/contentPreferences'
 import type { StateNoticeContent } from '~/components/StateNotice.vue'
 import { selectWatchloadViewState } from '~/lib/watchloadView'
-import { compareChannelNames, formatDuration, formatHours, formatInteger, getVideoWindow, isWithinWindow, WATCHLOAD_WINDOWS } from '~/lib/watchload'
+import { compareChannelNames, formatDuration, formatHours, formatInteger } from '~/lib/watchload'
 import {
   compareDailyCapacitySeconds,
   normalizeDailyCapacityMinutes,
   type DailyCapacityStatus
 } from '~/lib/viewingCapacity'
-import type { VideoPlaylist } from '~/lib/youtubeApi'
-import { createYouTubeActions } from '~/lib/youtubeVote'
-import { matchesChannelRule } from '~/lib/contentRules'
-import { APP_STORAGE_PREFIX, getBrowserLocalStorage } from '~/lib/contentPreferences'
-import type { PublishedVideo, SubscribedChannel } from '~/lib/youtubeTypes'
 
 const {
   auth,
+  accessEmail,
   channelRule,
   data,
   disconnectAccount,
   error,
-  failedChannelIds,
   identityLoading,
   startupState,
   mockMode,
@@ -47,9 +42,6 @@ const {
   refresh,
   refreshing,
   syncState,
-  hiddenVideoIds,
-  setVideoHidden,
-  voteClientId,
   restoreNewChannel,
   updateRule
 } = useYoutubeWatchload(true)
@@ -67,18 +59,7 @@ const mediaLinks = [
 ]
 
 const hasHydrated = ref(false)
-const player = useTemplateRef('player')
-const selectedWindow = ref<'day' | 'week' | 'month'>('month')
-const formatOptions = [
-  { key: 'all', label: 'Todos' },
-  { key: 'vertical', label: 'Shorts' },
-  { key: 'horizontal', label: 'Vídeos' },
-  { key: 'hidden', label: 'Ocultados' }
-] as const
-const selectedFormat = ref<typeof formatOptions[number]['key']>('horizontal')
-const includeLikedVideos = ref(false)
 const { open: rankingOpen, remember: rememberRanking } = useStoredDisclosure('ranking-open')
-const { open: recentVideosOpen, remember: rememberRecentVideos } = useStoredDisclosure('recent-videos-open')
 const rankingFilter = ref('')
 const channelView = ref<'included' | 'new' | 'excluded'>('included')
 const newChannelsOnly = computed(() => channelView.value === 'new')
@@ -88,18 +69,11 @@ const excludedChannelsButton = ref<HTMLButtonElement | null>(null)
 const newChannelsButton = ref<HTMLButtonElement | null>(null)
 const savingRankingOrder = ref(false)
 const rankingOrderBusy = computed(() => savingRankingOrder.value || (personal && refreshing.value))
-const savingVideos = ref(new Set<string>())
-const videoPlaylists: VideoPlaylist[] = ['Podcasts', 'watch later - propia']
-const savingPlaylist = ref(false)
-const playlistMessage = ref('')
-let youtubeActions: ReturnType<typeof createYouTubeActions> | undefined
 const savingRules = ref(new Set<string>())
 const ruleRevision = ref(0)
 const actionError = ref('')
 const channelUndo = useTimedUndo<{ title: string, wasNew: boolean }>()
-const recentUndo = useTimedUndo<string>()
 const savingCapacity = ref(false)
-const showConnectionHelp = ref(false)
 const isDisconnecting = ref(false)
 const connectionPanelProps = computed(() => ({
   personal,
@@ -108,14 +82,10 @@ const connectionPanelProps = computed(() => ({
   linkConflict: 'linkConflict' in auth && auth.linkConflict.value,
   authStatus: authStatus.value,
   disconnecting: isDisconnecting.value,
-  showHelp: showConnectionHelp.value
+  showHelp: false
 }))
 
 const isRefreshing = computed(() => hasHydrated.value && refreshing.value)
-const subscriptionsById = computed(() => {
-  const entries = data.value?.subscriptions.map((channel) => [channel.id, channel] as const) ?? []
-  return new Map<string, SubscribedChannel>(entries)
-})
 const capacityEstimate = computed(() => data.value?.dailyCapacityEstimate)
 const capacityComparison = computed(() => {
   const seconds = capacityMinutes.value === null ? capacityEstimate.value?.seconds : capacityMinutes.value * 60
@@ -130,23 +100,6 @@ const viewState = computed(() => selectWatchloadViewState({
   subscriptionCount: data.value?.subscriptions.length ?? 0,
   eligibleVideoCount: data.value?.videos.length ?? 0
 }))
-
-const windowOptions = [
-  { key: 'month', label: '30 días' },
-  { key: 'week', label: '7 días' },
-  { key: 'day', label: '24 h' }
-] as const
-const windowLabels = {
-  day: 'últimas 24 h',
-  week: 'últimos 7 días',
-  month: 'últimos 30 días',
-  older: 'fuera'
-} as const
-const selectedWindowLabels = {
-  day: 'las últimas 24 horas',
-  week: 'los últimos 7 días',
-  month: 'los últimos 30 días'
-} as const
 
 const capacityStatusLabels: Record<DailyCapacityStatus, string> = {
   sufficient: 'Capacidad suficiente',
@@ -175,24 +128,6 @@ const capacityDifferenceMessage = computed(() => {
   return 'Capacidad igual al ritmo requerido'
 })
 
-const visibleVideos = computed(() => {
-  if (!data.value) {
-    return []
-  }
-
-  const format = selectedFormat.value
-  const hidden = format === 'hidden'
-  const source = hidden ? (syncState.value?.snapshot?.videos ?? []) : data.value.videos
-  const now = new Date()
-  const rows = source.filter((video) =>
-    isWithinWindow(video.publishedAt, now, WATCHLOAD_WINDOWS[selectedWindow.value])
-    && hiddenVideoIds.value.has(video.id) === hidden
-    && (includeLikedVideos.value || video.likedByMe !== true)
-    && (hidden || format === 'all' || matchesChannelRule(video, channelRule(video.channelId), format))
-  )
-  return hidden ? rows.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)) : rows
-})
-const videos = useListPagination(() => visibleVideos.value, (video) => `video-${video.id}`)
 function normalizeChannelName(value: string) {
   return value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 }
@@ -212,16 +147,6 @@ const rankingRows = computed(() => ranking.items.map((entry) => ({
     ? data.value?.pendingByChannel.get(entry.channel.id)
     : undefined
 })))
-const videoListStatus = computed(() => visibleVideos.value.length === 0
-  ? `No hay vídeos elegibles de ${selectedWindowLabels[selectedWindow.value]}.`
-  : `Mostrando ${formatInteger(videos.offset + 1)}–${formatInteger(videos.offset + videos.items.length)} de ${formatVideoCount(visibleVideos.value.length)} de ${selectedWindowLabels[selectedWindow.value]}.`
-)
-const failedChannelNames = computed(() => {
-  const failedIds = new Set(failedChannelIds.value)
-  return data.value?.subscriptions
-    .filter((channel) => failedIds.has(channel.id))
-    .map((channel) => channel.title) ?? []
-})
 const stateNotice = computed<StateNoticeContent | null>(() => {
   if (viewState.value === 'syncing') {
     return { tone: 'blue', title: 'Sincronizando con YouTube', detail: 'Puedes seguir usando los datos guardados mientras termina.' }
@@ -229,17 +154,6 @@ const stateNotice = computed<StateNoticeContent | null>(() => {
 
   if (viewState.value === 'stale') {
     return { tone: 'amber', title: 'Datos pendientes de actualizar', detail: 'Se muestran los últimos datos guardados. Pulsa «Actualizar» para consultar YouTube.' }
-  }
-
-  if (viewState.value === 'partial') {
-    const names = failedChannelNames.value.join(', ')
-    return {
-      tone: 'amber',
-      title: 'Resultado parcial',
-      detail: names
-        ? `Faltan ${formatInteger(failedChannelNames.value.length)} canales: ${names}. El resto de datos sigue disponible.`
-        : 'Faltan algunos canales. El resto de datos sigue disponible.'
-    }
   }
 
   if (viewState.value === 'recoverable_error') {
@@ -277,16 +191,7 @@ const averageVideoDuration = computed(() => {
   return summary.monthSeconds / summary.videoCount
 })
 
-function channelFor(video: PublishedVideo): SubscribedChannel | undefined {
-  return subscriptionsById.value.get(video.channelId)
-}
-
-function videoWindowLabel(video: PublishedVideo): string {
-  const windowKey = getVideoWindow(video.publishedAt, new Date())
-  return windowLabels[windowKey]
-}
-
-function formatPublishedAt(dateIso: string): string {
+function formatPublishedAt(dateIso: string) {
   return new Intl.DateTimeFormat('es-ES', {
     day: '2-digit',
     month: 'short',
@@ -379,33 +284,14 @@ onMounted(() => {
 watch(
   () => data.value?.accountId,
   () => {
-    recentUndo.clear()
     channelUndo.clear()
-    youtubeActions?.close()
-    youtubeActions = undefined
-    playlistMessage.value = ''
     actionError.value = ''
-    selectedFormat.value = 'horizontal'
-    includeLikedVideos.value = false
     channelView.value = 'included'
     rankingFilter.value = ''
     ranking.page = 1
-    videos.page = 1
   },
   { immediate: true }
 )
-
-async function openChannelInRanking(channelId: string) {
-  const entry = data.value?.summary.channelRanking.find(({ channel }) => channel.id === channelId)
-  if (!entry) return
-
-  rankingOpen.value = true
-  if (channelRule(channelId).excluded) channelView.value = 'excluded'
-  else if (excludedChannelsOnly.value || data.value?.configuredChannelIds.has(channelId)) channelView.value = 'included'
-  if (!normalizeChannelName(entry.channel.title).includes(normalizeChannelName(rankingFilter.value))) rankingFilter.value = ''
-  await nextTick()
-  await ranking.goToItem(entry)
-}
 
 function useStoredDisclosure(key: string) {
   const open = ref(true)
@@ -437,53 +323,7 @@ function clearRankingFilter() {
 
 onScopeDispose(() => {
   hasHydrated.value = false
-  youtubeActions?.close()
 })
-
-async function changeVideoVisibility(id: string, title: string, hidden: boolean, playlist?: VideoPlaylist) {
-  if (savingVideos.value.has(id) || (playlist && savingPlaylist.value)) return
-  const owner = data.value?.accountId
-  if (!owner) return
-  let addedToPlaylist = false
-  if (playlist) savingPlaylist.value = true
-  playlistMessage.value = ''
-  savingVideos.value.add(id)
-  actionError.value = ''
-  try {
-    if (playlist) {
-      if (!mockMode) {
-        youtubeActions ??= createYouTubeActions(voteClientId.value)
-        await youtubeActions.addToPlaylist(owner, playlist, id)
-      }
-      if (import.meta.dev && mockMode) {
-        const { changeMockPlaylist } = await import('~/lib/youtubeMock')
-        changeMockPlaylist(playlist, id, true)
-      }
-      addedToPlaylist = true
-      if (data.value?.accountId !== owner || !hasHydrated.value) return
-    }
-    await setVideoHidden(id, hidden, Boolean(playlist))
-    if (data.value?.accountId !== owner || !hasHydrated.value) return
-    recentUndo.dismiss(id)
-    if (playlist) {
-      playlistMessage.value = `«${title}» guardado en «${playlist}» y ocultado de recientes.`
-    } else if (hidden) {
-      recentUndo.add(id, title)
-    }
-  } catch (cause) {
-    if (data.value?.accountId !== owner || !hasHydrated.value) return
-    if (playlist) {
-      actionError.value = addedToPlaylist
-        ? `El vídeo está en «${playlist}», pero no se pudo ocultar. Vuelve a intentarlo.`
-        : cause instanceof Error ? cause.message : `No se pudo guardar en «${playlist}». Vuelve a intentarlo.`
-    } else {
-      actionError.value = 'No se pudo guardar el cambio del vídeo. Vuelve a intentarlo.'
-    }
-  } finally {
-    if (playlist) savingPlaylist.value = false
-    savingVideos.value.delete(id)
-  }
-}
 
 async function changeChannelRule(id: string, title: string, field: Parameters<typeof updateRule>[1], value: boolean, undoNew = false) {
   const owner = data.value?.accountId
@@ -517,10 +357,6 @@ async function changeChannelRule(id: string, title: string, field: Parameters<ty
 watch([rankingFilter, rankingByName, channelView], () => {
   ranking.page = 1
 })
-
-watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
-  videos.page = 1
-})
 </script>
 
 <template>
@@ -537,7 +373,9 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
         </div>
 
         <div class="-m-1.5 flex min-w-0 items-center gap-1 overflow-x-auto p-1.5 md:gap-3">
-          <ThemePreferenceSelect class="shrink-0" />
+          <NuxtLink to="/configuracion/" class="grid size-11 shrink-0 place-items-center rounded-md border border-slate-300 bg-white hover:bg-slate-100" aria-label="Configuración" title="Configuración">
+            <ProfileAvatar :email="accessEmail" />
+          </NuxtLink>
           <nav aria-label="Vídeos, Shorts y podcasts" class="flex shrink-0 items-center gap-1 max-sm:portrait:min-w-0 max-sm:portrait:flex-1 md:gap-3">
             <NuxtLink
               v-for="link in mediaLinks" :key="link.to" :to="link.to" :aria-label="link.label"
@@ -855,205 +693,11 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
             @change="ranking.goToPage"
           />
         </details>
-
-        <section
-          class="rounded-md border border-slate-200 bg-white shadow-soft"
-          aria-labelledby="recent-videos-title"
-        >
-          <details class="group" :open="recentVideosOpen" @toggle="rememberRecentVideos">
-            <summary class="cursor-pointer list-none rounded-md p-5">
-              <h2 id="recent-videos-title" class="flex items-center gap-2 text-lg font-semibold text-slate-950">
-                <ListVideo class="size-5 shrink-0 text-sky-500" aria-hidden="true" />
-                Vídeos recientes
-                <ChevronDown class="ml-auto size-5 transition-transform group-open:rotate-180" aria-hidden="true" />
-              </h2>
-            </summary>
-            <div class="flex flex-wrap items-center gap-3 border-y border-slate-200 px-5 py-3 portrait:grid">
-              <div
-                class="grid grid-cols-3 rounded-md border border-slate-200 bg-slate-50 p-1"
-                role="group"
-                aria-label="Periodo de publicación de los vídeos recientes"
-              >
-                <button
-                  v-for="option in windowOptions"
-                  :key="option.key"
-                  type="button"
-                  class="h-9 rounded-md px-3 text-sm font-semibold transition"
-                  :class="selectedWindow === option.key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-950'"
-                  :aria-pressed="selectedWindow === option.key"
-                  @click="selectedWindow = option.key"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-              <div class="flex flex-wrap gap-2 portrait:grid portrait:grid-cols-3" role="group" aria-label="Formato de vídeos recientes">
-                <div
-                  v-for="option in formatOptions" :key="option.key"
-                  class="inline-flex max-w-full items-center gap-2"
-                  :class="{ 'portrait:col-span-full portrait:flex-wrap': option.key === 'hidden' }"
-                >
-                  <button
-                    type="button" :aria-pressed="selectedFormat === option.key"
-                    class="min-h-10 rounded-md border px-3 text-sm font-semibold portrait:flex-1 portrait:px-2"
-                    :class="selectedFormat === option.key ? 'border-slate-950 bg-slate-950 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'"
-                    @click="selectedFormat = option.key"
-                  >
-                    {{ option.label }}
-                  </button>
-                  <ListPagination
-                    v-if="option.key === 'hidden'"
-                    label="Paginación superior de vídeos recientes"
-                    :page="videos.page" :page-count="videos.pageCount"
-                    silent compact
-                    @change="videos.goToPage"
-                  />
-                </div>
-              </div>
-              <button
-                type="button"
-                class="min-h-10 rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:landscape:ml-auto"
-                :aria-pressed="includeLikedVideos"
-                :title="includeLikedVideos ? 'Ocultar vídeos con Me gusta' : 'Incluir vídeos con Me gusta'"
-                @click="includeLikedVideos = !includeLikedVideos"
-              >
-                {{ includeLikedVideos ? 'mostrando todos' : 'mostrando sin megusta' }}
-              </button>
-            </div>
-            <div aria-live="polite">
-              <p v-if="playlistMessage" class="px-5 py-2 text-sm text-slate-700">{{ playlistMessage }}</p>
-              <div v-for="[id, title] in recentUndo.entries" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
-                <span>Ocultado · {{ title }}</span>
-                <button
-                  type="button" class="min-h-10 font-semibold underline" :disabled="savingVideos.has(id) || isRefreshing"
-                  @click="changeVideoVisibility(id, title, false)"
-                >
-                  Deshacer
-                </button>
-              </div>
-            </div>
-            <div v-if="videos.items.length" class="grid gap-3 bg-slate-50 p-2.5 sm:gap-4 sm:p-5">
-              <article
-                v-for="video in videos.items"
-                :id="`video-${video.id}`"
-                :key="video.id"
-                :aria-labelledby="`video-title-${video.id}`"
-                tabindex="-1"
-                class="recent-video-card grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-xl border border-slate-300 bg-white p-3 shadow-sm sm:gap-5 sm:p-4"
-              >
-                <button
-                  type="button" class="recent-video-thumbnail col-span-full block w-full rounded-lg"
-                  :aria-label="`Reproducir ${video.title}`" @click="player?.open(video, $event)"
-                >
-                  <img :src="video.thumbnailUrl" alt="" loading="lazy" decoding="async" class="aspect-video w-full rounded-lg bg-slate-100 object-cover">
-                </button>
-                <div class="recent-video-info col-span-full grid min-w-0 content-center items-center gap-2">
-                  <span class="justify-self-start rounded-md bg-[color:CanvasText] px-2 py-1 text-xs font-semibold text-[color:Canvas] [grid-area:period]">
-                    {{ videoWindowLabel(video) }}
-                  </span>
-                  <time :datetime="video.publishedAt" class="text-sm text-slate-500 [grid-area:date]">
-                    {{ formatPublishedAt(video.publishedAt) }}
-                  </time>
-                  <span class="inline-flex items-center gap-1.5 justify-self-end text-sm tabular-nums text-slate-600 [grid-area:duration]">
-                    <Clock3 class="size-4 shrink-0" aria-hidden="true" />
-                    <span class="sr-only">Duración</span>
-                    <span>{{ formatDuration(video.durationSeconds) }}</span>
-                  </span>
-                  <div class="min-w-0 [grid-area:description]">
-                    <h3 :id="`video-title-${video.id}`" class="text-base font-semibold leading-snug text-slate-950 [overflow-wrap:anywhere] sm:text-lg">
-                      {{ video.title }}
-                    </h3>
-                    <div v-if="channelFor(video)" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                      <a
-                        :href="channelFor(video)?.url || `https://www.youtube.com/channel/${encodeURIComponent(video.channelId)}`"
-                        target="_blank" rel="noreferrer"
-                        class="inline-flex min-h-8 max-w-full items-center rounded-sm font-medium text-slate-700 underline underline-offset-2 hover:text-red-700 [overflow-wrap:anywhere]"
-                      >
-                        <span>{{ channelFor(video)?.title }}<span class="sr-only"> en YouTube (se abre en una pestaña nueva)</span></span>
-                      </a>
-                      <button
-                        type="button"
-                        class="inline-flex min-h-8 items-center gap-1.5 rounded-md px-1 font-semibold text-slate-700 hover:text-red-700 hover:underline"
-                        :aria-label="`Ver en Canales a ${channelFor(video)?.title}`"
-                        @click="openChannelInRanking(video.channelId)"
-                      >
-                        <Trophy class="size-4" aria-hidden="true" />
-                        Ver en Canales
-                      </button>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [grid-area:hide] max-[360px]:gap-x-2 max-[360px]:text-xs">
-                    <button
-                      type="button" class="inline-flex min-h-9 items-center gap-1 text-slate-600 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
-                      :disabled="savingVideos.has(video.id) || isRefreshing"
-                      @click="changeVideoVisibility(video.id, video.title, selectedFormat !== 'hidden')"
-                    >
-                      <CircleX v-if="selectedFormat !== 'hidden'" class="size-4 shrink-0" aria-hidden="true" />
-                      {{ selectedFormat === 'hidden' ? 'Volver a mostrar' : 'No quiero verlo' }}
-                    </button>
-                    <template v-if="selectedFormat !== 'hidden'">
-                      <button
-                        v-for="playlist in videoPlaylists" :key="playlist"
-                        type="button" class="inline-flex min-h-9 items-center gap-1 font-semibold text-slate-700 underline underline-offset-2 hover:text-red-700 disabled:opacity-50 md:min-h-6"
-                        :disabled="savingVideos.has(video.id) || savingPlaylist || isRefreshing"
-                        @click="changeVideoVisibility(video.id, video.title, true, playlist)"
-                      >
-                        <component :is="playlist === 'Podcasts' ? Mic : Clock3" class="size-4 shrink-0" aria-hidden="true" />
-                        + {{ playlist === 'watch later - propia' ? 'watch later' : playlist }}
-                      </button>
-                    </template>
-                  </div>
-                  <a
-                    :href="video.url"
-                    target="_blank"
-                    rel="noreferrer"
-                    :aria-label="`Ver en YouTube: ${video.title} de ${channelFor(video)?.title ?? 'canal desconocido'} (se abre en una pestaña nueva)`"
-                    class="inline-flex min-h-11 items-center justify-center gap-2 justify-self-end rounded-md bg-red-700 px-3 text-sm font-semibold text-white [grid-area:youtube] hover:bg-red-800"
-                  >
-                    <PlayCircle class="size-4 shrink-0" aria-hidden="true" />
-                    Ver en YouTube
-                  </a>
-                </div>
-              </article>
-            </div>
-            <div
-              v-if="visibleVideos.length === 0"
-              class="border-t border-slate-100 p-5 text-sm text-slate-600"
-            >
-              {{ selectedFormat === 'hidden' ? 'No hay vídeos ocultados para este filtro y periodo.' : 'No hay vídeos para este filtro y periodo.' }}
-            </div>
-
-            <p id="video-list-status" class="sr-only" aria-live="polite" aria-atomic="true">
-              {{ videoListStatus }}
-            </p>
-
-            <ListPagination
-              label="Paginación de vídeos recientes"
-              :page="videos.page"
-              :page-count="videos.pageCount"
-              class="border-t border-slate-200 p-5"
-              @change="videos.goToPage"
-            />
-          </details>
-        </section>
-        <VideoPlayerDialog :key="data.accountId" ref="player" />
       </template>
     </main>
 
     <footer class="mx-auto w-full max-w-7xl space-y-6 px-4 pb-5 sm:px-6 lg:px-8">
       <FirefoxInstallHelp />
-      <StateNotice
-        v-if="viewState === 'partial'"
-        :notice="stateNotice"
-        :refreshing="isRefreshing"
-        :retryable="false"
-      />
-      <YoutubeConnectionPanel
-        v-if="!mockMode && authStatus === 'connected'"
-        v-bind="connectionPanelProps"
-        @close-help="showConnectionHelp = false"
-        @disconnect="handleDisconnect"
-        @show-help="showConnectionHelp = true"
-      />
       <p v-if="personal && authStatus === 'connected' && authError" role="alert" class="text-sm text-red-800">{{ authError }}</p>
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 pt-4 text-sm text-slate-600">
         <p class="basis-full">Not Enough Time calcula sus propias métricas a partir de los datos de YouTube.</p>
@@ -1083,40 +727,6 @@ watch([selectedWindow, selectedFormat, includeLikedVideos], () => {
 </template>
 
 <style scoped>
-.recent-video-card {
-  container: recent-video / inline-size;
-}
-
-.recent-video-info {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    "period period"
-    "date duration"
-    "description description"
-    "hide hide"
-    "youtube youtube";
-}
-
-@container recent-video (min-width: 40rem) {
-  .recent-video-thumbnail {
-    grid-column: 1;
-    width: clamp(10rem, 19cqi, 15rem);
-  }
-
-  .recent-video-info {
-    grid-column: 2;
-  }
-}
-
-@container recent-video (min-width: 62rem) {
-  .recent-video-info {
-    grid-template-columns: auto auto minmax(0, 1fr) 160px;
-    grid-template-areas:
-      "period date hide duration"
-      "description description description youtube";
-  }
-}
-
 .capacity-pie {
   background: conic-gradient(theme('backgroundColor.slate-800') var(--coverage), theme('colors.red.500') 0);
 }

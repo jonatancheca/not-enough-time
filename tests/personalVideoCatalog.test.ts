@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PublishedVideo } from '../app/lib/youtubeTypes'
 import * as youtube from '../app/lib/youtubeApi'
-import { invalidateCatalogLists, openPersonalDatabase, readConnection, setCachedVideoLike } from '../server/utils/personalDatabase'
+import { invalidateCatalogLists, openPersonalDatabase, readConnection, savePlaybackPosition, setCachedVideoLike, setVideoHidden } from '../server/utils/personalDatabase'
 import { personalVideoCatalog } from '../server/utils/personalVideoCatalog'
 import { personalDb } from '../server/utils/personalYoutube'
 
@@ -39,5 +39,12 @@ it('keeps cached video details when watch later membership changes and respects 
     setCachedVideoLike(db, session.owner, video.id, video.publishedAt)
     expect(await personalVideoCatalog(session)).toEqual({ videos: [], next: null })
     expect(client.listVideoDetails).toHaveBeenCalledTimes(1)
+    savePlaybackPosition(db, session.owner, video.id, 23)
+    expect(await personalVideoCatalog(session, undefined, 'resume')).toEqual({ videos: [], next: null })
+    setCachedVideoLike(db, session.owner, video.id, null)
+    expect((await personalVideoCatalog(session, undefined, 'resume')).videos).toMatchObject([{ id: video.id }])
+    setVideoHidden(db, session.owner, video.id, true)
+    expect((await personalVideoCatalog(session, undefined, 'discarded')).videos).toMatchObject([{ id: video.id }])
+    expect(await personalVideoCatalog(session, undefined, 'resume')).toEqual({ videos: [], next: null })
   } finally { db.close() }
 })

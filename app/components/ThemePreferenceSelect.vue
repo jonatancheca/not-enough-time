@@ -1,50 +1,33 @@
 <script setup lang="ts">
-import { Moon, Sun } from '@lucide/vue'
+import { Monitor, Moon, Sun } from '@lucide/vue'
 import { applyTheme, themeStorageKey, type ThemePreference } from '~/lib/themePreference'
 
 const theme = useState<ThemePreference>('theme-preference', () => 'system')
+const options = [
+  { value: 'system', label: 'Sistema', icon: Monitor },
+  { value: 'light', label: 'Claro', icon: Sun },
+  { value: 'dark', label: 'Oscuro', icon: Moon }
+] as const
 
-function toggleTheme() {
-  const system = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  const current = theme.value === 'system' ? system : theme.value
-  const next = current === 'light' ? 'dark' : 'light'
-  theme.value = applyTheme(next === system ? 'system' : next)
+function choose(value: ThemePreference) {
+  theme.value = applyTheme(value)
   try {
-    if (theme.value === 'system') localStorage.removeItem(themeStorageKey)
-    else localStorage.setItem(themeStorageKey, theme.value)
+    if (value === 'system') localStorage.removeItem(themeStorageKey)
+    else localStorage.setItem(themeStorageKey, value)
   } catch { /* The choice still applies while this page is open. */ }
 }
 </script>
 
 <template>
-  <button
-    type="button" class="theme-toggle grid size-11 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-    @click="toggleTheme"
-  >
-    <span class="theme-to-dark">
-      <Moon class="size-5" aria-hidden="true" />
-      <span class="sr-only">Cambiar a tema oscuro</span>
-    </span>
-    <span class="theme-to-light">
-      <Sun class="size-5" aria-hidden="true" />
-      <span class="sr-only">Cambiar a tema claro</span>
-    </span>
-  </button>
+  <div role="group" aria-label="Tema" class="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-sm font-semibold">
+    <button
+      v-for="option in options" :key="option.value" type="button" :aria-pressed="theme === option.value"
+      class="flex min-h-11 items-center justify-center gap-2 rounded-md"
+      :class="theme === option.value ? 'bg-white text-red-700 shadow-sm' : 'text-slate-600 hover:bg-white'"
+      @click="choose(option.value)"
+    >
+      <component :is="option.icon" class="hidden size-4 min-[400px]:block" aria-hidden="true" />
+      {{ option.label }}
+    </button>
+  </div>
 </template>
-
-<style>
-.theme-to-dark { display: var(--to-dark, block); }
-.theme-to-light { display: var(--to-light, none); }
-
-:root[data-theme='dark'] .theme-toggle {
-  --to-dark: none;
-  --to-light: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .theme-toggle {
-    --to-dark: none;
-    --to-light: block;
-  }
-}
-</style>

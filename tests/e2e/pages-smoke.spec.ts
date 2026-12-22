@@ -73,7 +73,7 @@ test('generated Pages site loads from its subpath without real OAuth or YouTube 
   expect(youtubeRequests).toEqual([])
 })
 
-test('connected account and partial sync appear in the footer', async ({ page }) => {
+test('settings show the verified Cloudflare account, YouTube connection and partial sync', async ({ page }) => {
   let connected = true
   let sessionAvailable = false
   let releaseSession!: () => void
@@ -87,10 +87,11 @@ test('connected account and partial sync appear in the footer', async ({ page })
     await route.fulfill({ response, body: html })
   })
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '' }))
+  await page.route('**/api/personal/avatar', (route) => route.fulfill({ status: 204 }))
   await page.route('**/api/personal/session', async (route) => {
     await sessionGate
     if (!sessionAvailable) return route.fulfill({ status: 403 })
-    return route.fulfill({ json: { status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test', profileKey: 'owner-profile' } })
+    return route.fulfill({ json: { accessEmail: 'person@example.test', status: connected ? 'connected' : 'disconnected', accountId: connected ? 'owner' : null, generation: 'test', profileKey: 'owner-profile' } })
   })
   await page.route(/\/api\/personal\/(dashboard|refresh)$/, (route) => route.fulfill({
     json: {
@@ -127,7 +128,7 @@ test('connected account and partial sync appear in the footer', async ({ page })
   await page.setViewportSize({ width: 320, height: 800 })
   const header = page.locator('header').first()
   const controls = [
-    header.getByRole('button', { name: /Cambiar a tema/ }),
+    header.getByRole('link', { name: 'Configuración' }),
     header.getByRole('link', { name: 'Ver mis vídeos' }),
     header.getByRole('link', { name: 'Ver mis Shorts' }),
     header.getByRole('link', { name: 'Ver mis podcasts' }),
@@ -140,12 +141,11 @@ test('connected account and partial sync appear in the footer', async ({ page })
   expect(new Set(bounds.map(({ y }) => y)).size).toBe(1)
   await page.setViewportSize(initialViewport)
 
-  const footer = page.getByRole('contentinfo')
   await expect(page.getByRole('button', { name: 'ordenado por nombre', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(footer.getByText('Cuenta de YouTube conectada')).toBeVisible()
+  await expect(page.getByText('Cuenta de YouTube conectada')).toHaveCount(0)
+  await expect(page.getByText('person@example.test')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Borrar todos mis datos', exact: true })).toHaveCount(0)
-  await expect(footer.getByRole('status')).toContainText('Resultado parcial')
-  await expect(page.getByText('Resultado parcial')).toHaveCount(1)
+  await expect(page.getByText('Resultado parcial')).toHaveCount(0)
   await page.getByText('Actividad y capacidad diaria', { exact: true }).click()
   const capacity = page.getByRole('region', { name: 'Capacidad diaria' })
   const minutes = capacity.getByRole('spinbutton')
@@ -160,11 +160,24 @@ test('connected account and partial sync appear in the footer', async ({ page })
   await minutes.blur()
   await expect(capacity.getByText('Capacidad justa', { exact: true })).toBeVisible()
   expect(savedMinutes).toEqual([null, 0])
-  await footer.getByRole('button', { name: 'Cómo funciona' }).click()
-  await footer.getByRole('button', { name: 'Cerrar ayuda' }).click()
-  await footer.getByRole('button', { name: 'Desconectar' }).click()
+  await expect(header.getByRole('link', { name: 'Configuración' }).locator('svg')).toBeVisible()
+  await page.route('**/api/personal/avatar', (route) => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  }))
+  await header.getByRole('link', { name: 'Configuración' }).click()
+  const settings = page.getByRole('main')
+  await expect(settings.getByText('Cuenta de YouTube conectada')).toBeVisible()
+  await expect(settings.getByText('person@example.test')).toBeVisible()
+  await expect(settings.locator('img[src="/api/personal/avatar"]')).toBeVisible()
+  await expect(settings.getByRole('link', { name: 'Cerrar sesión de Cloudflare' })).toHaveAttribute('href', '/cdn-cgi/access/logout')
+  await expect(settings.getByRole('status')).toContainText('Resultado parcial')
+  await expect(settings.getByRole('status')).toContainText('Canal de prueba')
+  await settings.getByRole('button', { name: 'Cómo funciona' }).click()
+  await settings.getByRole('button', { name: 'Cerrar ayuda' }).click()
+  await settings.getByRole('button', { name: 'Desconectar' }).click()
   await expect(page.getByRole('main').getByRole('button', { name: 'Conectar cuenta' })).toBeVisible()
-  await expect(footer.getByRole('status')).toHaveCount(0)
+  await expect(settings.getByRole('status')).toHaveCount(0)
 })
 
 test('privacy notice is generated, public and usable from the Pages subpath', async ({ page }) => {
@@ -567,51 +580,43 @@ routedPlayerTest('personal mosaic pages on scroll and retries playlist removal w
   expect(removals).toBe(2)
 })
 
-routedPlayerTest('recent videos stay visible until the chosen playlist and hidden state are saved', async ({ page }) => {
-  const hidden = new Set<string>()
-  const discarded = new Set<string>()
+routedPlayerTest('discarded cards stay visible on failure and recover after Cloudflare renewal', async ({ page }) => {
+  const hidden = new Set(['first', 'second'])
+  const discarded = new Set(hidden)
   const hiddenSettings = () => ({ hiddenVideoIds: [...hidden], discardedVideoIds: [...discarded] })
   const saved: string[] = []
   const now = new Date().toISOString()
   const titles = ['Podcasts', 'watch later - propia']
   let playlistAvailable = false
   let hideAvailable = false
-  await page.route('**/terms/', async (route) => {
+  await page.route('**/videos/', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
   })
-  await page.route('https://accounts.google.com/gsi/client', (route) => route.fulfill({
-    contentType: 'text/javascript',
-    body: `window.google = { accounts: { oauth2: { initTokenClient(config) {
-      return { requestAccessToken() { config.callback({ access_token: 'fixture', expires_in: 3600, scope: config.scope }) } }
-    } } } }`
-  }))
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: '', contentType: 'text/javascript' }))
   await page.route('**/api/personal/session', (route) => route.fulfill({
     json: { status: 'connected', accountId: 'owner', generation: 'test', profileKey: 'owner-profile', clientId: 'fixture' }
   }))
-  await page.route('**/api/personal/dashboard', (route) => route.fulfill({
-    json: {
-      settings: { rankingByName: false, ...hiddenSettings(), preferences: { accountId: 'owner', channelRules: {} }, minutes: 0, progress: null },
-      snapshot: {
-        version: 1, accountId: 'owner', subscriptions: [{ id: 'sub', title: 'Canal', avatarUrl: '', url: '' }],
-        videos: ['first', 'second'].map((id) => ({
-          id, title: id, channelId: 'sub', orientation: 'horizontal', durationIso: 'PT30M', durationSeconds: 1800,
-          publishedAt: now, liveStatus: 'none', thumbnailUrl: '', url: 'https://youtu.be/' + id
-        })),
-        failedChannelIds: [], updatedAt: now, channelUpdatedAt: {}, lastCompleteSyncAt: now
-      }, status: 'current', error: null
-    } satisfies PersonalDashboard
-  }))
-  await page.route('**/api/personal/hidden-video', async (route) => {
+  await page.route('**/api/personal/positions', (route) => route.fulfill({ json: {} }))
+  await page.route('**/api/personal/vote-prepare', (route) => route.fulfill({ json: { grant: {
+    access_token: 'fixture', expires_in: 3600, scope: 'https://www.googleapis.com/auth/youtube.force-ssl'
+  } } }))
+  let loads = 0
+  await page.route('**/api/personal/videos', (route) => {
+    const isHidden = route.request().postDataJSON().selection === 'discarded'
+    if (isHidden) loads++
+    const videos = ['first', 'second'].filter((id) => discarded.has(id) === isHidden && !saved.includes('Podcasts/' + id))
+      .map((id) => ({
+        id, title: id, channelId: 'sub', orientation: 'horizontal', durationSeconds: 1800, publishedAt: now,
+        thumbnailUrl: '', url: 'https://youtu.be/' + id, inWatchLater: saved.includes('watch later - propia/' + id)
+      }))
+    return route.fulfill({ json: { videos, next: null } })
+  })
+  await page.route('**/api/personal/undo-discard', (route) => {
     if (!hideAvailable) return route.fulfill({ status: 503 })
-    const change = route.request().postDataJSON()
-    if (change.hidden) {
-      hidden.add(change.id)
-      if (!change.playlist) discarded.add(change.id)
-    } else {
-      hidden.delete(change.id)
-      discarded.delete(change.id)
-    }
+    const { id, previous } = route.request().postDataJSON()
+    expect(previous).toBe('playlist')
+    discarded.delete(id)
     return route.fulfill({ json: hiddenSettings() })
   })
   await page.route('https://www.googleapis.com/youtube/v3/**', async (route) => {
@@ -629,68 +634,48 @@ routedPlayerTest('recent videos stay visible until the chosen playlist and hidde
     const key = url.searchParams.get('playlistId') + '/' + url.searchParams.get('videoId')
     return route.fulfill({ json: { items: saved.includes(key) ? [{ id: 'inserted' }] : [] } })
   })
-  await page.goto('./terms/')
-  await page.getByRole('link', { name: 'Volver a Not Enough Time' }).click()
-  const first = page.locator('#video-first')
-  const podcasts = first.getByRole('button', { name: '+ Podcasts', exact: true })
+  await page.goto('./videos/')
+  await page.getByRole('button', { name: 'Ver ocultados' }).click()
+  const rows = page.getByRole('listitem')
+  const first = rows.filter({ hasText: 'first' })
+  const second = rows.filter({ hasText: 'second' })
+  const podcasts = first.getByRole('button', { name: '+podcasts', exact: true })
   await podcasts.click()
   await expect(page.getByRole('alert')).toContainText('No se encontró la lista')
   await expect(first).toBeVisible()
-  expect([...hidden]).toEqual([])
   playlistAvailable = true
   await podcasts.click()
-  await expect(page.getByRole('alert').filter({ hasText: 'no se pudo ocultar' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('no se pudo guardar el cambio')
   await expect(first).toBeVisible()
   hideAvailable = true
   await podcasts.press('Enter')
   await expect(first).toHaveCount(0)
-  await page.locator('#video-second').getByRole('button', { name: '+ watch later', exact: true }).click()
-  await expect(page.locator('#video-second')).toHaveCount(0)
+  await second.getByRole('button', { name: '+ watch later', exact: true }).click()
+  await expect(second).toHaveCount(0)
   expect(saved).toEqual(['Podcasts/first', 'watch later - propia/second'])
-  expect([...hidden]).toEqual(['first', 'second'])
-  const activity = page.locator('details').filter({ has: page.getByRole('heading', { name: 'Actividad y capacidad diaria' }) })
-  await activity.locator(':scope > summary').click()
-  const pace = activity.getByText('Ritmo diario requerido', { exact: true }).locator('../..')
-  const periodCards = activity.getByRole('article')
-  await expect(periodCards.getByText('1,0 h', { exact: true })).toHaveCount(3)
-  await expect(periodCards.getByText('2 vídeos sin descartar', { exact: true })).toHaveCount(3)
-  await expect(pace).toContainText('2 min')
-  const formats = page.getByRole('group', { name: 'Formato de vídeos recientes' })
-  await formats.getByRole('button', { name: 'Ocultados' }).click()
-  await first.getByRole('button', { name: 'Volver a mostrar' }).click()
-  await formats.getByRole('button', { name: 'Vídeos', exact: true }).click()
-  await first.getByRole('button', { name: 'No quiero verlo' }).click()
-  await expect(pace).toContainText('1 min')
-  await expect(periodCards.getByText('0,5 h', { exact: true })).toHaveCount(3)
-  await expect(periodCards.getByText('1 vídeo sin descartar', { exact: true })).toHaveCount(3)
-  await page.getByRole('button', { name: 'Deshacer' }).click()
-  await expect(pace).toContainText('2 min')
-  await expect(periodCards.getByText('1,0 h', { exact: true })).toHaveCount(3)
-  await expect(periodCards.getByText('2 vídeos sin descartar', { exact: true })).toHaveCount(3)
+  expect(loads).toBe(1)
+  await page.getByRole('button', { name: 'Volver a mis vídeos' }).click()
+  await expect(second).toBeVisible()
 
   await test.step('discard is recovered after Cloudflare Access redirects an API request', async () => {
     let restored = false
-    await page.route('**' + basePath, async (route) => {
-      const response = await route.fetch()
-      await route.fulfill({ response, body: (await response.text()).replace('personalServer:false', 'personalServer:true') })
-    })
     await page.route('**/api/personal/hidden-video', async (route) => {
       if (!restored) return route.fulfill({ status: 302, headers: { location: 'https://test.cloudflareaccess.com/login' } })
       expect(route.request().headers()['x-requested-with']).toBe('XMLHttpRequest')
-      expect(route.request().postDataJSON()).toEqual({ id: 'first', hidden: true })
-      hidden.add('first')
-      discarded.add('first')
+      expect(route.request().postDataJSON()).toEqual({ id: 'second', hidden: true })
+      hidden.add('second')
+      discarded.add('second')
       return route.fulfill({ json: hiddenSettings() })
     })
-    await first.getByRole('button', { name: 'No quiero verlo' }).click()
+    await second.getByRole('button', { name: 'No quiero verlo' }).click()
     const login = page.getByRole('button', { name: 'Volver a iniciar sesión' })
     await expect(login).toBeVisible()
-    expect(discarded.has('first')).toBe(false)
+    expect(discarded.has('second')).toBe(false)
     restored = true
     await login.click()
-    await expect.poll(() => discarded.has('first')).toBe(true)
+    await expect.poll(() => discarded.has('second')).toBe(true)
     await expect(login).toHaveCount(0)
-    await expect(first).toHaveCount(0)
+    await expect(second).toHaveCount(0)
   })
 })
 

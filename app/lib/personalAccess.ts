@@ -1,7 +1,7 @@
 import { shallowRef } from 'vue'
 import type { PersonalSession } from '../../shared/personal'
 
-export type AccessProfile = PersonalSession & { clientId?: string, profileKey: string }
+export type AccessProfile = PersonalSession & { clientId?: string, profileKey: string, accessEmail?: string }
 
 const writeActions = [
   'connect', 'disconnect', 'refresh', 'ranking-order', 'minutes', 'progress', 'reset-progress', 'position',

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { memoryCatalogCache, videoCatalogPage, type CatalogCursor, type HiddenReason } from '../app/lib/videoCatalog'
+import { lastPlayed } from '../app/lib/playbackPositions'
+import { memoryCatalogCache, savedCatalogVideos, videoCatalogPage, type CatalogCursor, type HiddenReason } from '../app/lib/videoCatalog'
 import type { PublishedVideo } from '../app/lib/youtubeTypes'
 import type { CatalogClient } from '../app/lib/youtubeApi'
 
@@ -9,6 +10,14 @@ function video(id: string, day: number, patch: Partial<PublishedVideo> = {}): Pu
 }
 
 describe('Mis vídeos', () => {
+  it('prefers the latest saved progress among eligible items and breaks legacy ties in list order', () => {
+    const ids = ['no-progress', 'first', 'second']
+    const history = { first: 20, second: 50, other: { seconds: 42, updated: 500 } }
+    expect(lastPlayed(ids, history, (id) => id)).toBe('first')
+    expect(lastPlayed(ids, { ...history, second: { seconds: 1, updated: 20 } }, (id) => id)).toBe('second')
+    expect(lastPlayed(ids, {}, (id) => id)).toBeUndefined()
+  })
+
   it('merges dated pages, honours explicit and historical hides, and reuses cached pages', async () => {
     const regular = Array.from({ length: 85 }, (_, i) => video('regular-' + i, 100 - i))
     const extra = ['saved', 'old-hidden-saved', 'discarded', 'podcast', 'liked', 'unconfirmed'].map((id, i) => video(id, 9 + i, { channelId: 'excluded' }))
@@ -36,6 +45,13 @@ describe('Mis vídeos', () => {
     expect(client.playlistPage).not.toHaveBeenCalledWith('uploads', '40')
     expect(await videoCatalogPage(client, cache, ['channel'], hidden)).toEqual(first)
     expect(client.getVideoLikes).toHaveBeenCalledTimes(1)
+    const discarded = await savedCatalogVideos(client, cache, ['channel'], hidden)
+    expect(discarded.map((item) => item.id)).toEqual(['discarded'])
+    expect(discarded[0]).toMatchObject({ inWatchLater: true, watchLaterOnly: true })
+    const resume = await savedCatalogVideos(client, cache, ['channel'], hidden,
+      ['regular-75', 'discarded', 'podcast', 'liked', 'unconfirmed', 'saved', 'regular-4', 'direct', 'short'])
+    expect(resume.map((item) => item.id)).toEqual(['regular-75', 'saved'])
+    expect(client.playlistPage).not.toHaveBeenCalledWith('uploads', '40')
     const result = [...first.videos]
     let cursor: CatalogCursor | null = first.cursor
     while (cursor) {

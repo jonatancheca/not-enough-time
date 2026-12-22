@@ -22,6 +22,17 @@ export default defineEventHandler(async (event) => {
     ? createHash('sha256').update(event.context.personalProfile).digest('hex')
     : undefined
   if (expectedProfile !== undefined && expectedProfile !== profileKey) throw createError({ statusCode: 409, statusMessage: 'Session changed' })
+  if (action === 'avatar' && method === 'GET') {
+    if (!event.context.accessEmail) return sendNoContent(event)
+    const hash = createHash('sha256').update(event.context.accessEmail).digest('hex')
+    const avatar = await fetch('https://gravatar.com/avatar/' + hash + '?s=96&d=404', {
+      redirect: 'error', signal: AbortSignal.timeout(2500)
+    }).catch(() => null)
+    const type = avatar?.headers.get('content-type')
+    if (!avatar?.ok || !type || !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(type)) return sendNoContent(event)
+    setHeader(event, 'Content-Type', type)
+    return sendStream(event, avatar.body!)
+  }
   if (action === 'connect' && method === 'POST') return personalAuthorization(event)
 
   const db = personalDb()
@@ -30,6 +41,7 @@ export default defineEventHandler(async (event) => {
     const google = personalGoogle()
     return {
       status: !google ? 'missing_configuration' : !c ? 'disconnected' : c.credential ? 'connected' : 'expired',
+      accessEmail: event.context.accessEmail,
       accountId: c?.owner ?? null, generation: c?.generation ?? null, clientId: google?.client_id ?? '', profileKey
     }
   }
@@ -39,7 +51,7 @@ export default defineEventHandler(async (event) => {
     return sendNoContent(event)
   }
   if (!c.credential) throw createError({ statusCode: 401 })
-  if (action === 'positions' && method === 'GET') return playbackPositions(db, c.owner)
+  if (action === 'positions' && method === 'GET') return playbackPositions(db, c.owner, getHeader(event, 'x-net-position-dates') === '1')
   if (action === 'podcasts' && method === 'GET') {
     const playlist = await withYoutubeCapacity(c.profile, async () => {
       const token = await accessToken(c)
@@ -75,8 +87,9 @@ export default defineEventHandler(async (event) => {
       savePlaybackPosition(db, c.owner, body.id, body.seconds)
       break
     case 'videos':
+      if (body.selection !== undefined && !['discarded', 'resume'].includes(body.selection)) throw invalid()
       if (body.cursor != null && !validId(body.cursor)) throw invalid()
-      return withYoutubeCapacity(c.profile, () => personalVideoCatalog(c, body.cursor))
+      return withYoutubeCapacity(c.profile, () => personalVideoCatalog(c, body.cursor, body.selection))
     case 'vote-prepare': {
       if (body.reuse === true) {
         const grant = await savedPersonalVoteGrant(c)
@@ -143,6 +156,7 @@ export default defineEventHandler(async (event) => {
       if (!validId(body.id) || (body.likedAt != null && (typeof body.likedAt !== 'string' || !Number.isFinite(Date.parse(body.likedAt))))) throw invalid()
       const likedAt = body.likedAt === null ? null : new Date(body.likedAt ?? Date.now()).toISOString()
       setCachedVideoLike(db, c.owner, body.id, likedAt)
+      if (likedAt && body.restore === true) restoreDiscard(db, c.owner, body.id, null)
       break
     }
     default: throw createError({ statusCode: 404 })

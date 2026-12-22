@@ -58,10 +58,13 @@ describe('personal SQLite storage', () => {
     savePlaybackPosition(db, 'one', 'same', 53)
     savePlaybackPosition(db, 'one', 'other', 42)
     savePlaybackPosition(db, 'two', 'same', 17)
+    expect(playbackPositions(db, 'one', true).same).toMatchObject({ seconds: 53, updated: expect.any(Number) })
+    db.exec('ALTER TABLE playback_position DROP COLUMN updated')
     db.close()
     db = openPersonalDatabase(file)
     try {
       expect(playbackPositions(db, 'one')).toEqual({ same: 53, other: 42 })
+      expect(playbackPositions(db, 'one', true).same).toEqual({ seconds: 53, updated: 0 })
       savePlaybackPosition(db, 'one', 'same', 0)
       expect(playbackPositions(db, 'one')).toEqual({ other: 42 })
       db.prepare('DELETE FROM connection WHERE owner=?').run('one')
