@@ -240,13 +240,17 @@ onScopeDispose(() => {
       <BackToDashboardLink />
       <div v-if="connected" class="flex shrink-0 basis-full items-center gap-2 lg:basis-auto lg:gap-3">
         <YouTubePlaybackToggle v-show="Boolean(playlist)" v-model="useExternalPlayer" storage-key="podcasts:player" />
+        <button
+          type="button" aria-label="Actualizar lista" title="Actualizar lista"
+          :class="{ 'ml-auto': !resume }" class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 lg:ml-0"
+          :disabled="loading || busy" @click="load"
+        >
+          <RefreshCw class="size-4" aria-hidden="true" /> <span class="hidden min-[440px]:inline">Actualizar lista</span>
+        </button>
         <ResumeThumbnail
           v-if="resume?.video" :video="resume.video" :seconds="positions[resume.video.id]!" :external="useExternalPlayer"
           :disabled="loading || busy" @play="play(resume, $event)"
         />
-        <button type="button" aria-label="Actualizar lista" title="Actualizar lista" class="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded px-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50 lg:ml-0" :disabled="loading || busy" @click="load">
-          <RefreshCw class="size-4" aria-hidden="true" /> <span class="hidden min-[440px]:inline">Actualizar lista</span>
-        </button>
       </div>
     </header>
     <YoutubeConnectionPanel

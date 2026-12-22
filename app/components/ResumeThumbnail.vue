@@ -18,7 +18,7 @@ const url = computed(() => {
   <component
     :is="external ? 'a' : 'button'"
     v-bind="external ? { href: url, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button', disabled }"
-    class="group relative grid h-11 w-[78px] shrink-0 place-items-center overflow-hidden rounded-md bg-slate-950"
+    class="group relative ml-auto grid h-11 w-[78px] shrink-0 place-items-center overflow-hidden rounded-md bg-slate-950"
     :aria-label="label" :title="label" @click="!external && emit('play', $event)"
   >
     <img :src="video.thumbnailUrl" alt="" class="absolute inset-0 size-full object-cover">

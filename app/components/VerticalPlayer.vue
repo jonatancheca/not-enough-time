@@ -5,6 +5,7 @@ import type { PublishedVideo } from '~/lib/youtubeTypes'
 const props = defineProps<{ video: PublishedVideo, start: number, autoplay: boolean, resetId?: string, mosaic?: boolean }>()
 const emit = defineEmits<{
   started: []
+  playing: [value: boolean]
   ended: []
   position: [id: string, seconds: number, resetId?: string]
 }>()
@@ -84,6 +85,8 @@ onMounted(async () => {
         },
         onStateChange({ data }) {
           if (!active || !isSelectedVideo()) return
+          // Buffering should not resize the iframe or bring the dialog controls back.
+          if (props.mosaic && (data === 1 || data === 2 || data === 0)) emit('playing', data === 1)
           if (data === 1) {
             if (!started) emit('started')
             started = true
@@ -96,7 +99,9 @@ onMounted(async () => {
           }
         },
         onError() {
-          if (active) error.value = 'Este vídeo no se puede reproducir aquí. Puedes abrirlo en YouTube.'
+          if (!active) return
+          if (props.mosaic) emit('playing', false)
+          error.value = 'Este vídeo no se puede reproducir aquí. Puedes abrirlo en YouTube.'
         }
       }
     })

@@ -5,6 +5,7 @@ import type { PublishedVideo } from '~/lib/youtubeTypes'
 const props = defineProps<{ playback?: (video: PublishedVideo) => Promise<{ start: number, save: (seconds: number) => void }> }>()
 const emit = defineEmits<{ closed: [], started: [] }>()
 const start = ref<number>()
+const playing = ref(false)
 let checkpoint: ((seconds: number) => void) | undefined
 const dialog = ref<HTMLDialogElement>()
 const screen = ref<HTMLElement>()
@@ -22,7 +23,8 @@ async function openPlayer(video: PublishedVideo, event: MouseEvent) {
   opener = event.currentTarget as HTMLElement
   offset = window.scrollY
   dialog.value.showModal()
-  void screen.value.requestFullscreen?.().catch(() => {})
+  // Request fullscreen during the tap, before waiting for a saved position.
+  void screen.value.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
   const playback = await props.playback?.(video)
   if (selected.value !== video || closing) return
   checkpoint = playback?.save
@@ -51,6 +53,7 @@ async function closePlayer() {
     await document.exitFullscreen().catch(() => {})
   }
   dialog.value?.close()
+  playing.value = false
   selected.value = undefined
   enteredFullscreen = false
   await nextTick()
@@ -75,7 +78,7 @@ defineExpose({ open: openPlayer, close: closePlayer, isOpen: computed(() => Bool
 <template>
   <dialog ref="dialog" class="video-dialog" :aria-label="selected?.title || 'Reproductor de YouTube'" @cancel.prevent="closePlayer">
     <div ref="screen" class="flex h-full flex-col bg-black text-white">
-      <header class="flex items-center justify-between gap-3 px-4">
+      <header v-show="!playing" class="flex items-center justify-between gap-3 px-4">
         <span class="truncate font-semibold">{{ selected?.title }}</span>
         <button type="button" autofocus class="inline-flex min-h-11 items-center gap-1 px-2" @click="closePlayer">
           <X class="size-5" aria-hidden="true" /> Cerrar
@@ -84,10 +87,10 @@ defineExpose({ open: openPlayer, close: closePlayer, isOpen: computed(() => Bool
       <p v-if="selected && start === undefined" role="status" class="m-auto">Recuperando posición…</p>
       <VerticalPlayer
         v-if="selected && start !== undefined" :key="start" :video="selected" :start="start" autoplay mosaic class="flex-1"
-        @position="(_, seconds) => checkpoint?.(seconds)" @started="emit('started')" @ended="finish"
+        @position="(_, seconds) => checkpoint?.(seconds)" @playing="playing = $event" @started="emit('started')" @ended="finish"
       />
       <slot v-if="selected" name="footer" />
-      <div v-if="selected" class="flex flex-wrap items-center justify-end gap-x-3 px-4 text-sm">
+      <div v-if="selected" v-show="!playing" class="flex flex-wrap items-center justify-end gap-x-3 px-4 text-sm">
         <button v-if="start" type="button" class="mr-auto min-h-11 underline" @click="restart">Empezar desde el principio</button>
         <a :href="selected.url" target="_blank" rel="noopener noreferrer" class="py-3 underline">Abrir en YouTube</a>
       </div>

@@ -66,6 +66,7 @@ test('Mis podcasts keeps playlist order and moves an episode only after playback
   expect(await order()).toEqual(['dev-cache-2026', 'science-old', 'prod-focus'])
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-player-state', { detail: 1 })))
   await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-player-state', { detail: 2 })))
   await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click()
   await page.reload()
   await expect.poll(order).toEqual(['prod-focus', 'dev-cache-2026', 'science-old'])
@@ -174,6 +175,35 @@ test('Mis vídeos can save, move to Podcasts and discard videos across reloads',
 test.describe('Mis vídeos on a phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    test(`fills the viewport during playback and restores controls on pause at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await mockPlayer(page)
+      await page.goto('./videos/')
+      const play = page.getByRole('button', { name: 'Reproducir Arquitectura limpia en un proyecto Nuxt real' })
+      await play.tap()
+      const frame = page.locator('dialog iframe')
+      await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
+      const state = (detail: number) => page.evaluate((detail) => {
+        window.dispatchEvent(new CustomEvent('fixture-player-state', { detail }))
+      }, detail)
+      await state(1)
+      await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true)
+      await expect.poll(() => frame.boundingBox()).toEqual({ x: 0, y: 0, ...viewport })
+      await state(3)
+      await expect(frame).toHaveCSS('height', viewport.height + 'px')
+      await state(2)
+      const close = page.getByRole('button', { name: 'Cerrar', exact: true })
+      await expect(close).toBeInViewport()
+      await expect(page.getByRole('link', { name: 'Abrir en YouTube', exact: true })).toBeInViewport()
+      await state(1)
+      await expect(close).toBeHidden()
+      await state(2)
+      await close.tap()
+      await expect(play).toBeFocused()
+    })
+  }
+
   test('resumes, restarts and clears only the playback position at 95%', async ({ page }) => {
     await mockPlayer(page)
     await page.goto('./videos/')
@@ -195,6 +225,7 @@ test.describe('Mis vídeos on a phone', () => {
     await expect(frame).toHaveAttribute('src', /[?&]start=1150&/)
     await expect(frame).toHaveAttribute('data-fixture-ready', 'true')
     await state(1200, 1)
+    await state(1200, 2)
     await page.getByRole('button', { name: 'Empezar desde el principio' }).click()
     await expect(frame).toHaveAttribute('src', /[?&]start=0&/)
     await close.click()
@@ -205,6 +236,7 @@ test.describe('Mis vídeos on a phone', () => {
     await state(2184, 2)
     await expect(play.locator('.bg-red-600')).toHaveCount(1)
     await state(2185, 1)
+    await state(2185, 2)
     await close.click()
     await page.reload()
     await expect(play).toBeVisible()
@@ -1131,11 +1163,14 @@ test('resume shortcuts use the latest eligible item without growing either toolb
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 })
       const destination = toolbar.getByRole('button', { name: /^Abrir / })
-      const thumbnail = toolbar.getByLabel(/^Continuar /)
+      // Wait for the mobile player preference to replace the external link after a resize.
+      const thumbnail = toolbar.getByRole(path === 'videos' && width < 768 ? 'button' : 'link', { name: /^Continuar / })
+      await expect(thumbnail).toBeVisible()
       const box = (await thumbnail.boundingBox())!
       expect(box.height).toBe(44)
       expect(box.y).toBe((await destination.boundingBox())!.y)
-      expect(box.x + box.width).toBeLessThanOrEqual(width)
+      const header = (await toolbar.boundingBox())!
+      expect(box.x + box.width).toBeCloseTo(header.x + header.width, 1)
       if (path === 'videos') {
         const eye = (await toolbar.getByRole('button', { name: 'Ver ocultados' }).boundingBox())!
         expect(eye.y).toBe(box.y)
