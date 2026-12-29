@@ -109,7 +109,7 @@ Vídeo o episodio con un **punto de reanudación** anterior al 95 % de su duraci
 _Evitar_: Último vídeo visto estimado
 
 **Vídeo visto en «Mis vídeos»**
-Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Al dar «Me gusta» desde la tarjeta, el vídeo sale del mosaico y de «watch later - propia».
+Vídeo horizontal al que la persona ha dado «Me gusta» en YouTube. Tanto desde la tarjeta como desde «Continuar», el vídeo sale de **Mis vídeos** y de «watch later - propia» y deja de ofrecerse para reanudarlo.
 
 **Mis podcasts**
 Vista de los episodios guardados en la lista «Podcasts» del canal propio de YouTube. Muestra los episodios sin «Me gusta» en el orden de esa lista. Al empezar a reproducir un episodio en la vista, pasa al primer puesto de la lista. Retirar un episodio lo quita de la lista de YouTube.

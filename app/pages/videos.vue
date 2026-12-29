@@ -127,7 +127,7 @@ async function toggleDiscarded() {
 }
 
 const { entries: undoVideos, add: offerUndo, dismiss: dismissUndo, clear: clearUndos } =
-  useTimedUndo<{ video: CatalogVideo, previous: HiddenReason | null }>()
+  useTimedUndo<{ video: CatalogVideo, previous: HiddenReason | null, inDiscardedView: boolean }>()
 
 async function undoDiscard(video: CatalogVideo, previous: HiddenReason | null) {
   if (busy.value || !accountId.value) return
@@ -249,6 +249,12 @@ function removeCard(id: string) {
   cards.value = cards.value.filter((video) => video.id !== id)
 }
 
+// «Continuar» siempre pertenece a Mis vídeos, incluso al consultar Ocultados.
+function onResumeAction(action: 'like' | 'discard' | 'watchLater', video: CatalogVideo) {
+  if (action === 'like') return vote(video.id, false)
+  return hideOrSave(video, action === 'watchLater' ? 'watch later - propia' : undefined, false)
+}
+
 async function removeFromWatchLater(owner: string, id: string) {
   if (import.meta.dev && mockMode) {
     const { changeMockPlaylist } = await import('~/lib/youtubeMock')
@@ -292,12 +298,15 @@ async function hideOrSave(video: CatalogVideo, playlist?: VideoPlaylist, fromDis
     if (fromDiscarded) {
       finishRestore(video, playlist)
     } else if (playlist === 'watch later - propia' && !(removing && video.watchLaterOnly)) {
-      cards.value = cards.value.map((card) => card.id === video.id ? { ...card, inWatchLater: !removing } : card)
+      const update = (card: CatalogVideo) => card.id === video.id ? { ...card, inWatchLater: !removing } : card
+      cards.value = cards.value.map(update)
+      resumeCandidates.value = resumeCandidates.value.map(update)
     } else {
       removeCard(video.id)
     }
     if (!playlist && previous !== 'discard') {
-      offerUndo(video.id, { video, previous })
+      if (showDiscarded.value) discarded.value = [...discarded.value, video].sort(compareCatalogVideos)
+      offerUndo(video.id, { video, previous, inDiscardedView: showDiscarded.value })
     }
     if (removing) notice.value = `«${video.title}» retirado de «${playlist}».`
     else if (playlist) notice.value = `«${video.title}» guardado en «${playlist}».`
@@ -430,7 +439,7 @@ onScopeDispose(() => {
       </div>
       <BackToDashboardLink />
       <div v-if="connected" class="flex shrink-0 basis-full items-center gap-2 lg:basis-auto">
-        <YouTubePlaybackToggle v-if="mobileLayout" v-model="mobileExternalPlayer" storage-key="videos:mobile-player" />
+        <YouTubePlaybackToggle v-if="mobileLayout" v-model="mobileExternalPlayer" storage-key="videos:mobile-player" :compact="Boolean(resume)" />
         <YouTubePlaybackToggle v-else v-model="desktopExternalPlayer" storage-key="videos:desktop-player" />
         <button
           type="button" class="grid size-11 shrink-0 place-items-center rounded-md border border-slate-300 hover:bg-slate-100"
@@ -440,10 +449,10 @@ onScopeDispose(() => {
         >
           <component :is="showDiscarded ? EyeOff : Eye" class="size-5" aria-hidden="true" />
         </button>
-        <ResumeThumbnail
-          v-if="resume" :video="resume" :seconds="positions[resume.id]!" :external="external"
-          @play="player?.open(resume, $event)"
-        />
+        <div v-if="resume" class="ml-auto flex shrink-0 items-center gap-2">
+          <ResumeVideoActions :key="resume.id" :video="resume" :disabled="Boolean(busy) || loadingDiscarded" @select="onResumeAction" />
+          <ResumeThumbnail :video="resume" :seconds="positions[resume.id]!" :external="external" @play="player?.open(resume, $event)" />
+        </div>
       </div>
     </header>
     <YoutubeConnectionPanel
@@ -454,8 +463,11 @@ onScopeDispose(() => {
       <p v-if="positionError" role="status" class="text-red-800">{{ positionError }}</p>
       <p v-if="actionError" role="alert" class="sticky top-2 z-10 rounded-md border bg-white p-3 text-red-800">{{ actionError }}</p>
       <p role="status" class="sr-only">{{ notice }}</p>
-      <div v-show="!showDiscarded" aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
-        <div v-for="[id, { video, previous }] in undoVideos" :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm">
+      <div aria-live="polite" class="sticky top-2 z-10 max-h-[40dvh] overflow-y-auto">
+        <div
+          v-for="[id, { video, previous, inDiscardedView }] in undoVideos" v-show="!showDiscarded || (inDiscardedView && !loadingDiscarded)"
+          :key="id" class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-2 text-sm"
+        >
           <span>Ocultado · {{ video.title }}</span>
           <button type="button" class="min-h-10 font-semibold underline" :disabled="Boolean(busy)" @click="undoDiscard(video, previous)">
             Deshacer

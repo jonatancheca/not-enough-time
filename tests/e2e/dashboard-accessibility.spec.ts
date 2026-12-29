@@ -1142,6 +1142,7 @@ test('a video card keeps its own YouTube timestamp in Mis vídeos and Ocultados'
   await expect(card).toHaveCount(0)
   await page.getByRole('button', { name: 'Ver ocultados' }).click()
   await expect(card).toHaveAttribute('href', url)
+  await expect(page.getByRole('button', { name: 'Deshacer' })).toHaveCount(0)
 })
 
 test('Ocultados keeps the list open and removes each card only after an action', async ({ page }) => {
@@ -1169,6 +1170,73 @@ test('Ocultados keeps the list open and removes each card only after an action',
   await page.reload()
   await eye.click()
   await expect(page.getByText('No hay vídeos ocultados.')).toBeVisible()
+})
+
+test('resume actions cancel, toggle Watch Later and like without starting playback', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.addInitScript(() => {
+    localStorage.setItem('not-enough-time:positions:mock-youtube-account', JSON.stringify({
+      'dev-cache-2026': { seconds: 40, updated: 1 }, 'history-map': { seconds: 33, updated: 2 }
+    }))
+  })
+  await page.goto('./videos/')
+  const title = 'El mapa que explica una frontera imposible'
+  const actions = page.getByRole('button', { name: 'Acciones de vídeo · ' + title })
+  const card = page.getByRole('listitem').filter({ hasText: title })
+  const dialog = page.getByRole('dialog', { name: '¿Qué quieres hacer?' })
+  await page.getByRole('button', { name: 'Abrir aquí' }).click()
+  await expectNoHorizontalOverflow(page)
+  await actions.click()
+  await expect(dialog).toContainText(title)
+  await expectAccessiblePage(page)
+  await dialog.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(actions).toBeFocused()
+  await actions.click()
+  await dialog.getByRole('button', { name: '+ Watch later' }).click()
+  await expect(card.getByRole('button', { name: 'En watch later' })).toBeVisible()
+  await actions.click()
+  await dialog.getByRole('button', { name: '− Watch later' }).click()
+  await expect(card.getByRole('button', { name: '+ watch later' })).toBeVisible()
+  await card.getByRole('button', { name: '+ watch later' }).click()
+  await actions.click()
+  await expect(dialog.getByRole('button', { name: '− Watch later' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Me gusta' }).click()
+  await expect(card).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Continuar / })).toHaveAttribute('href', /dev-cache-2026&t=40s$/)
+  expect(await page.evaluate(() => localStorage.getItem('not-enough-time:mock-list:watch later - propia'))).toBe('[]')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(page.context().pages()).toHaveLength(1)
+  await page.reload()
+  await expect(page.getByRole('link', { name: /^Continuar / })).toHaveAttribute('href', /dev-cache-2026&t=40s$/)
+})
+
+test('discarding the last resume video in Ocultados offers undo and restores the shortcut', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('not-enough-time:positions:mock-youtube-account', JSON.stringify({ 'dev-cache-2026': 40 }))
+  })
+  await page.goto('./videos/')
+  await page.getByRole('button', { name: 'Ver ocultados' }).click()
+  const actions = page.getByRole('button', { name: /^Acciones de vídeo/ })
+  const resume = page.getByRole('button', { name: /^Continuar / })
+  await actions.click()
+  await page.keyboard.press('Escape')
+  await expect(actions).toBeFocused()
+  await actions.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'No quiero verlo' }).click()
+  await expect(actions).toHaveCount(0)
+  await expect(resume).toHaveCount(0)
+  await expect(page.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Deshacer' }).click()
+  await expect(page.getByText('No hay vídeos ocultados.')).toBeVisible()
+  await expect(actions).toBeVisible()
+  await expect(resume).toBeVisible()
+  await page.getByRole('button', { name: 'Volver a mis vídeos' }).click()
+  await actions.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'No quiero verlo' }).click()
+  await expect(resume).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('listitem').first()).toBeVisible()
+  await expect(actions).toHaveCount(0)
 })
 
 test('resume shortcuts use the latest eligible item without growing either toolbar', async ({ page }) => {
@@ -1206,7 +1274,10 @@ test('resume shortcuts use the latest eligible item without growing either toolb
       if (path === 'videos') {
         const eye = (await toolbar.getByRole('button', { name: 'Ver ocultados' }).boundingBox())!
         expect(eye.y).toBe(box.y)
-        expect(eye.x + eye.width).toBeLessThan(box.x)
+        const actions = (await toolbar.getByRole('button', { name: /^Acciones de vídeo/ }).boundingBox())!
+        expect(actions.y).toBe(box.y)
+        expect(eye.x + eye.width).toBeLessThan(actions.x)
+        expect(actions.x + actions.width).toBe(box.x - 8)
       }
       await expectNoHorizontalOverflow(page)
     }
